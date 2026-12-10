@@ -206,6 +206,7 @@ From `_flush_params` in `src/live2d_face.py`:
 | `known_moods` | 1 | 1252 |
 | `reload_emotions` | 1 | 3016 |
 | `set_drag_physics_enabled` | 1 | 2809 (via `getattr`) |
+| `dispose` | 1 | 3298 (shutdown) |
 
 `hasattr` guards: `note_speech_start`, `set_mouth_envelope`,
 `clear_mouth_envelope`, `apply_body_actions`.
@@ -250,6 +251,18 @@ Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
 - `tests/test_avatar_intents.py`: 41 tests. Full suite after Step 1b:
   **1006 passed, 2 skipped, 0 failed**.
 - Empirical Live2D sign verification: see section 8.
+
+### 6.1 Step 2 checks (complete)
+
+- `src/avatar/renderer.py` defines the pure `AvatarRenderer` protocol for the
+  app contract in section 4.1. Qt geometry (section 4.2) stays outside it.
+- `Live2DWidget` is the first structural implementation; Step 2 does not wire
+  the app or change behaviour.
+- `tests/test_avatar_renderer.py`: 6 tests (surface, Qt split, fake
+  conformance, missing-method rejection, Live2D conformance, pure import).
+  Full suite after Step 2: **1012 passed, 2 skipped, 0 failed**.
+- Inventory correction: `dispose()` (shutdown) was missing from the first 4.1
+  table and is now part of the protocol.
 
 ---
 

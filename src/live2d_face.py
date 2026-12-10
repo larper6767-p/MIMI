@@ -115,6 +115,9 @@ def configure_opengl_format() -> None:
 class Live2DWidget(QOpenGLWidget):
     """QOpenGLWidget Live2D renderer.  Same public interface as FaceLabel:
         update_art(mood, mouth_open, crossfade=True)
+
+    Structurally implements :class:`avatar.renderer.AvatarRenderer`; the app's
+    Qt geometry (``setGeometry``/``x``/``y``) remains outside that protocol.
     """
 
     def __init__(self, model_json: str | Path, moods_json: str | Path,
