@@ -1,0 +1,4597 @@
+{
+  "seed": 12345,
+  "dt": 0.03333333333333333,
+  "frames": [
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.25,
+        "engagement": 0.2,
+        "valence": -0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.00401059882267465,
+        "ParamAngleY": -0.008509007255049167,
+        "ParamAngleZ": -0.0022045502427041107,
+        "ParamBodyAngleX0": -0.01066952414624299,
+        "ParamBodyAngleZ0": -0.002231498120458641,
+        "ParamEyeBallX": 0.00017482734301781436,
+        "ParamEyeBallY": 0.0009886109384546985
+      },
+      "override": {
+        "ParamBreath": 0.49843162992869944
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.33974358974358976,
+        "engagement": 0.35714285714285715,
+        "valence": -0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.003392206892587957,
+        "ParamAngleY": -0.08001987737364008,
+        "ParamAngleZ": 0.0015212916225364852,
+        "ParamBodyAngleX0": -0.018642666426243244,
+        "ParamBodyAngleZ0": 0.02019057494323501,
+        "ParamEyeBallX": -0.0035845107692304623,
+        "ParamEyeBallY": 0.002549343450963677
+      },
+      "override": {
+        "ParamBreath": 0.5027288137429042
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.4294871794871795,
+        "engagement": 0.5142857142857142,
+        "valence": 0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.020839888290013847,
+        "ParamAngleY": -0.02668602504665815,
+        "ParamAngleZ": 0.002029896949846136,
+        "ParamBodyAngleX0": 0.005256562736138233,
+        "ParamBodyAngleZ0": 0.014650990279805653,
+        "ParamEyeBallX": -0.0011679184190375104,
+        "ParamEyeBallY": -0.0007858825578853198
+      },
+      "override": {
+        "ParamBreath": 0.50347148765002
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.5192307692307692,
+        "engagement": 0.6714285714285714,
+        "valence": -0.1896551724137931
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.12915070406838047,
+        "ParamAngleY": -0.06989702724364913,
+        "ParamAngleZ": -0.02128324261322849,
+        "ParamBodyAngleX0": 0.052727945591869864,
+        "ParamBodyAngleZ0": 0.027465805633186444,
+        "ParamEyeBallX": -0.0005212333164584692,
+        "ParamEyeBallY": 0.00031808654688933924
+      },
+      "override": {
+        "ParamBreath": 0.5014056204472184
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.2,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.608974358974359,
+        "engagement": 0.8285714285714285,
+        "valence": 0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.09851120840686681,
+        "ParamAngleY": -0.023401161266933618,
+        "ParamAngleZ": -0.015865889422033354,
+        "ParamBodyAngleX0": 0.012934381984267286,
+        "ParamBodyAngleZ0": 0.04473672888094442,
+        "ParamEyeBallX": -0.004241281739144866,
+        "ParamEyeBallY": 0.0006791861069427119
+      },
+      "override": {
+        "ParamBreath": 0.504121459843679
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.6987179487179487,
+        "engagement": 0.27142857142857146,
+        "valence": -0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.19678711840133348,
+        "ParamAngleY": 0.008892559096071482,
+        "ParamAngleZ": -0.0401170512738578,
+        "ParamBodyAngleX0": 0.025374587570696876,
+        "ParamBodyAngleZ0": 0.030530007509854667,
+        "ParamEyeBallX": -0.005221364075972938,
+        "ParamEyeBallY": -0.0008499295951158861
+      },
+      "override": {
+        "ParamBreath": 0.5028459730048839
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.27564102564102566,
+        "engagement": 0.4285714285714286,
+        "valence": 0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.1845467648876963,
+        "ParamAngleY": 0.007665596937017777,
+        "ParamAngleZ": -0.04403532220150132,
+        "ParamBodyAngleX0": -0.010254151457788328,
+        "ParamBodyAngleZ0": 0.050564714310394804,
+        "ParamEyeBallX": -0.008095532975306234,
+        "ParamEyeBallY": 0.00038148060107986585
+      },
+      "override": {
+        "ParamBreath": 0.5040638129812965
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.3653846153846154,
+        "engagement": 0.5857142857142856,
+        "valence": -0.46551724137931033
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.1145231213323635,
+        "ParamAngleY": 0.008131779510523664,
+        "ParamAngleZ": -0.02922836371996914,
+        "ParamBodyAngleX0": -0.014694569066276334,
+        "ParamBodyAngleZ0": 0.0309890461101705,
+        "ParamEyeBallX": -0.005635155481996067,
+        "ParamEyeBallY": 0.000768314628281951
+      },
+      "override": {
+        "ParamBreath": 0.5022549558539368
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.2,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.4551282051282051,
+        "engagement": 0.7428571428571429,
+        "valence": -0.017241379310344807
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.0773886014195052,
+        "ParamAngleY": 0.018274238077117026,
+        "ParamAngleZ": -0.024658542508384677,
+        "ParamBodyAngleX0": -0.04654309201169876,
+        "ParamBodyAngleZ0": 0.05334295828563416,
+        "ParamEyeBallX": -0.005003163430038618,
+        "ParamEyeBallY": -0.0012705487777728058
+      },
+      "override": {
+        "ParamBreath": 0.5011345678936723
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.5448717948717949,
+        "engagement": 0.8999999999999999,
+        "valence": 0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.3991471270634787,
+        "ParamAngleY": 0.0640809044618579,
+        "ParamAngleZ": -0.10772774361956598,
+        "ParamBodyAngleX0": -0.04831695933815661,
+        "ParamBodyAngleZ0": 0.03657467594634419,
+        "ParamEyeBallX": -0.01167172659516014,
+        "ParamEyeBallY": -0.002744333171808986
+      },
+      "override": {
+        "ParamBreath": 0.4976069970651733
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6346153846153846,
+        "engagement": 0.34285714285714286,
+        "valence": -0.15517241379310343
+      },
+      "events": [
+        [
+          "nod",
+          2.0
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": -0.12734142334633744,
+        "ParamAngleY": 0.35183631382547437,
+        "ParamAngleZ": -0.03330234673029415,
+        "ParamBodyAngleX0": -0.034450045479808615,
+        "ParamBodyAngleZ0": 0.02707029002583661,
+        "ParamEyeBallX": -0.0076594756550605455,
+        "ParamEyeBallY": -0.003632222222213215,
+        "ParamBodyAngleY0": 0.03568613494917149
+      },
+      "override": {
+        "ParamBreath": 0.4983841584004545
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.5,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.7243589743589743,
+        "engagement": 0.5,
+        "valence": 0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.35503079754894856,
+        "ParamAngleY": 0.6487209070035489,
+        "ParamAngleZ": -0.13485709741800617,
+        "ParamBodyAngleX0": -0.06800292896216102,
+        "ParamBodyAngleZ0": -0.0017053978389478931,
+        "ParamEyeBallX": -0.009702733131714233,
+        "ParamEyeBallY": -0.004221088210997947,
+        "ParamBodyAngleY0": 0.08245306406884167
+      },
+      "override": {
+        "ParamBreath": 0.4992297795815451
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.30128205128205127,
+        "engagement": 0.6571428571428571,
+        "valence": -0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.1482661118418012,
+        "ParamAngleY": 0.9516970442719008,
+        "ParamAngleZ": -0.04388755455102591,
+        "ParamBodyAngleX0": -0.03004171120066798,
+        "ParamBodyAngleZ0": 0.024880447703356238,
+        "ParamEyeBallX": -0.003998193781446892,
+        "ParamEyeBallY": -0.0008705974776965814,
+        "ParamBodyAngleY0": 0.10836078545418595
+      },
+      "override": {
+        "ParamBreath": 0.497453058842968
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.391025641025641,
+        "engagement": 0.8142857142857143,
+        "valence": 0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.5086717367181536,
+        "ParamAngleY": 1.1289510048443427,
+        "ParamAngleZ": -0.11567694651124379,
+        "ParamBodyAngleX0": -0.02623082523980073,
+        "ParamBodyAngleZ0": 0.017433880745849856,
+        "ParamEyeBallX": -0.003354014858670423,
+        "ParamEyeBallY": -0.00028546543720084973,
+        "ParamBodyAngleY0": 0.14597994038236783
+      },
+      "override": {
+        "ParamBreath": 0.49265333002685935
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.4807692307692308,
+        "engagement": 0.2571428571428572,
+        "valence": -0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.09599379462576321,
+        "ParamAngleY": 1.5310124778565057,
+        "ParamAngleZ": -0.016662276545830888,
+        "ParamBodyAngleX0": -0.04086776349100711,
+        "ParamBodyAngleZ0": 0.006790726152990887,
+        "ParamEyeBallX": -0.0022690104328042873,
+        "ParamEyeBallY": 0.0007342876432583711,
+        "ParamBodyAngleY0": 0.16332985511408285
+      },
+      "override": {
+        "ParamBreath": 0.4943030626657902
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.8,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5705128205128205,
+        "engagement": 0.41428571428571426,
+        "valence": 0.017241379310344862
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.28721394113445736,
+        "ParamAngleY": 1.7484857113656334,
+        "ParamAngleZ": -0.061760212448974706,
+        "ParamBodyAngleX0": -0.06880282129484994,
+        "ParamBodyAngleZ0": -0.011228876442399706,
+        "ParamEyeBallX": -0.009831997213554032,
+        "ParamEyeBallY": -0.0028933652308253356,
+        "ParamBodyAngleY0": 0.19294312214124454
+      },
+      "override": {
+        "ParamBreath": 0.49853333627651225
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.2,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6602564102564102,
+        "engagement": 0.5714285714285714,
+        "valence": 0.4655172413793104
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.24663056349000467,
+        "ParamAngleY": 1.9132988983758632,
+        "ParamAngleZ": -0.040409420433430925,
+        "ParamBodyAngleX0": -0.12026813416400839,
+        "ParamBodyAngleZ0": -0.033504933998826515,
+        "ParamEyeBallX": -0.007168884956685635,
+        "ParamEyeBallY": 0.00011791677020994003,
+        "ParamBodyAngleY0": 0.23402884090070009
+      },
+      "override": {
+        "ParamBreath": 0.4963766641892311
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.75,
+        "engagement": 0.7285714285714286,
+        "valence": -0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.29424943094472006,
+        "ParamAngleY": 2.0415873591700655,
+        "ParamAngleZ": -0.03328579890823467,
+        "ParamBodyAngleX0": -0.06949416906669405,
+        "ParamBodyAngleZ0": -0.0030238427832517734,
+        "ParamEyeBallX": -0.011468326281525306,
+        "ParamEyeBallY": -0.00124020067811663,
+        "ParamBodyAngleY0": 0.25462175031062956
+      },
+      "override": {
+        "ParamBreath": 0.4970393247187768
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.3269230769230769,
+        "engagement": 0.8857142857142857,
+        "valence": 0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.1576828647674157,
+        "ParamAngleY": 2.039034921413145,
+        "ParamAngleZ": -0.026153997316502642,
+        "ParamBodyAngleX0": -0.04694180855871487,
+        "ParamBodyAngleZ0": -0.017346207700938778,
+        "ParamEyeBallX": -0.010167367695834375,
+        "ParamEyeBallY": -0.008259548689363386,
+        "ParamBodyAngleY0": 0.28726886151168124
+      },
+      "override": {
+        "ParamBreath": 0.48890164339050934
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.55,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.41666666666666663,
+        "engagement": 0.32857142857142857,
+        "valence": -0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.2729191362683099,
+        "ParamAngleY": 2.0144092163541654,
+        "ParamAngleZ": -0.03419339552808027,
+        "ParamBodyAngleX0": -0.03178078125456593,
+        "ParamBodyAngleZ0": -0.025728586161510133,
+        "ParamEyeBallX": -0.009703759099379162,
+        "ParamEyeBallY": -0.0038071788895044445,
+        "ParamBodyAngleY0": 0.29996739460678334
+      },
+      "override": {
+        "ParamBreath": 0.49720022672403036
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.2,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5064102564102564,
+        "engagement": 0.4857142857142857,
+        "valence": 0.18965517241379315
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.052203682905371834,
+        "ParamAngleY": 1.8981966997492938,
+        "ParamAngleZ": -0.01906944105540398,
+        "ParamBodyAngleX0": -0.013453210553138509,
+        "ParamBodyAngleZ0": -0.0387661856551416,
+        "ParamEyeBallX": -0.01081104832253266,
+        "ParamEyeBallY": -0.010754628514915984,
+        "ParamBodyAngleY0": 0.3252292616228458
+      },
+      "override": {
+        "ParamBreath": 0.4911566101309532
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5961538461538461,
+        "engagement": 0.6428571428571428,
+        "valence": -0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.030023022916911005,
+        "ParamAngleY": 1.7745521565785811,
+        "ParamAngleZ": -0.04244613638180755,
+        "ParamBodyAngleX0": -0.012641179438713027,
+        "ParamBodyAngleZ0": -0.027362309687178968,
+        "ParamEyeBallX": -0.008239635090804085,
+        "ParamEyeBallY": -0.009488457675113566,
+        "ParamBodyAngleY0": 0.33101884719672636
+      },
+      "override": {
+        "ParamBreath": 0.4938887172561329
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6858974358974359,
+        "engagement": 0.8,
+        "valence": 0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.026087841313559665,
+        "ParamAngleY": 1.6027996238205544,
+        "ParamAngleZ": -0.03371382676111187,
+        "ParamBodyAngleX0": -0.06812107987704637,
+        "ParamBodyAngleZ0": -0.04058814409765361,
+        "ParamEyeBallX": -0.0077151822399890435,
+        "ParamEyeBallY": -0.01210040072049554,
+        "ParamBodyAngleY0": 0.3498173455474692
+      },
+      "override": {
+        "ParamBreath": 0.4978925430240726
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.26282051282051283,
+        "engagement": 0.24285714285714285,
+        "valence": 0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.03336402404972096,
+        "ParamAngleY": 1.4813945662533032,
+        "ParamAngleZ": -0.08796978028193121,
+        "ParamBodyAngleX0": -0.12466248951945666,
+        "ParamBodyAngleZ0": -0.0887241207741453,
+        "ParamEyeBallX": -0.014832360533798362,
+        "ParamEyeBallY": -0.018488885878371886,
+        "ParamBodyAngleY0": 0.3807857726686338
+      },
+      "override": {
+        "ParamBreath": 0.49008417774114776
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.2,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.35256410256410253,
+        "engagement": 0.4,
+        "valence": -0.08620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.014421560785283007,
+        "ParamAngleY": 1.0790320979574632,
+        "ParamAngleZ": -0.018796181326427117,
+        "ParamBodyAngleX0": -0.0852037813090125,
+        "ParamBodyAngleZ0": -0.06910616863504108,
+        "ParamEyeBallX": -0.005897010776627826,
+        "ParamEyeBallY": -0.013005489480128465,
+        "ParamBodyAngleY0": 0.39191388508134006
+      },
+      "override": {
+        "ParamBreath": 0.49493487018924914
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4423076923076923,
+        "engagement": 0.5571428571428572,
+        "valence": 0.3620689655172413
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.11280542554944654,
+        "ParamAngleY": 0.9631398682950514,
+        "ParamAngleZ": -0.012063248011229396,
+        "ParamBodyAngleX0": -0.1566776879094258,
+        "ParamBodyAngleZ0": -0.07582550001865579,
+        "ParamEyeBallX": -0.006525189498188495,
+        "ParamEyeBallY": -0.019744065266430317,
+        "ParamBodyAngleY0": 0.4157066125795832
+      },
+      "override": {
+        "ParamBreath": 0.4842266655344669
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.532051282051282,
+        "engagement": 0.7142857142857142,
+        "valence": -0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.056142371588628885,
+        "ParamAngleY": 0.45683074798867884,
+        "ParamAngleZ": -0.012137701638099194,
+        "ParamBodyAngleX0": -0.06603440613120808,
+        "ParamBodyAngleZ0": -0.044070715872059525,
+        "ParamEyeBallX": -0.004956432270777547,
+        "ParamEyeBallY": -0.011583437865639545,
+        "ParamBodyAngleY0": 0.4201218078725577
+      },
+      "override": {
+        "ParamBreath": 0.48972621914401454
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6217948717948718,
+        "engagement": 0.8714285714285714,
+        "valence": 0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.18393096953094631,
+        "ParamAngleY": 0.14173762606434942,
+        "ParamAngleZ": 0.003131284787433838,
+        "ParamBodyAngleX0": -0.104984909972096,
+        "ParamBodyAngleZ0": -0.0627269718032887,
+        "ParamEyeBallX": -0.010984009501581482,
+        "ParamEyeBallY": -0.014294760414100868,
+        "ParamBodyAngleY0": 0.4376345545153534
+      },
+      "override": {
+        "ParamBreath": 0.4896231331332894
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.7115384615384616,
+        "engagement": 0.3142857142857143,
+        "valence": -0.3620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.054440925621348564,
+        "ParamAngleY": 0.042464299922144594,
+        "ParamAngleZ": -0.0025796172931922953,
+        "ParamBodyAngleX0": -0.07960843150087657,
+        "ParamBodyAngleZ0": -0.046982962827890364,
+        "ParamEyeBallX": -0.00505453896804161,
+        "ParamEyeBallY": -0.006677370225722043,
+        "ParamBodyAngleY0": 0.43617478385219205
+      },
+      "override": {
+        "ParamBreath": 0.4889202380512085
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.28846153846153844,
+        "engagement": 0.4714285714285714,
+        "valence": 0.08620689655172409
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.1226485573569213,
+        "ParamAngleY": 0.15499201829295015,
+        "ParamAngleZ": 0.0037658981942702034,
+        "ParamBodyAngleX0": -0.08701594393407444,
+        "ParamBodyAngleZ0": -0.06008592002795561,
+        "ParamEyeBallX": -0.014945630842373974,
+        "ParamEyeBallY": -0.014791085120218199,
+        "ParamBodyAngleY0": 0.4481914588061997
+      },
+      "override": {
+        "ParamBreath": 0.4824004076957565
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.3782051282051282,
+        "engagement": 0.6285714285714286,
+        "valence": -0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.10886620788237197,
+        "ParamAngleY": 0.07311223428165603,
+        "ParamAngleZ": -0.02212972419837932,
+        "ParamBodyAngleX0": -0.14306422434526195,
+        "ParamBodyAngleZ0": -0.09555965079161759,
+        "ParamEyeBallX": -0.010286795101296676,
+        "ParamEyeBallY": -0.011087209533150524,
+        "ParamBodyAngleY0": 0.47281544276846765
+      },
+      "override": {
+        "ParamBreath": 0.4858179248299652
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.46794871794871795,
+        "engagement": 0.7857142857142858,
+        "valence": -0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.284300106831573,
+        "ParamAngleY": 0.1411153925737526,
+        "ParamAngleZ": -0.04368172071905235,
+        "ParamBodyAngleX0": -0.06549776333280068,
+        "ParamBodyAngleZ0": -0.062142006343867386,
+        "ParamEyeBallX": -0.010427520757954474,
+        "ParamEyeBallY": -0.009324574607658407,
+        "ParamBodyAngleY0": 0.4780082842898901
+      },
+      "override": {
+        "ParamBreath": 0.48534090102262617
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.2,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5576923076923077,
+        "engagement": 0.2285714285714286,
+        "valence": 0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.10880603764263291,
+        "ParamAngleY": 0.11751600087122584,
+        "ParamAngleZ": -0.031566752272960096,
+        "ParamBodyAngleX0": -0.09585795540027862,
+        "ParamBodyAngleZ0": -0.07146556951317166,
+        "ParamEyeBallX": -0.015838859655823715,
+        "ParamEyeBallY": -0.01410226811901285,
+        "ParamBodyAngleY0": 0.4962485244112823
+      },
+      "override": {
+        "ParamBreath": 0.4813346419177544
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6474358974358974,
+        "engagement": 0.38571428571428573,
+        "valence": -0.1896551724137931
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.30560307587466456,
+        "ParamAngleY": 0.1924930938023773,
+        "ParamAngleZ": -0.043010804542930735,
+        "ParamBodyAngleX0": -0.038294598001983406,
+        "ParamBodyAngleZ0": -0.03457928706924181,
+        "ParamEyeBallX": -0.009119905106707809,
+        "ParamEyeBallY": -0.009730221138165096,
+        "ParamBodyAngleY0": 0.49546932897891294
+      },
+      "override": {
+        "ParamBreath": 0.4917662574507997
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.7371794871794872,
+        "engagement": 0.5428571428571428,
+        "valence": 0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.09404726888087833,
+        "ParamAngleY": 0.034034755450346905,
+        "ParamAngleZ": -0.010942120364921181,
+        "ParamBodyAngleX0": -0.029614927165694634,
+        "ParamBodyAngleZ0": -0.05799213880112172,
+        "ParamEyeBallX": -0.013439003153584936,
+        "ParamEyeBallY": -0.014470044409971254,
+        "ParamBodyAngleY0": 0.5081226868151659
+      },
+      "override": {
+        "ParamBreath": 0.488286985314953
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.65,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.3141025641025641,
+        "engagement": 0.7,
+        "valence": -0.3275862068965517
+      },
+      "events": [
+        [
+          "touch",
+          "content"
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": 0.1432827577328312,
+        "ParamAngleY": 0.02988206402014793,
+        "ParamAngleZ": 0.4615654283132333,
+        "ParamBodyAngleX0": -0.048026826531544525,
+        "ParamBodyAngleZ0": -0.0376003551239374,
+        "ParamEyeBallX": -0.005589534792847115,
+        "ParamEyeBallY": -0.006487727838050117,
+        "ParamBodyAngleY0": 0.7243391462027217,
+        "ParamEyeLOpen": -0.08333333333333334,
+        "ParamEyeROpen": -0.08333333333333334
+      },
+      "override": {
+        "ParamBreath": 0.498644667991952
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.2,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.40384615384615385,
+        "engagement": 0.857142857142857,
+        "valence": 0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.08176949480167704,
+        "ParamAngleY": 0.045753942882339374,
+        "ParamAngleZ": 0.9235604406180247,
+        "ParamBodyAngleX0": -0.07864883948245696,
+        "ParamBodyAngleZ0": -0.06228299640853715,
+        "ParamEyeBallX": -0.006340898835657309,
+        "ParamEyeBallY": -0.009247256144175368,
+        "ParamBodyAngleY0": 0.9543252359486094,
+        "ParamEyeLOpen": -0.16666666666666669,
+        "ParamEyeROpen": -0.16666666666666669
+      },
+      "override": {
+        "ParamBreath": 0.4888711999323774
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4935897435897436,
+        "engagement": 0.3,
+        "valence": -0.46551724137931033
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.13868702113156656,
+        "ParamAngleY": 0.17064267278568454,
+        "ParamAngleZ": 1.3871342408645257,
+        "ParamBodyAngleX0": -0.08993171323373852,
+        "ParamBodyAngleZ0": -0.07546026346828091,
+        "ParamEyeBallX": -0.004386350656146381,
+        "ParamEyeBallY": -0.01298067279611002,
+        "ParamBodyAngleY0": 1.1971929110760202,
+        "ParamEyeLOpen": -0.25,
+        "ParamEyeROpen": -0.25
+      },
+      "override": {
+        "ParamBreath": 0.49167700261952035
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5833333333333333,
+        "engagement": 0.45714285714285713,
+        "valence": -0.017241379310344807
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.1074629875989229,
+        "ParamAngleY": 0.040540024256698524,
+        "ParamAngleZ": 1.8529575125546767,
+        "ParamBodyAngleX0": -0.037475309626703715,
+        "ParamBodyAngleZ0": -0.024396152908661536,
+        "ParamEyeBallX": -0.005233883305935671,
+        "ParamEyeBallY": -0.006301141670071393,
+        "ParamBodyAngleY0": 1.420886031225602,
+        "ParamEyeLOpen": -0.33333333333333337,
+        "ParamEyeROpen": -0.33333333333333337
+      },
+      "override": {
+        "ParamBreath": 0.49210799609663447
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.95,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6730769230769231,
+        "engagement": 0.6142857142857142,
+        "valence": 0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.15779305139956076,
+        "ParamAngleY": 0.1941056264050645,
+        "ParamAngleZ": 2.329682515932032,
+        "ParamBodyAngleX0": -0.05673047642888637,
+        "ParamBodyAngleZ0": -0.05161536644066175,
+        "ParamEyeBallX": -0.0019466383473677946,
+        "ParamEyeBallY": -0.007600726159993197,
+        "ParamBodyAngleY0": 1.657866589339077,
+        "ParamEyeLOpen": -0.4166666666666667,
+        "ParamEyeROpen": -0.4166666666666667
+      },
+      "override": {
+        "ParamBreath": 0.48542254476270363
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.25,
+        "engagement": 0.7714285714285714,
+        "valence": -0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.02161633653362389,
+        "ParamAngleY": 0.04469697403790438,
+        "ParamAngleZ": 2.4978850676362674,
+        "ParamBodyAngleX0": -0.0034113937097952365,
+        "ParamBodyAngleZ0": -0.010994030118426134,
+        "ParamEyeBallX": 0.0018908689417240182,
+        "ParamEyeBallY": -0.0035690844612690374,
+        "ParamBodyAngleY0": 1.7427189370670895,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4969848875915817
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.33974358974358976,
+        "engagement": 0.2142857142857143,
+        "valence": 0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.10249520209800021,
+        "ParamAngleY": 0.10356363218425223,
+        "ParamAngleZ": 2.467374520261029,
+        "ParamBodyAngleX0": -0.04751872905905861,
+        "ParamBodyAngleZ0": -0.011867581294713518,
+        "ParamEyeBallX": 0.006653271599347965,
+        "ParamEyeBallY": -0.006029977856180612,
+        "ParamBodyAngleY0": 1.7523250252216616,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49420462375618607
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4294871794871795,
+        "engagement": 0.37142857142857144,
+        "valence": -0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.043794657934682964,
+        "ParamAngleY": 0.032443697025233954,
+        "ParamAngleZ": 2.487995814040088,
+        "ParamBodyAngleX0": -0.02755094363442418,
+        "ParamBodyAngleZ0": -0.0070733499260654436,
+        "ParamEyeBallX": 0.0056878608373642035,
+        "ParamEyeBallY": -0.002202371350223668,
+        "ParamBodyAngleY0": 1.7434685203145075,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49687309253961665
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.7,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5192307692307692,
+        "engagement": 0.5285714285714285,
+        "valence": 0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.022429524959850337,
+        "ParamAngleY": 0.1347870641529918,
+        "ParamAngleZ": 2.483701212334019,
+        "ParamBodyAngleX0": -0.0360189902932995,
+        "ParamBodyAngleZ0": 0.008088993026452081,
+        "ParamEyeBallX": 0.011170985051333194,
+        "ParamEyeBallY": -0.004098946559375579,
+        "ParamBodyAngleY0": 1.7485654987168373,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49842892385468096
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.2,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.608974358974359,
+        "engagement": 0.6857142857142857,
+        "valence": -0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.04705168974255138,
+        "ParamAngleY": 0.10794104189840595,
+        "ParamAngleZ": 2.4952452303511,
+        "ParamBodyAngleX0": -0.007135579645504896,
+        "ParamBodyAngleZ0": -0.03214286732270192,
+        "ParamEyeBallX": 0.011589328340641563,
+        "ParamEyeBallY": -0.007773787877135094,
+        "ParamBodyAngleY0": 1.7667160582207115,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49452672337075426
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6987179487179487,
+        "engagement": 0.8428571428571427,
+        "valence": 0.017241379310344862
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.10844014364485757,
+        "ParamAngleY": 0.152960974076196,
+        "ParamAngleZ": 2.4628890261232166,
+        "ParamBodyAngleX0": -0.02927941654951275,
+        "ParamBodyAngleZ0": -0.018412113585524404,
+        "ParamEyeBallX": 0.012396349206200225,
+        "ParamEyeBallY": -0.007564788891328602,
+        "ParamBodyAngleY0": 1.7658529659442321,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4916722896060951
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.27564102564102566,
+        "engagement": 0.2857142857142857,
+        "valence": 0.4655172413793104
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.08863173132449804,
+        "ParamAngleY": 0.09252052340645867,
+        "ParamAngleZ": 2.50566571121003,
+        "ParamBodyAngleX0": -0.05165502059542453,
+        "ParamBodyAngleZ0": -0.02627083791866208,
+        "ParamEyeBallX": 0.00586655551993069,
+        "ParamEyeBallY": -0.009141195808869702,
+        "ParamBodyAngleY0": 1.7784278376967981,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4944056194745296
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.3653846153846154,
+        "engagement": 0.44285714285714284,
+        "valence": -0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.0005665754537196994,
+        "ParamAngleY": 0.059318924870700535,
+        "ParamAngleZ": 2.484869345696762,
+        "ParamBodyAngleX0": -0.038789482092711026,
+        "ParamBodyAngleZ0": -0.02472345721127919,
+        "ParamEyeBallX": 0.004534719235775526,
+        "ParamEyeBallY": -0.0030844748485427246,
+        "ParamBodyAngleY0": 1.7723486505826145,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49363830530357444
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.2,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4551282051282051,
+        "engagement": 0.6,
+        "valence": 0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.021017424419914547,
+        "ParamAngleY": 0.034943571067730765,
+        "ParamAngleZ": 2.493291061524628,
+        "ParamBodyAngleX0": -0.029600488607021195,
+        "ParamBodyAngleZ0": -0.04352601853298935,
+        "ParamEyeBallX": 0.004858815955159782,
+        "ParamEyeBallY": -0.0037145885046242343,
+        "ParamBodyAngleY0": 1.780043829179921,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.48676042629324323
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5448717948717949,
+        "engagement": 0.7571428571428571,
+        "valence": -0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.0722034112487153,
+        "ParamAngleY": 0.04513048601078179,
+        "ParamAngleZ": 2.493196188398921,
+        "ParamBodyAngleX0": -0.019011131617768563,
+        "ParamBodyAngleZ0": -0.01302853540749972,
+        "ParamEyeBallX": 0.0035542835564966262,
+        "ParamEyeBallY": -0.005431227724396833,
+        "ParamBodyAngleY0": 1.769399655034181,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4924149959231083
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6346153846153846,
+        "engagement": 0.2,
+        "valence": 0.18965517241379315
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.04362842967039097,
+        "ParamAngleY": 0.015507110436473744,
+        "ParamAngleZ": 2.489496944756138,
+        "ParamBodyAngleX0": -0.020189345749758943,
+        "ParamBodyAngleZ0": -0.02466121101027436,
+        "ParamEyeBallX": 0.00872950408265193,
+        "ParamEyeBallY": -0.007160018862223757,
+        "ParamBodyAngleY0": 1.7728242563768881,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.48295115527943516
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.7243589743589743,
+        "engagement": 0.35714285714285715,
+        "valence": -0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.006243083034762641,
+        "ParamAngleY": 0.13770179734772356,
+        "ParamAngleZ": 2.4435501890187217,
+        "ParamBodyAngleX0": 0.02097517580401749,
+        "ParamBodyAngleZ0": -0.0507130641813763,
+        "ParamEyeBallX": 0.010399703034099476,
+        "ParamEyeBallY": -0.0016634420792829042,
+        "ParamBodyAngleY0": 1.789410295459878,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.477571092031732
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.2,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.30128205128205127,
+        "engagement": 0.5142857142857142,
+        "valence": 0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.08401973933322607,
+        "ParamAngleY": 0.04261985620137535,
+        "ParamAngleZ": 2.501751843832317,
+        "ParamBodyAngleX0": 0.025249474029721438,
+        "ParamBodyAngleZ0": -0.03470022617391898,
+        "ParamEyeBallX": -0.0018347373608534959,
+        "ParamEyeBallY": -0.0010708761266196608,
+        "ParamBodyAngleY0": 1.7870835834014371,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4908937051249254
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.391025641025641,
+        "engagement": 0.6714285714285714,
+        "valence": 0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.353137210630067,
+        "ParamAngleY": 0.055348125530098206,
+        "ParamAngleZ": 2.5447417871723568,
+        "ParamBodyAngleX0": 0.017617941300094513,
+        "ParamBodyAngleZ0": -0.05649476196946817,
+        "ParamEyeBallX": 0.004481001616790104,
+        "ParamEyeBallY": -0.006774435787300702,
+        "ParamBodyAngleY0": 1.7982892286245475,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4857038531625336
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4807692307692308,
+        "engagement": 0.8285714285714285,
+        "valence": -0.08620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.04068258828425818,
+        "ParamAngleY": -0.0009662029070315446,
+        "ParamAngleZ": 2.503067230882449,
+        "ParamBodyAngleX0": 0.00019096124306984845,
+        "ParamBodyAngleZ0": -0.029825946479910326,
+        "ParamEyeBallX": 0.00034353826249249427,
+        "ParamEyeBallY": -0.002360292037519965,
+        "ParamBodyAngleY0": 1.7909291205279678,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.4935129547490683
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.5,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5705128205128205,
+        "engagement": 0.27142857142857146,
+        "valence": 0.3620689655172413
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.24290957178309305,
+        "ParamAngleY": 0.023985239236972152,
+        "ParamAngleZ": 2.513394422406809,
+        "ParamBodyAngleX0": -0.019201783200224327,
+        "ParamBodyAngleZ0": -0.035875972965015504,
+        "ParamEyeBallX": 0.006721277990595965,
+        "ParamEyeBallY": -0.00764527710772705,
+        "ParamBodyAngleY0": 1.797425988598969,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.49795588769952315
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6602564102564102,
+        "engagement": 0.4285714285714286,
+        "valence": -0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.10822108516337971,
+        "ParamAngleY": 0.003623475481071879,
+        "ParamAngleZ": 2.502247948956093,
+        "ParamBodyAngleX0": -0.023258530790636122,
+        "ParamBodyAngleZ0": -0.01885670808310257,
+        "ParamEyeBallX": 0.0021784187528818308,
+        "ParamEyeBallY": -0.0063809970106490695,
+        "ParamBodyAngleY0": 1.7856607865856338,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5022258336922427
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.75,
+        "engagement": 0.5857142857142856,
+        "valence": 0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.3188139974480733,
+        "ParamAngleY": -0.024634157317099264,
+        "ParamAngleZ": 2.4844840142548743,
+        "ParamBodyAngleX0": -0.02312878099703452,
+        "ParamBodyAngleZ0": -0.05548496136288168,
+        "ParamEyeBallX": 0.01308420287502606,
+        "ParamEyeBallY": -0.009255667039718791,
+        "ParamBodyAngleY0": 1.78803665852779,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5011014960978488
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.3269230769230769,
+        "engagement": 0.7428571428571429,
+        "valence": -0.3620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.25176538762945416,
+        "ParamAngleY": -0.008757071612927811,
+        "ParamAngleZ": 2.4964451195077824,
+        "ParamBodyAngleX0": -0.09601992907326216,
+        "ParamBodyAngleZ0": -0.09159401673176484,
+        "ParamEyeBallX": 0.008492675838482783,
+        "ParamEyeBallY": -0.010831840667412532,
+        "ParamBodyAngleY0": 1.803641603931157,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5025589771529962
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.8,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.41666666666666663,
+        "engagement": 0.8999999999999999,
+        "valence": 0.08620689655172409
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.3299071017608182,
+        "ParamAngleY": -0.008366650134768588,
+        "ParamAngleZ": 2.489649554387656,
+        "ParamBodyAngleX0": -0.049667883501712556,
+        "ParamBodyAngleZ0": -0.03351758419125439,
+        "ParamEyeBallX": 0.01568608496574292,
+        "ParamEyeBallY": -0.003677214601648294,
+        "ParamBodyAngleY0": 1.800397071882458,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.2,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5064102564102564,
+        "engagement": 0.34285714285714286,
+        "valence": -0.5
+      },
+      "events": [
+        [
+          "wink",
+          "left"
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": 0.09525408265435653,
+        "ParamAngleY": 0.017559338152475845,
+        "ParamAngleZ": 2.496395440526633,
+        "ParamBodyAngleX0": -0.05281868461099838,
+        "ParamBodyAngleZ0": -0.04300517510750091,
+        "ParamEyeBallX": 0.008218089853673342,
+        "ParamEyeBallY": 0.0007513012973293828,
+        "ParamBodyAngleY0": 1.8107440900936806,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.5961538461538461,
+        "engagement": 0.5,
+        "valence": -0.051724137931034475
+      },
+      "events": [
+        [
+          "wink",
+          "left"
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": 0.10955558033368064,
+        "ParamAngleY": 0.0006349116934534852,
+        "ParamAngleZ": 2.488681812301629,
+        "ParamBodyAngleX0": -0.01788957841383844,
+        "ParamBodyAngleZ0": 0.0002365416241057113,
+        "ParamEyeBallX": 0.0026795044324494244,
+        "ParamEyeBallY": 0.0005232579347212855,
+        "ParamBodyAngleY0": 1.802580730429943,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6858974358974359,
+        "engagement": 0.6571428571428571,
+        "valence": 0.39655172413793105
+      },
+      "events": [
+        [
+          "wink",
+          "left"
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": 0.09823994515067,
+        "ParamAngleY": -0.0007592692917791734,
+        "ParamAngleZ": 2.4815828121044996,
+        "ParamBodyAngleX0": -0.0328210474934386,
+        "ParamBodyAngleZ0": -0.018302659928013026,
+        "ParamEyeBallX": 0.003957428053979686,
+        "ParamEyeBallY": 0.001092079474344571,
+        "ParamBodyAngleY0": 1.8083261510491302,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.55,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.26282051282051283,
+        "engagement": 0.8142857142857143,
+        "valence": -0.1896551724137931
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.12258258902845552,
+        "ParamAngleY": 0.022962584643269914,
+        "ParamAngleZ": 2.4829814164294133,
+        "ParamBodyAngleX0": 0.016762247660782742,
+        "ParamBodyAngleZ0": -0.022225960295748026,
+        "ParamEyeBallX": 0.001810479652143579,
+        "ParamEyeBallY": 0.001137533631573215,
+        "ParamBodyAngleY0": 1.795857964695739,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.2,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.35256410256410253,
+        "engagement": 0.2571428571428572,
+        "valence": 0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.09102383134986121,
+        "ParamAngleY": 0.015266755150735141,
+        "ParamAngleZ": 2.5044572262243885,
+        "ParamBodyAngleX0": -0.015452229269099896,
+        "ParamBodyAngleZ0": -0.03166452602662422,
+        "ParamEyeBallX": 0.001437775324409109,
+        "ParamEyeBallY": 0.00294571806461646,
+        "ParamBodyAngleY0": 1.7975761898774048,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.4423076923076923,
+        "engagement": 0.41428571428571426,
+        "valence": -0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.2874305160844171,
+        "ParamAngleY": 0.18864208723953726,
+        "ParamAngleZ": 2.487600146985578,
+        "ParamBodyAngleX0": -0.0024995401213788863,
+        "ParamBodyAngleZ0": -0.05600403866393368,
+        "ParamEyeBallX": 0.008228600379353617,
+        "ParamEyeBallY": 0.001645811710582385,
+        "ParamBodyAngleY0": 1.8125659021426497,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.532051282051282,
+        "engagement": 0.5714285714285714,
+        "valence": 0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.10632355520610118,
+        "ParamAngleY": 0.027528069847747076,
+        "ParamAngleZ": 2.5135795810826544,
+        "ParamBodyAngleX0": -0.05074756635377661,
+        "ParamBodyAngleZ0": -0.029644558553094176,
+        "ParamEyeBallX": 0.002631058118411135,
+        "ParamEyeBallY": 0.0010990005009357958,
+        "ParamBodyAngleY0": 1.808745815195815,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.6217948717948718,
+        "engagement": 0.7285714285714286,
+        "valence": -0.46551724137931033
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.09332429750966903,
+        "ParamAngleY": 0.049514323953263654,
+        "ParamAngleZ": 2.536447340059485,
+        "ParamBodyAngleX0": -0.10745019565466593,
+        "ParamBodyAngleZ0": -0.008837452683433672,
+        "ParamEyeBallX": 0.001492615344553357,
+        "ParamEyeBallY": -0.0025506741170415086,
+        "ParamBodyAngleY0": 1.818554397779562,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.7115384615384616,
+        "engagement": 0.8857142857142857,
+        "valence": -0.017241379310344807
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.031615740745835265,
+        "ParamAngleY": 0.017294578986758763,
+        "ParamAngleZ": 2.5061077266188487,
+        "ParamBodyAngleX0": -0.05524146239543349,
+        "ParamBodyAngleZ0": -0.015185950886857135,
+        "ParamEyeBallX": 0.0005256384285256709,
+        "ParamEyeBallY": -0.0037234617657260125,
+        "ParamBodyAngleY0": 1.8098873278253311,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": true,
+        "arousal": 0.28846153846153844,
+        "engagement": 0.32857142857142857,
+        "valence": 0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.11272849177191135,
+        "ParamAngleY": 0.05973732938393643,
+        "ParamAngleZ": 2.5101433379634126,
+        "ParamBodyAngleX0": -0.08589511104661043,
+        "ParamBodyAngleZ0": -0.04249527733952116,
+        "ParamEyeBallX": -0.00335426393231466,
+        "ParamEyeBallY": -0.004047762941535449,
+        "ParamBodyAngleY0": 1.8151615239493295,
+        "ParamEyeLOpen": -0.45,
+        "ParamEyeROpen": -0.45
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.3782051282051282,
+        "engagement": 0.4857142857142857,
+        "valence": -0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.04916662478895484,
+        "ParamAngleY": 0.03312501496228278,
+        "ParamAngleZ": 2.35621744232255,
+        "ParamBodyAngleX0": -0.03493758174493005,
+        "ParamBodyAngleZ0": -0.017344996335658367,
+        "ParamEyeBallX": -0.001733335265823222,
+        "ParamEyeBallY": -0.0023670780389028275,
+        "ParamBodyAngleY0": 1.7069164740058622,
+        "ParamEyeLOpen": -0.42428571428571354,
+        "ParamEyeROpen": -0.42428571428571354
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.46794871794871795,
+        "engagement": 0.6428571428571428,
+        "valence": 0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.1120596267046555,
+        "ParamAngleY": 0.03013658867102005,
+        "ParamAngleZ": 2.084033193716635,
+        "ParamBodyAngleX0": -0.007742482894777075,
+        "ParamBodyAngleZ0": -0.018686777888231188,
+        "ParamEyeBallX": -0.0051438218230839055,
+        "ParamEyeBallY": -0.005072127578952402,
+        "ParamBodyAngleY0": 1.5555158098051074,
+        "ParamEyeLOpen": -0.38142857142857056,
+        "ParamEyeROpen": -0.38142857142857056
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.2,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.5576923076923077,
+        "engagement": 0.8,
+        "valence": -0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.1509223351628242,
+        "ParamAngleY": 0.0004669641042626933,
+        "ParamAngleZ": 1.8382881019889292,
+        "ParamBodyAngleX0": 0.017749570240820117,
+        "ParamBodyAngleZ0": 0.013746646776070855,
+        "ParamEyeBallX": -0.008349353552669497,
+        "ParamEyeBallY": -0.009327644617346788,
+        "ParamBodyAngleY0": 1.406508800624774,
+        "ParamEyeLOpen": -0.3385714285714276,
+        "ParamEyeROpen": -0.3385714285714276
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.6474358974358974,
+        "engagement": 0.24285714285714285,
+        "valence": 0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.043634602051989616,
+        "ParamAngleY": 0.05732742476056925,
+        "ParamAngleZ": 1.6227664562674742,
+        "ParamBodyAngleX0": -0.002454046574821959,
+        "ParamBodyAngleZ0": 0.0068724997752284,
+        "ParamEyeBallX": -0.005559866923722981,
+        "ParamEyeBallY": -0.00741264104866912,
+        "ParamBodyAngleY0": 1.2597410724358007,
+        "ParamEyeLOpen": -0.2957142857142846,
+        "ParamEyeROpen": -0.2957142857142846
+      },
+      "override": {
+        "ParamBreath": 0.5013849673312614
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.7371794871794872,
+        "engagement": 0.4,
+        "valence": -0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.017508156078146923,
+        "ParamAngleY": -0.01052176396450891,
+        "ParamAngleZ": 1.4045325125998083,
+        "ParamBodyAngleX0": -0.012026955175603125,
+        "ParamBodyAngleZ0": 0.0007962739861619584,
+        "ParamEyeBallX": -0.002462166151010434,
+        "ParamEyeBallY": -0.008585167705106134,
+        "ParamBodyAngleY0": 1.1150682072556934,
+        "ParamEyeLOpen": -0.25285714285714156,
+        "ParamEyeROpen": -0.25285714285714156
+      },
+      "override": {
+        "ParamBreath": 0.5047263474941845
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.3141025641025641,
+        "engagement": 0.5571428571428572,
+        "valence": 0.017241379310344862
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.09900142770229493,
+        "ParamAngleY": -0.031137742726520947,
+        "ParamAngleZ": 1.1745616550771738,
+        "ParamBodyAngleX0": -0.016736638154354617,
+        "ParamBodyAngleZ0": -0.0031118261188680892,
+        "ParamEyeBallX": -0.004539293565179092,
+        "ParamEyeBallY": -0.01210154761662626,
+        "ParamBodyAngleY0": 0.972355101053065,
+        "ParamEyeLOpen": -0.20999999999999858,
+        "ParamEyeROpen": -0.20999999999999858
+      },
+      "override": {
+        "ParamBreath": 0.5047715338081689
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.2,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.40384615384615385,
+        "engagement": 0.7142857142857142,
+        "valence": 0.4655172413793104
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.07360686479064427,
+        "ParamAngleY": -0.0390935247764271,
+        "ParamAngleZ": 0.9342000322663798,
+        "ParamBodyAngleX0": -0.033888557654689615,
+        "ParamBodyAngleZ0": -0.029871803900043008,
+        "ParamEyeBallX": -0.008365754316770436,
+        "ParamEyeBallY": -0.019785043413033963,
+        "ParamBodyAngleY0": 0.8314753630628461,
+        "ParamEyeLOpen": -0.1671428571428556,
+        "ParamEyeROpen": -0.1671428571428556
+      },
+      "override": {
+        "ParamBreath": 0.49841874642275613
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.4935897435897436,
+        "engagement": 0.8714285714285714,
+        "valence": -0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.019352935423361993,
+        "ParamAngleY": -0.08427894723525105,
+        "ParamAngleZ": 0.6947938840234217,
+        "ParamBodyAngleX0": -0.007914216454542067,
+        "ParamBodyAngleZ0": -0.02545728497991909,
+        "ParamEyeBallX": -0.006081113355259392,
+        "ParamEyeBallY": -0.011999145907829285,
+        "ParamBodyAngleY0": 0.6923107538414712,
+        "ParamEyeLOpen": -0.1242857142857126,
+        "ParamEyeROpen": -0.1242857142857126
+      },
+      "override": {
+        "ParamBreath": 0.49813723516012515
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.5833333333333333,
+        "engagement": 0.3142857142857143,
+        "valence": 0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.03096465366834158,
+        "ParamAngleY": -0.07997094907269604,
+        "ParamAngleZ": 0.4434477551248253,
+        "ParamBodyAngleX0": 0.013871234685594237,
+        "ParamBodyAngleZ0": -0.027868410350690185,
+        "ParamEyeBallX": -0.007833701276198987,
+        "ParamEyeBallY": -0.020358689318745033,
+        "ParamBodyAngleY0": 0.5547506595635787,
+        "ParamEyeLOpen": -0.0814285714285696,
+        "ParamEyeROpen": -0.0814285714285696
+      },
+      "override": {
+        "ParamBreath": 0.49921415645264133
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.65,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": true,
+        "arousal": 0.6730769230769231,
+        "engagement": 0.4714285714285714,
+        "valence": -0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.39029948393013214,
+        "ParamAngleY": -0.27276977746070047,
+        "ParamAngleZ": 0.16059711987172884,
+        "ParamBodyAngleX0": 0.04248941301213014,
+        "ParamBodyAngleZ0": -0.02461411267650802,
+        "ParamEyeBallX": -0.005908559208956966,
+        "ParamEyeBallY": -0.020250799487991394,
+        "ParamBodyAngleY0": 0.4186916002229015,
+        "ParamEyeLOpen": -0.03857142857142661,
+        "ParamEyeROpen": -0.03857142857142661
+      },
+      "override": {
+        "ParamBreath": 0.5068433247568989
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.2,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.25,
+        "engagement": 0.6285714285714286,
+        "valence": 0.18965517241379315
+      },
+      "events": [
+        [
+          "nod",
+          -3.0
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": 0.06606944764750712,
+        "ParamAngleY": -0.5484064045654204,
+        "ParamAngleZ": -0.004374317097381894,
+        "ParamBodyAngleX0": 0.025493218619267254,
+        "ParamBodyAngleZ0": -0.04057833182608441,
+        "ParamEyeBallX": 0.00016651775580734196,
+        "ParamEyeBallY": -0.014322792300431026,
+        "ParamBodyAngleY0": 0.2954653409793428
+      },
+      "override": {
+        "ParamBreath": 0.511779359298582
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.33974358974358976,
+        "engagement": 0.7857142857142858,
+        "valence": -0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.22553771950433774,
+        "ParamAngleY": -1.1296199174086319,
+        "ParamAngleZ": -0.02235065744196241,
+        "ParamBodyAngleX0": 0.031112853665950017,
+        "ParamBodyAngleZ0": -0.06442394928672979,
+        "ParamEyeBallX": 0.008342718991288517,
+        "ParamEyeBallY": -0.016725004264776563,
+        "ParamBodyAngleY0": 0.2764098903209239
+      },
+      "override": {
+        "ParamBreath": 0.5198047212394878
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.4294871794871795,
+        "engagement": 0.2285714285714286,
+        "valence": 0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.061934595968166715,
+        "ParamAngleY": -1.5256282990435976,
+        "ParamAngleZ": -0.007903311079417913,
+        "ParamBodyAngleX0": 0.01267506187752095,
+        "ParamBodyAngleZ0": -0.045480253903956616,
+        "ParamEyeBallX": 0.0028058992510077716,
+        "ParamEyeBallY": -0.013619944762368627,
+        "ParamBodyAngleY0": 0.25858338312704765
+      },
+      "override": {
+        "ParamBreath": 0.5171780298240369
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.95,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.5192307692307692,
+        "engagement": 0.38571428571428573,
+        "valence": 0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.1662040333447114,
+        "ParamAngleY": -1.9563969364473133,
+        "ParamAngleZ": 0.0004822229311972726,
+        "ParamBodyAngleX0": 0.033740192965525995,
+        "ParamBodyAngleZ0": -0.0560528542784295,
+        "ParamEyeBallX": 0.008804506727336564,
+        "ParamEyeBallY": -0.018556768499473967,
+        "ParamBodyAngleY0": 0.24190656112846004
+      },
+      "override": {
+        "ParamBreath": 0.5316955121634377
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.608974358974359,
+        "engagement": 0.5428571428571428,
+        "valence": -0.08620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 3.736176485278011e-06,
+        "ParamAngleY": -2.307450824663903,
+        "ParamAngleZ": -0.004552860213708599,
+        "ParamBodyAngleX0": -0.013897441361914011,
+        "ParamBodyAngleZ0": -0.0338879912226172,
+        "ParamEyeBallX": 2.682517183693004e-06,
+        "ParamEyeBallY": -0.01063184879727024,
+        "ParamBodyAngleY0": 0.2263052776606524
+      },
+      "override": {
+        "ParamBreath": 0.5216357793482378
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.6987179487179487,
+        "engagement": 0.7,
+        "valence": 0.3620689655172413
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.013027644208129213,
+        "ParamAngleY": -2.6532834321118877,
+        "ParamAngleZ": -0.06367025714763501,
+        "ParamBodyAngleX0": 0.026181320760845533,
+        "ParamBodyAngleZ0": -0.041461195394448536,
+        "ParamEyeBallX": 0.003742370203553409,
+        "ParamEyeBallY": -0.015268046608282274,
+        "ParamBodyAngleY0": 0.21171016800106005
+      },
+      "override": {
+        "ParamBreath": 0.5412830839452586
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.27564102564102566,
+        "engagement": 0.857142857142857,
+        "valence": -0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.001117102295540276,
+        "ParamAngleY": -2.839336328391159,
+        "ParamAngleZ": -0.04756821329987225,
+        "ParamBodyAngleX0": 0.08067550733407923,
+        "ParamBodyAngleZ0": -0.032714843466006234,
+        "ParamEyeBallX": 0.0009285818282352984,
+        "ParamEyeBallY": -0.016383639080196646,
+        "ParamBodyAngleY0": 0.19805634096720898
+      },
+      "override": {
+        "ParamBreath": 0.566316704611227
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.7,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.3653846153846154,
+        "engagement": 0.3,
+        "valence": 0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.0016738686387690572,
+        "ParamAngleY": -2.9378651510749836,
+        "ParamAngleZ": -0.028811995089648542,
+        "ParamBodyAngleX0": 0.026502142681760064,
+        "ParamBodyAngleZ0": -0.012238447695277996,
+        "ParamEyeBallX": -0.0007909284948522904,
+        "ParamEyeBallY": -0.006806117662940649,
+        "ParamBodyAngleY0": 0.18528309040462776
+      },
+      "override": {
+        "ParamBreath": 0.5518630835545532
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.2,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.4551282051282051,
+        "engagement": 0.45714285714285713,
+        "valence": -0.3620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.04145542457092581,
+        "ParamAngleY": -2.9776655228257307,
+        "ParamAngleZ": -0.030468749068171142,
+        "ParamBodyAngleX0": 0.055622679736632215,
+        "ParamBodyAngleZ0": -0.0365874054954052,
+        "ParamEyeBallX": -0.006254417525365389,
+        "ParamEyeBallY": -0.0043194393448800165,
+        "ParamBodyAngleY0": 0.17333362528177398
+      },
+      "override": {
+        "ParamBreath": 0.574364617854745
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.5448717948717949,
+        "engagement": 0.6142857142857142,
+        "valence": 0.08620689655172409
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.001495632260820272,
+        "ParamAngleY": -2.9680302888418524,
+        "ParamAngleZ": -0.04754014521846089,
+        "ParamBodyAngleX0": 0.02890501718659087,
+        "ParamBodyAngleZ0": -0.041648548068085434,
+        "ParamEyeBallX": -0.002006644927264099,
+        "ParamEyeBallY": -0.0013176790385528996,
+        "ParamBodyAngleY0": 0.16215481719195257
+      },
+      "override": {
+        "ParamBreath": 0.5542492762314517
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.6346153846153846,
+        "engagement": 0.7714285714285714,
+        "valence": -0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": 0.00018853144865201121,
+        "ParamAngleY": -2.817238882845116,
+        "ParamAngleZ": -0.027495321430703847,
+        "ParamBodyAngleX0": 0.06008422314989133,
+        "ParamBodyAngleZ0": -0.035620521719889386,
+        "ParamEyeBallX": -0.0013122015770460891,
+        "ParamEyeBallY": -0.002658179887882502,
+        "ParamBodyAngleY0": 0.15169696413959669
+      },
+      "override": {
+        "ParamBreath": 0.5814669972855971
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.7243589743589743,
+        "engagement": 0.2142857142857143,
+        "valence": -0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.0871071106639057,
+        "ParamAngleY": -2.5805066704897026,
+        "ParamAngleZ": -0.042794659218573235,
+        "ParamBodyAngleX0": 0.041599221281328994,
+        "ParamBodyAngleZ0": -0.030408133211451013,
+        "ParamEyeBallX": 0.0017973164871989374,
+        "ParamEyeBallY": -6.427197742619567e-05,
+        "ParamBodyAngleY0": 0.14191356956068354
+      },
+      "override": {
+        "ParamBreath": 0.5542111147230772
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.2,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.30128205128205127,
+        "engagement": 0.37142857142857144,
+        "valence": 0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.06169400634235484,
+        "ParamAngleY": -2.242542841169947,
+        "ParamAngleZ": -0.0243659516888807,
+        "ParamBodyAngleX0": 0.07510772053489441,
+        "ParamBodyAngleZ0": -0.05228971808705252,
+        "ParamEyeBallX": 0.005058452774007671,
+        "ParamEyeBallY": -0.0002456408040023856,
+        "ParamBodyAngleY0": 0.13276113559478983
+      },
+      "override": {
+        "ParamBreath": 0.5823888719542064
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.391025641025641,
+        "engagement": 0.5285714285714285,
+        "valence": -0.1896551724137931
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.2534745646340704,
+        "ParamAngleY": -1.682936262015828,
+        "ParamAngleZ": -0.11129197976481403,
+        "ParamBodyAngleX0": 0.07112834185392639,
+        "ParamBodyAngleZ0": -0.049249636441830454,
+        "ParamEyeBallX": 0.0037580351704909263,
+        "ParamEyeBallY": -0.0013605073184309797,
+        "ParamBodyAngleY0": 0.12419896968965563
+      },
+      "override": {
+        "ParamBreath": 0.6148436898515155
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": false,
+        "speaking": false,
+        "arousal": 0.4807692307692308,
+        "engagement": 0.6857142857142857,
+        "valence": 0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.00358119413836596,
+        "ParamAngleY": -1.4838719989587958,
+        "ParamAngleZ": -0.018974041192302657,
+        "ParamBodyAngleX0": 0.04645446536741194,
+        "ParamBodyAngleZ0": -0.03412783619465588,
+        "ParamEyeBallX": 0.003840161531058703,
+        "ParamEyeBallY": -0.0014920727695146364,
+        "ParamBodyAngleY0": 0.11618900367840301
+      },
+      "override": {
+        "ParamBreath": 0.5745910699351284
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5705128205128205,
+        "engagement": 0.8428571428571427,
+        "valence": -0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.0721630389813975,
+        "ParamAngleY": -0.9624147592961159,
+        "ParamAngleZ": -0.055350735168576574,
+        "ParamBodyAngleX0": 0.09970264131371624,
+        "ParamBodyAngleZ0": -0.027712037253356324,
+        "ParamEyeBallX": 0.010053514963259718,
+        "ParamEyeBallY": -0.002191182898877165,
+        "ParamBodyAngleY0": 0.15776406008012117
+      },
+      "override": {
+        "ParamBreath": 0.6098196611081242
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6602564102564102,
+        "engagement": 0.2857142857142857,
+        "valence": 0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.030347360847445805,
+        "ParamAngleY": -0.47409405453369347,
+        "ParamAngleZ": -0.01906594130516016,
+        "ParamBodyAngleX0": 0.08622450234394277,
+        "ParamBodyAngleZ0": -0.0075686143199928295,
+        "ParamEyeBallX": 0.00708581747353378,
+        "ParamEyeBallY": -0.0018792577389793385,
+        "ParamBodyAngleY0": 0.17881474827242622
+      },
+      "override": {
+        "ParamBreath": 0.573341399654891
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.75,
+        "engagement": 0.44285714285714284,
+        "valence": -0.46551724137931033
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.15116657360100186,
+        "ParamAngleY": 0.06679044518581001,
+        "ParamAngleZ": -0.06270679858474325,
+        "ParamBodyAngleX0": 0.10733260351606348,
+        "ParamBodyAngleZ0": -0.021047845325218043,
+        "ParamEyeBallX": 0.006308537865301496,
+        "ParamEyeBallY": -0.002275742629332664,
+        "ParamBodyAngleY0": 0.2118901147219895
+      },
+      "override": {
+        "ParamBreath": 0.6058278217913593
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.3269230769230769,
+        "engagement": 0.6,
+        "valence": -0.017241379310344807
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.02743726321009239,
+        "ParamAngleY": -0.006919840078819687,
+        "ParamAngleZ": -0.015523253408154667,
+        "ParamBodyAngleX0": 0.054213679208931956,
+        "ParamBodyAngleZ0": -0.015665074298117615,
+        "ParamEyeBallX": 0.005779956832024208,
+        "ParamEyeBallY": -0.0004184556381984398,
+        "ParamBodyAngleY0": 0.2249892835934506
+      },
+      "override": {
+        "ParamBreath": 0.5688054911757917
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.5,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.41666666666666663,
+        "engagement": 0.7571428571428571,
+        "valence": 0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.2199333678353963,
+        "ParamAngleY": 0.004451346026692805,
+        "ParamAngleZ": -0.02502079782954374,
+        "ParamBodyAngleX0": 0.05525663868068784,
+        "ParamBodyAngleZ0": -0.015608271048078605,
+        "ParamEyeBallX": 0.007892138414344918,
+        "ParamEyeBallY": 0.0006045767211404667,
+        "ParamBodyAngleY0": 0.25062594817675055
+      },
+      "override": {
+        "ParamBreath": 0.6063997905286973
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.4,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.85,
+        "fidget_rate": 0.2,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5064102564102564,
+        "engagement": 0.2,
+        "valence": -0.15517241379310343
+      },
+      "events": [
+        [
+          "touch",
+          "startle"
+        ]
+      ],
+      "additive": {
+        "ParamAngleX": -0.031806917051040974,
+        "ParamAngleY": -3.342030986483227,
+        "ParamAngleZ": -0.004157640691728496,
+        "ParamBodyAngleX0": 0.024237560458654276,
+        "ParamBodyAngleZ0": 0.008522344433919943,
+        "ParamEyeBallX": 0.016322864668018765,
+        "ParamEyeBallY": 0.0008746581881740595,
+        "ParamBodyAngleY0": -1.0453418057600536,
+        "ParamEyeLOpen": 0.5333333333333333,
+        "ParamEyeROpen": 0.5333333333333333
+      },
+      "override": {
+        "ParamBreath": 0.6396889339438279
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 0.49473684210526314,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5961538461538461,
+        "engagement": 0.35714285714285715,
+        "valence": 0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.088861747395892,
+        "ParamAngleY": -5.007740959776096,
+        "ParamAngleZ": -0.02569405119323218,
+        "ParamBodyAngleX0": 0.012387279555234458,
+        "ParamBodyAngleZ0": -0.0013528373849989793,
+        "ParamEyeBallX": 0.008402711720004227,
+        "ParamEyeBallY": -0.0009531756994945619,
+        "ParamBodyAngleY0": -1.6948957793760997,
+        "ParamEyeLOpen": 0.8,
+        "ParamEyeROpen": 0.8
+      },
+      "override": {
+        "ParamBreath": 0.6021118695075907
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.5894736842105264,
+        "sway_speed": 0.5,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6858974358974359,
+        "engagement": 0.5142857142857142,
+        "valence": -0.2931034482758621
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.06467797481100454,
+        "ParamAngleY": -4.992126585819547,
+        "ParamAngleZ": -0.015944720562235542,
+        "ParamBodyAngleX0": -0.00878993725468127,
+        "ParamBodyAngleZ0": -0.00734378061918732,
+        "ParamEyeBallX": 0.00802670762367564,
+        "ParamEyeBallY": 0.00046137292962381395,
+        "ParamBodyAngleY0": -1.6655044348886028,
+        "ParamEyeLOpen": 0.8,
+        "ParamEyeROpen": 0.8
+      },
+      "override": {
+        "ParamBreath": 0.632314253162493
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.6842105263157895,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.8,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.26282051282051283,
+        "engagement": 0.6714285714285714,
+        "valence": 0.15517241379310343
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.0651960895504414,
+        "ParamAngleY": -4.959880946531451,
+        "ParamAngleZ": -0.050714139059859886,
+        "ParamBodyAngleX0": -0.023186892121381093,
+        "ParamBodyAngleZ0": -0.008155035059738388,
+        "ParamEyeBallX": 0.000961330120093572,
+        "ParamEyeBallY": -0.00044512149946492285,
+        "ParamBodyAngleY0": -1.6558516942956645,
+        "ParamEyeLOpen": 0.8,
+        "ParamEyeROpen": 0.8
+      },
+      "override": {
+        "ParamBreath": 0.5909736291248568
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.7789473684210526,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.6,
+        "fidget_rate": 0.2,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": true,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "look_ahead",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.35256410256410253,
+        "engagement": 0.8285714285714285,
+        "valence": -0.43103448275862066
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.06433006195027943,
+        "ParamAngleY": -4.951131523486163,
+        "ParamAngleZ": -0.05472677123196169,
+        "ParamBodyAngleX0": -0.05141430675863583,
+        "ParamBodyAngleZ0": -0.030590500568357385,
+        "ParamEyeBallX": 0.0009329423889937824,
+        "ParamEyeBallY": 0.0016724567042813718,
+        "ParamBodyAngleY0": -1.6334391874403331,
+        "ParamEyeLOpen": 0.8,
+        "ParamEyeROpen": 0.8
+      },
+      "override": {
+        "ParamBreath": 0.642082895733177
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "look_ahead"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.8736842105263158,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.4423076923076923,
+        "engagement": 0.27142857142857146,
+        "valence": 0.017241379310344862
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.08465157669242312,
+        "ParamAngleY": -4.614571948664309,
+        "ParamAngleZ": -0.05794690818904698,
+        "ParamBodyAngleX0": -0.042919226153862344,
+        "ParamBodyAngleZ0": -0.007963024614534105,
+        "ParamEyeBallX": -0.0025299836034415857,
+        "ParamEyeBallY": 0.0007146345436044262,
+        "ParamBodyAngleY0": -1.4969818648663542,
+        "ParamEyeLOpen": 0.7466666666666667,
+        "ParamEyeROpen": 0.7466666666666667
+      },
+      "override": {
+        "ParamBreath": 0.5788970523116198
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.968421052631579,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.532051282051282,
+        "engagement": 0.4285714285714286,
+        "valence": 0.4655172413793104
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.07875181333958364,
+        "ParamAngleY": -4.229984791954629,
+        "ParamAngleZ": -0.054697471674537715,
+        "ParamBodyAngleX0": -0.0239549764753061,
+        "ParamBodyAngleZ0": -0.032545097875296185,
+        "ParamEyeBallX": -0.004366435859827099,
+        "ParamEyeBallY": -0.00148599751222097,
+        "ParamBodyAngleY0": -1.3325289023564793,
+        "ParamEyeLOpen": 0.6874074074074076,
+        "ParamEyeROpen": 0.6874074074074076
+      },
+      "override": {
+        "ParamBreath": 0.6310171137935219
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.43157894736842106,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.55,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6217948717948718,
+        "engagement": 0.5857142857142856,
+        "valence": -0.12068965517241381
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.10712137057452585,
+        "ParamAngleY": -3.9075704191516967,
+        "ParamAngleZ": -0.05785280065900928,
+        "ParamBodyAngleX0": -0.04089118607746358,
+        "ParamBodyAngleZ0": -0.020923356363178765,
+        "ParamEyeBallX": -0.01894972802980945,
+        "ParamEyeBallY": 0.0002915233452877508,
+        "ParamBodyAngleY0": -1.1557451858773522,
+        "ParamEyeLOpen": 0.6281481481481482,
+        "ParamEyeROpen": 0.6281481481481482
+      },
+      "override": {
+        "ParamBreath": 0.6820808207918538
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.15,
+        "sway_amplitude": 0.5263157894736843,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.9,
+        "fidget_rate": 0.2,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.7115384615384616,
+        "engagement": 0.7428571428571429,
+        "valence": 0.3275862068965517
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.034283373727899184,
+        "ParamAngleY": -3.5478718121411785,
+        "ParamAngleZ": -0.021296963552403434,
+        "ParamBodyAngleX0": -0.007665071111170431,
+        "ParamBodyAngleZ0": -0.011396177226792724,
+        "ParamEyeBallX": -0.0126530475348688,
+        "ParamEyeBallY": -0.001420302189870033,
+        "ParamBodyAngleY0": -0.9986513310098091,
+        "ParamEyeLOpen": 0.5688888888888889,
+        "ParamEyeROpen": 0.5688888888888889
+      },
+      "override": {
+        "ParamBreath": 0.6198419176969147
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.16999999999999998,
+        "sway_amplitude": 0.6210526315789474,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.7,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.28846153846153844,
+        "engagement": 0.8999999999999999,
+        "valence": -0.2586206896551724
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.23603043440622842,
+        "ParamAngleY": -3.262075986181649,
+        "ParamAngleZ": -0.058902831933542184,
+        "ParamBodyAngleX0": -0.020672366787433182,
+        "ParamBodyAngleZ0": -0.01019400425804267,
+        "ParamEyeBallX": -0.026180145802722037,
+        "ParamEyeBallY": -0.007486787325522508,
+        "ParamBodyAngleY0": -0.8287521111336833,
+        "ParamEyeLOpen": 0.5096296296296297,
+        "ParamEyeROpen": 0.5096296296296297
+      },
+      "override": {
+        "ParamBreath": 0.6662556502269319
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.19,
+        "sway_amplitude": 0.7157894736842105,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.5,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.3782051282051282,
+        "engagement": 0.34285714285714286,
+        "valence": 0.18965517241379315
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.11181030059281617,
+        "ParamAngleY": -2.8302288605776527,
+        "ParamAngleZ": -0.026319479457346,
+        "ParamBodyAngleX0": -0.020692109135462263,
+        "ParamBodyAngleZ0": -0.007608328494980543,
+        "ParamEyeBallX": -0.007793271126206141,
+        "ParamEyeBallY": -0.0008356595987142569,
+        "ParamBodyAngleY0": -0.678098750926674,
+        "ParamEyeLOpen": 0.4503703703703704,
+        "ParamEyeROpen": 0.4503703703703704
+      },
+      "override": {
+        "ParamBreath": 0.6110036411967654
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.21,
+        "sway_amplitude": 0.8105263157894738,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.85,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.46794871794871795,
+        "engagement": 0.5,
+        "valence": -0.39655172413793105
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.3566915792115026,
+        "ParamAngleY": -2.539324155853647,
+        "ParamAngleZ": -0.09286086113886685,
+        "ParamBodyAngleX0": -0.03569307246753069,
+        "ParamBodyAngleZ0": -0.00034887937852872477,
+        "ParamEyeBallX": -0.014809954744935485,
+        "ParamEyeBallY": 0.0019297971962305418,
+        "ParamBodyAngleY0": -0.5142246587925366,
+        "ParamEyeLOpen": 0.3911111111111112,
+        "ParamEyeROpen": 0.3911111111111112
+      },
+      "override": {
+        "ParamBreath": 0.6616454576821229
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.22999999999999998,
+        "sway_amplitude": 0.9052631578947369,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.65,
+        "fidget_rate": 0.2,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5576923076923077,
+        "engagement": 0.6571428571428571,
+        "valence": 0.051724137931034475
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.07007427321000273,
+        "ParamAngleY": -2.0802782834704012,
+        "ParamAngleZ": -0.035362958204752784,
+        "ParamBodyAngleX0": -0.04918949319070168,
+        "ParamBodyAngleZ0": -0.012509982366123747,
+        "ParamEyeBallX": -0.005138431049558218,
+        "ParamEyeBallY": 0.004129671954446823,
+        "ParamBodyAngleY0": -0.36920784767386533,
+        "ParamEyeLOpen": 0.3318518518518519,
+        "ParamEyeROpen": 0.3318518518518519
+      },
+      "override": {
+        "ParamBreath": 0.6020469823737595
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.25,
+        "sway_amplitude": 1.0,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 1.0,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.75,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6474358974358974,
+        "engagement": 0.8142857142857143,
+        "valence": 0.5
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.26159937856824234,
+        "ParamAngleY": -1.7130474212589124,
+        "ParamAngleZ": -0.07744615035790627,
+        "ParamBodyAngleX0": -0.06498306724925698,
+        "ParamBodyAngleZ0": -0.037263325192406896,
+        "ParamEyeBallX": -0.020750739729740727,
+        "ParamEyeBallY": 0.0061155497151142236,
+        "ParamBodyAngleY0": -0.2106067865833417,
+        "ParamEyeLOpen": 0.27259259259259266,
+        "ParamEyeROpen": 0.27259259259259266
+      },
+      "override": {
+        "ParamBreath": 0.6510674976043744
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.27,
+        "sway_amplitude": 0.4631578947368421,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.8,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 1.0,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.7371794871794872,
+        "engagement": 0.2571428571428572,
+        "valence": -0.08620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.10592886821690277,
+        "ParamAngleY": -1.337795927963182,
+        "ParamAngleZ": -0.026572458967778774,
+        "ParamBodyAngleX0": -0.07207608086130363,
+        "ParamBodyAngleZ0": -0.01992370684928257,
+        "ParamEyeBallX": -0.017189945119017464,
+        "ParamEyeBallY": 0.011080144367634881,
+        "ParamBodyAngleY0": -0.03929756475773449,
+        "ParamEyeLOpen": 0.21333333333333343,
+        "ParamEyeROpen": 0.21333333333333343
+      },
+      "override": {
+        "ParamBreath": 0.7020163656091258
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.29000000000000004,
+        "sway_amplitude": 0.5578947368421052,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.6,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.6666666666666666,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.3141025641025641,
+        "engagement": 0.41428571428571426,
+        "valence": 0.3620689655172413
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.12272442670310606,
+        "ParamAngleY": -0.90777782578693,
+        "ParamAngleZ": -0.055585288807212765,
+        "ParamBodyAngleX0": -0.0808112157862756,
+        "ParamBodyAngleZ0": -0.035964184872864444,
+        "ParamEyeBallX": -0.019961799352962918,
+        "ParamEyeBallY": 0.012268654080559193,
+        "ParamBodyAngleY0": 0.11267486212192301,
+        "ParamEyeLOpen": 0.15407407407407409,
+        "ParamEyeROpen": 0.15407407407407409
+      },
+      "override": {
+        "ParamBreath": 0.6394219709679096
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.31,
+        "sway_amplitude": 0.6526315789473685,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.95,
+        "fidget_rate": 0.2,
+        "state_factor": 0.9166666666666667,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.40384615384615385,
+        "engagement": 0.5714285714285714,
+        "valence": -0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.07780212852881636,
+        "ParamAngleY": -0.5543641464277691,
+        "ParamAngleZ": -0.04968705666012746,
+        "ParamBodyAngleX0": -0.1340796056778763,
+        "ParamBodyAngleZ0": -0.00726691407470427,
+        "ParamEyeBallX": -0.01643641848024456,
+        "ParamEyeBallY": 0.018412365824778593,
+        "ParamBodyAngleY0": 0.27778295034204514,
+        "ParamEyeLOpen": 0.09481481481481484,
+        "ParamEyeROpen": 0.09481481481481484
+      },
+      "override": {
+        "ParamBreath": 0.6902416343879374
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.32999999999999996,
+        "sway_amplitude": 0.7473684210526316,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.75,
+        "fidget_rate": 0.4857142857142857,
+        "state_factor": 0.5833333333333334,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.4935897435897436,
+        "engagement": 0.7285714285714286,
+        "valence": 0.22413793103448276
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.11330300132051066,
+        "ParamAngleY": -0.15045707826654825,
+        "ParamAngleZ": -0.04671287249551444,
+        "ParamBodyAngleX0": -0.045754827785965485,
+        "ParamBodyAngleZ0": -0.02249847815611004,
+        "ParamEyeBallX": -0.020699602406868252,
+        "ParamEyeBallY": 0.011705775447240566,
+        "ParamBodyAngleY0": 0.42395417341865677,
+        "ParamEyeLOpen": 0.03555555555555558,
+        "ParamEyeROpen": 0.03555555555555558
+      },
+      "override": {
+        "ParamBreath": 0.621701011949284
+      },
+      "blink": [
+        null,
+        null
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.35,
+        "sway_amplitude": 0.8421052631578948,
+        "sway_speed": 0.5,
+        "breathing_depth": 0.55,
+        "fidget_rate": 0.7714285714285714,
+        "state_factor": 0.8333333333333333,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.0,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.5833333333333333,
+        "engagement": 0.8857142857142857,
+        "valence": -0.3620689655172414
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.13473983776691612,
+        "ParamAngleY": 0.04985734268834484,
+        "ParamAngleZ": -0.031352432657667836,
+        "ParamBodyAngleX0": -0.026155665020224286,
+        "ParamBodyAngleZ0": -0.01969125768795493,
+        "ParamEyeBallX": -0.018004384064798856,
+        "ParamEyeBallY": 0.01793386176321262,
+        "ParamBodyAngleY0": 0.5243759357001786
+      },
+      "override": {
+        "ParamBreath": 0.6744826056664817
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    },
+    {
+      "input": {
+        "blink_rate": 0.37,
+        "sway_amplitude": 0.9368421052631579,
+        "sway_speed": 1.0555555555555556,
+        "breathing_depth": 0.9,
+        "fidget_rate": 1.0571428571428572,
+        "state_factor": 0.5,
+        "gaze_toward_viewer": false,
+        "gaze_intensity": 0.5555555555555556,
+        "gaze_mode": "wander",
+        "listening": true,
+        "speaking": false,
+        "arousal": 0.6730769230769231,
+        "engagement": 0.32857142857142857,
+        "valence": 0.08620689655172409
+      },
+      "events": [],
+      "additive": {
+        "ParamAngleX": -0.07566100268965714,
+        "ParamAngleY": -0.0238939625175424,
+        "ParamAngleZ": -0.023100570984212376,
+        "ParamBodyAngleX0": 0.002880595752247604,
+        "ParamBodyAngleZ0": -0.016769950934186578,
+        "ParamEyeBallX": -0.016576128608180602,
+        "ParamEyeBallY": 0.012953719453618319,
+        "ParamBodyAngleY0": 0.5173219518418861
+      },
+      "override": {
+        "ParamBreath": 0.5
+      },
+      "blink": [
+        1.0,
+        1.0
+      ],
+      "gaze": "wander"
+    }
+  ]
+}

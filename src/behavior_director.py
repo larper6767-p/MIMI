@@ -47,6 +47,7 @@ from typing import Dict, Optional
 __all__ = [
     "PHYSICS_PARAMS",
     "DIRECTOR_PARAMS",
+    "DIRECTOR_INTENTS",
     "MotionBudget",
     "DirectorFrame",
     "BehaviorDirector",
@@ -121,6 +122,44 @@ DIRECTOR_PARAMS: frozenset[str] = frozenset({
     "ParamBodyAngleY0", "ParamChestAngleY",
 })
 
+# Native director params -> (semantic intent, value factor).  The factor is the
+# map sign: param = sign * intent, so intent = param * sign for these unit-scale
+# entries.  Eye openness is an ADDITIVE delta here, which can be negative; the
+# absolute eye-open intents clamp at 0, so keep the delta lossless as raw.
+_PARAM_TO_INTENT: dict[str, tuple[str, float]] = {
+    "ParamAngleX": ("head.yaw", 1.0),
+    "ParamAngleY": ("head.pitch", 1.0),
+    "ParamAngleZ": ("head.roll", -1.0),
+    "ParamBodyAngleX0": ("body.yaw", 1.0),
+    "ParamBodyAngleY0": ("body.pitch", -1.0),
+    "ParamBodyAngleZ0": ("body.roll", 1.0),
+    "ParamChestAngleY": ("chest.pitch", -1.0),
+    "ParamEyeBallX": ("eyes.x", 1.0),
+    "ParamEyeBallY": ("eyes.y", 1.0),
+    "ParamEyeLOpen": ("raw.ParamEyeLOpen", 1.0),
+    "ParamEyeROpen": ("raw.ParamEyeROpen", 1.0),
+    "ParamBreath": ("breath", 1.0),
+}
+
+DIRECTOR_INTENTS: frozenset[str] = frozenset(
+    intent for intent, _factor in _PARAM_TO_INTENT.values()
+)
+
+
+def _to_intents(values: Dict[str, float]) -> Dict[str, float]:
+    """Translate native director params to semantic intents.
+
+    Unknown params become ``raw.<Param>`` so an escape hatch can never silently
+    drop a value.  Values are aggregated if two params share an intent.
+    """
+    out: Dict[str, float] = {}
+    for param, value in values.items():
+        intent, factor = _PARAM_TO_INTENT.get(
+            param, (f"raw.{param}", 1.0)
+        )
+        out[intent] = out.get(intent, 0.0) + value * factor
+    return out
+
 
 @dataclass(frozen=True)
 class MotionBudget:
@@ -135,9 +174,10 @@ class MotionBudget:
 class DirectorFrame:
     """Per-frame write intents produced by the director.
 
-    ``additive``  — values to ADD on top of the smoothed mood base (head, eyes,
-                    body drift).  Already includes idle drift + cursor/attention.
-    ``override``  — absolute values to SET (breath).
+    ``additive``  — semantic intent values to ADD on top of the smoothed mood
+                    base (head, eyes, body drift).  Already includes idle drift
+                    + cursor/attention.
+    ``override``  — absolute semantic intent values to SET (breath).
     ``blink``     — (left_open, right_open) eye-openness override from the blink
                     reflex; ``None`` means "the blink machine does not own this
                     eye this frame" (so a wink/fx/gesture can).  When closed it
@@ -477,8 +517,10 @@ class BehaviorDirector:
         if tg_owns_eyes:
             l, r = None, None     # the touch gesture owns eye openness now
         frame = DirectorFrame(
-            additive=additive,
-            override={"ParamBreath": _clamp(breath_val, 0.0, 1.0)},
+            additive=_to_intents(additive),
+            override=_to_intents(
+                {"ParamBreath": _clamp(breath_val, 0.0, 1.0)}
+            ),
             blink=(l, r),
             gaze=g.mode,
             state_log={

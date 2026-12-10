@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from behavior_state import BehaviorState                      # noqa: E402
 from behavior_director import (                                # noqa: E402
     BehaviorDirector, BlinkController, MotionBudget,
-    DIRECTOR_PARAMS, PHYSICS_PARAMS,
+    DIRECTOR_INTENTS, DIRECTOR_PARAMS, PHYSICS_PARAMS,
 )
 
 
@@ -145,19 +145,19 @@ def test_never_emits_physics_params():
         f = dr.update(1 / 30, s)
         for p in list(f.additive) + list(f.override):
             assert p not in PHYSICS_PARAMS, f"physics param leaked: {p}"
-            assert p in DIRECTOR_PARAMS, f"unknown param emitted: {p}"
+            assert p in DIRECTOR_INTENTS, f"unknown intent emitted: {p}"
 
 
 def test_director_params_have_no_physics_overlap():
     assert not (DIRECTOR_PARAMS & PHYSICS_PARAMS)
 
 
-def test_frame_keys_within_director_params():
+def test_frame_keys_within_director_intents():
     dr = make_director()
     s = state()
     f = dr.update(1 / 30, s)
-    assert set(f.additive) <= DIRECTOR_PARAMS
-    assert set(f.override) <= DIRECTOR_PARAMS
+    assert set(f.additive) <= DIRECTOR_INTENTS
+    assert set(f.override) <= DIRECTOR_INTENTS
 
 
 # ── 4. Liveliness / motion-budget scaling ────────────────────────────────────
@@ -196,8 +196,8 @@ def test_head_angle_capped_by_budget():
     s.mood_impulse("excited")
     for _ in range(300):
         f = dr.update(1 / 30, s)
-        assert abs(f.additive["ParamAngleX"]) <= 8.0 + 1e-6
-        assert abs(f.additive["ParamAngleY"]) <= 8.0 + 1e-6
+        assert abs(f.additive["head.yaw"]) <= 8.0 + 1e-6
+        assert abs(f.additive["head.pitch"]) <= 8.0 + 1e-6
 
 
 # ── 5. Gaze / attention changes kind, breathing continues ────────────────────
@@ -223,7 +223,7 @@ def test_breathing_emitted_while_blink_wink_active():
     emitted = 0
     for _ in range(500):
         f = dr.update(1 / 30, s)
-        if "ParamBreath" in f.override:
+        if "breath" in f.override:
             emitted += 1
     assert emitted > 100, "breathing was not emitted most frames"
 
@@ -266,7 +266,7 @@ def test_nod_accepted_and_capped_by_budget():
 
 
 def test_speaking_nod_moves_head_pitch():
-    """A speaking nod adds a real down-and-up on ParamAngleY over its duration."""
+    """A speaking nod adds a real down-and-up on head.pitch over its duration."""
     def run(with_nod: bool):
         dr = make_director(rng=random.Random(11))
         s = state(rng=random.Random(11))
@@ -276,7 +276,7 @@ def test_speaking_nod_moves_head_pitch():
         y = []
         for _ in range(int(BehaviorDirector.NOD_DUR * 60)):
             f = dr.update(1 / 60, s)
-            y.append(f.additive["ParamAngleY"])
+            y.append(f.additive["head.pitch"])
         return y
     base = run(False)
     nodded = run(True)
@@ -328,7 +328,7 @@ def test_listening_autonomous_nod_and_lean():
         f = dr.update(1 / 30, s)
         if dr._nod_t < BehaviorDirector.NOD_DUR:
             nods += 1
-        lean_seen = max(lean_seen, abs(f.additive.get("ParamBodyAngleY0", 0.0)))
+        lean_seen = max(lean_seen, abs(f.additive.get("body.pitch", 0.0)))
     assert nods >= 1, "listening never produced an autonomous nod"
     assert lean_seen > 0.1, "listening lean was not visibly applied"
 
@@ -342,12 +342,11 @@ def test_lean_uses_configured_param_only():
     for _ in range(120):
         f = dr.update(1 / 30, s)
         for p in f.additive:
-            assert p in DIRECTOR_PARAMS
-            assert p not in PHYSICS_PARAMS
+            assert p in DIRECTOR_INTENTS
     # switching the lean param live (preview tool) is honoured on the next frame
     dr._lean_param = "ParamBodyAngleY0"
     s.set_listening(True)
-    ls = [f.additive.get("ParamBodyAngleY0", 0.0) for _ in range(120)
+    ls = [f.additive.get("body.pitch", 0.0) for _ in range(120)
           for f in [dr.update(1 / 30, s)]]
     assert max(abs(v) for v in ls) > 0.1
 
@@ -361,7 +360,7 @@ def test_breath_pause_holds_at_rest():
     dr._bp_hold_rem = 0.0
     resting = 0
     for _ in range(int(2.0 / (1 / 30))):
-        bv = dr.update(1 / 30, s).override["ParamBreath"]
+        bv = dr.update(1 / 30, s).override["breath"]
         if abs(bv - 0.5) < 1e-6:
             resting += 1
     assert resting >= int(1.0 / (1 / 30)) - 2, "hold did not keep breath at rest"
@@ -375,7 +374,7 @@ def test_breath_pause_disabled_never_holds():
     dr._bp_next = 0.0
     varying = 0
     for _ in range(int(2.0 / (1 / 30))):
-        bv = dr.update(1 / 30, s).override["ParamBreath"]
+        bv = dr.update(1 / 30, s).override["breath"]
         if abs(bv - 0.5) > 1e-6:
             varying += 1
     assert varying > int(1.0 / (1 / 30)), "breath looked frozen even with pauses off"

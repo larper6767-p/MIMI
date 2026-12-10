@@ -270,6 +270,29 @@ def test_physics_outputs_are_never_flushed_even_if_staged():
         assert param not in model.params
 
 
+def test_apply_director_frame_routes_through_set_intents(monkeypatch):
+    widget = make_widget(RecordingModel([]))
+    seen = []
+    monkeypatch.setattr(
+        widget,
+        "set_intents",
+        lambda additive, override: seen.append(
+            (dict(additive), dict(override))
+        ),
+    )
+    frame = SimpleNamespace(
+        additive={"head.yaw": 1.0},
+        override={"breath": 0.5},
+        blink=(0.25, 0.75),
+    )
+
+    widget._apply_director_frame(frame)
+
+    assert seen == [({"head.yaw": 1.0}, {"breath": 0.5})]
+    assert widget._proc["ParamEyeLOpen"] == 0.25
+    assert widget._proc["ParamEyeROpen"] == 0.75
+
+
 def test_safe_and_baseline_match_step_2_sets():
     assert _SAFE_PARAMS == STEP2_SAFE_PARAMS
     expected_baseline = {param: 0.0 for param in STEP2_SAFE_PARAMS}

@@ -563,24 +563,15 @@ class Live2DWidget(QOpenGLWidget):
         return None
 
     def _apply_director_frame(self, frame) -> None:
-        """Fold a BehaviorDirector DirectorFrame into the procedural layer.
+        """Fold a BehaviorDirector DirectorFrame into the intent path.
 
-        Additive head/eye/body drift is ADDED on top of the mood base (and any
-        prior procedural offsets, e.g. from a gesture), so the layered priority
-        ``mood < idle drift < gesture`` is preserved: a gesture that wrote an
-        absolute value for a param earlier in the frame wins because additive
-        drift is folded on top of it.  Breathing overrides; the blink writes the
-        eye-openness override (None = that eye is owned elsewhere, e.g. a wink).
-
-        Only params in DIRECTOR_PARAMS may ever be written here — a structural
-        guarantee that no physics (hair/ear/tail/cloth) param leaks through.
+        The director emits renderer-agnostic intent names, so ``set_intents``
+        owns the translation, additive/override layering, and physics-owned
+        filtering exactly as it does for any other caller.  The blink stays a
+        separate eye-openness override tuple (None = that eye is owned
+        elsewhere, e.g. a wink).
         """
-        for p, v in frame.additive.items():
-            if p in DIRECTOR_PARAMS:
-                self._proc[p] = self._proc.get(p, 0.0) + v
-        for p, v in frame.override.items():
-            if p in DIRECTOR_PARAMS:
-                self._proc[p] = v
+        self.set_intents(frame.additive, frame.override)
         l, r = frame.blink
         if l is not None and "ParamEyeLOpen" in DIRECTOR_PARAMS:
             self._proc["ParamEyeLOpen"] = l
