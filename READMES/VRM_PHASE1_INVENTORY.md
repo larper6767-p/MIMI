@@ -400,11 +400,9 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
   "inverted" only relative to screen-left, which is not the convention used
   here. Measured shift: +6.5 px for +0.8 (both eyes).
 - **`ParamEyeBallY` is `+1`.** Positive moves both irises up (measured -1.7 px
-  in image coordinates for +0.8). This means the existing `look:up` body action
-  (`ParamEyeBallY = -0.3`) actually moves the eyes **down**. Phase 1 parity is
-  preserved by the map round-trip (`-0.3 -> eyes.y -0.3 -> -0.3`); the label is
-  a pre-existing semantic bug to address when body actions are translated in
-  Step 7, not in Step 1.
+  in image coordinates for +0.8). Step 7b corrected `look:up` to
+  `ParamEyeBallY = +0.3`, so it now moves the eyes up. `look:down` still uses
+  `+0.3` and remains inverted if it should move the eyes down.
 - **`ParamAngleZ` is `-1`.** Positive tilts the head toward the viewer's left
   (the character's right), so the semantic "toward the character's left
   shoulder" needs a negative parameter. The mood note "positive=lean right" is
@@ -436,18 +434,14 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
 
 ## 9. Known issues for Step 7
 
-- **`look:up` eye direction is inverted.** `config/body_actions.json` maps
-  `look:up` to `ParamEyeBallY = -0.3`, but `+ParamEyeBallY` moves the eyes up
-  (section 8.1). Phase 1 preserves the current screen behaviour through the
-  map round-trip; when body actions are translated in Step 7, decide whether
-  to fix the label/data (the eyes should move up for `look:up`) or preserve
-  the existing appearance.
-- **`wink:left/right` tags are screen-side.** Section 7.5: the old tags are
-  documented from the viewer's perspective, while the intent layer uses
-  anatomical L/R. Resolve this when translating body actions in Step 7.
-- **`apply_body_actions()` actions still carry Live2D parameter names** in
-  their `"params"` dicts (e.g. `"ParamSwitch2"`). Step 7 must make actions carry
-  intents / `raw.*` / expression names so the protocol is renderer-neutral.
+- **Resolved in Step 7:** `apply_body_actions()` actions now carry `intents`
+  (`raw.<Param>` where needed) and expression names; the widget still accepts
+  legacy `"params"` for old callers.
+- **Resolved in Step 7b:** `look:up` now uses `+ParamEyeBallY` (eyes move up),
+  and `wink:left/right` are anatomical (the character's left/right), matching
+  the intent vocabulary and VRM `blinkLeft` / `blinkRight`.
+- **Open:** `look:down` still maps to `+ParamEyeBallY`, which moves the eyes up.
+  Decide separately whether to flip it to `-0.3`.
 
 ---
 

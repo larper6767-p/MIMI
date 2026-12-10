@@ -24,6 +24,7 @@ class FakeRenderer:
             moods=["idle", "joyful"],
             expressions=["blush"],
             intents={"head.yaw", "head.pitch", "mouth.open"},
+            raw_params={"ParamSwitch2"},
             gestures={"look:left", "gesture:nod", "wink:right"},
             fx={"blush", "tears"},
             has_lookat=True,

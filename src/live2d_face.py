@@ -62,7 +62,6 @@ from emotion.controller import (
 # Phase 1: renderer-neutral capabilities and the semantic intent map.
 from avatar import live2d_map
 from avatar.renderer import Capabilities
-from body_tags import actions as body_actions
 
 logger = logging.getLogger(__name__)
 
@@ -466,8 +465,17 @@ class Live2DWidget(QOpenGLWidget):
                     "params": params, "start": now, "ends_at": now + dur,
                 })
             elif kind == "wink":
-                side = a.get("side", "right")
-                closed = "ParamEyeROpen" if side == "right" else "ParamEyeLOpen"
+                intents = a.get("intents") or {}
+                if intents:
+                    mapped = self._avatar_map.intents_to_params(intents)
+                    closed = next(iter(mapped), None)
+                else:
+                    side = a.get("side", "right")
+                    closed = (
+                        "ParamEyeROpen" if side == "right" else "ParamEyeLOpen"
+                    )
+                if closed is None:
+                    continue
                 if self._wink_swap:
                     closed = ("ParamEyeLOpen" if closed == "ParamEyeROpen"
                               else "ParamEyeROpen")
@@ -560,7 +568,7 @@ class Live2DWidget(QOpenGLWidget):
         self._lip.clear()
 
     def _current_wink_side(self) -> str | None:
-        """Screen-side ('left'/'right'/None) of any active wink gesture."""
+        """Anatomical side ('left'/'right'/None) of any active wink gesture."""
         if self._model is None or not self._body_enabled:
             return None
         now = time.monotonic()
@@ -917,10 +925,11 @@ class Live2DWidget(QOpenGLWidget):
         """Report the loaded model's moods, expressions, intents and actions.
 
         ``intents`` contains only mapped intents whose native parameter exists
-        in the loaded model.  The expression list uses the keys registered from
-        the configured ``.exp3.json`` files; the filename mapping is kept in
-        ``meta`` for debugging.  ``fx``/``gestures`` come from the enabled
-        entries in ``config/body_actions.json``.
+        in the loaded model.  ``raw_params`` reports the writable model params
+        for ``raw.<Param>`` passthrough.  The expression list uses the keys
+        registered from the configured ``.exp3.json`` files; the filename
+        mapping is kept in ``meta`` for debugging.  This method deliberately
+        does not read ``config/body_actions.json``.
         """
         model_params = self._model_param_ids()
         physics_owned = getattr(self, "_physics_owned_params", set())
@@ -935,15 +944,11 @@ class Live2DWidget(QOpenGLWidget):
             if (self._model_dir / filename).exists()
         }
         expressions = sorted(set(expression_files.values()))
-        capped = body_actions().enabled_capped_actions()
-        fx = {
-            key.split(":", 1)[1]
-            for key in capped
-            if key.startswith("fx:")
-        }
-        gestures = {
-            key for key in capped
-            if not key.startswith("fx:")
+        # Raw passthrough is available only for params the widget can actually
+        # write: safe params present in the model and not owned by physics.
+        raw_params = {
+            param for param in model_params
+            if param in _SAFE_PARAMS and param not in physics_owned
         }
         has_lookat = bool(model_params) and {
             "ParamAngleX", "ParamAngleY",
@@ -959,8 +964,7 @@ class Live2DWidget(QOpenGLWidget):
             moods=self.known_moods(),
             expressions=expressions,
             intents=intents,
-            gestures=gestures,
-            fx=fx,
+            raw_params=raw_params,
             has_lookat=has_lookat,
             supports_motion_files=True,
             meta={

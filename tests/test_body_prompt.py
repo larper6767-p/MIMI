@@ -1,4 +1,4 @@
-"""Step 7 tests: capability-aware BODY prompt.
+"""Step 7 tests: capability-aware BODY prompt and parser backstop.
 
 The no-capabilities path is pinned byte-for-byte to the pre-Step-7 text.
 """
@@ -10,9 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from avatar.renderer import Capabilities  # noqa: E402
-from body_tags import actions, build_body_prompt  # noqa: E402
+from body_tags import (  # noqa: E402
+    StreamingTagParser, action_requires, actions, build_body_prompt,
+)
+from fakes import FakeRenderer  # noqa: E402
 
 EXPECTED_BODY_PROMPT = (
     "\n--BODY CONTROL--\n"
@@ -48,24 +52,54 @@ def test_body_prompt_without_caps_is_byte_identical():
     assert build_body_prompt(actions()) == EXPECTED_BODY_PROMPT
 
 
-def test_body_prompt_with_caps_drops_unavailable_actions():
+def test_explicit_requires_wins_over_derived_intents():
+    cfg = {
+        "requires": {"intents": ["head.yaw"], "expression_any": ["blush"]},
+        "params": {"ParamSwitch2": 1.0},
+    }
+
+    assert action_requires(cfg) == (["head.yaw"], ["blush"])
+
+
+def test_caps_filter_uses_intent_and_raw_requirements():
     caps = Capabilities(
         moods=["joyful"],
-        fx={"blush"},
-        gestures={"look:left", "gesture:nod"},
+        intents={"head.yaw", "eyes.x"},
+        raw_params={"ParamSwitch2"},
     )
 
-    lines = _marker_lines(build_body_prompt(actions(), caps))
+    text = build_body_prompt(actions(), caps)
+    lines = _marker_lines(text)
 
     assert lines["tone marker (one of)"] == "joyful"
     assert lines["effect marker (one of)"] == "blush"
-    assert lines["look marker (one of)"] == "left"
-    assert lines["gesture marker (one of)"] == "nod"
+    # left/right need head.yaw + eyes.x; up/down also need head.pitch/eyes.y.
+    assert lines["look marker (one of)"] == "left, right"
+    # nod needs head.pitch, tilt needs head.roll, wink needs eye openness.
+    assert lines["gesture marker (one of)"] == "shake"
+    assert "[mood:joyful]" in text
+    assert "[fx:blush]" in text
+    assert "[look:left]" in text
+    assert "[mood:sad]" not in text
 
 
-def test_body_prompt_with_caps_handles_wink_and_empty_sets():
+def test_expression_based_fx_requires_registered_expression():
+    caps = Capabilities(
+        expressions=["star_eyes"],
+        meta={"expression_files": {"星星眼.exp3.json": "star_eyes"}},
+    )
+
+    assert "star_eyes" in _marker_lines(
+        build_body_prompt(actions(), caps)
+    )["effect marker (one of)"]
+    assert "star_eyes" not in _marker_lines(
+        build_body_prompt(actions(), Capabilities())
+    )["effect marker (one of)"]
+
+
+def test_caps_wink_and_empty_sets():
     wink = _marker_lines(build_body_prompt(
-        actions(), Capabilities(gestures={"wink"})
+        actions(), Capabilities(intents={"eye.left.open", "eye.right.open"})
     ))
     assert wink["gesture marker (one of)"] == "wink"
 
@@ -74,3 +108,35 @@ def test_body_prompt_with_caps_handles_wink_and_empty_sets():
     assert empty["effect marker (one of)"] == "(none enabled)"
     assert empty["look marker (one of)"] == "(none enabled)"
     assert empty["gesture marker (one of)"] == "(none enabled)"
+    assert "Examples:" not in build_body_prompt(actions(), Capabilities())
+
+
+def test_fake_renderer_without_blush_caps_drops_prompt_and_parser():
+    caps = Capabilities(
+        renderer="fake",
+        moods=["idle", "joyful"],
+        intents={"head.yaw", "head.pitch", "mouth.open"},
+        raw_params=set(),
+        expressions=[],
+    )
+    fake = FakeRenderer(caps)
+    renderer_caps = fake.capabilities()
+
+    effects = _marker_lines(
+        build_body_prompt(actions(), renderer_caps)
+    )["effect marker (one of)"]
+    assert "blush" not in effects.split(", ")
+
+    parser = StreamingTagParser(caps=renderer_caps)
+    frames = parser.feed("[fx:blush] Hello there. ")
+    assert frames
+    assert all(tag.kind != "fx" for frame in frames for tag in frame.tags)
+
+
+def test_parser_keeps_available_blush():
+    caps = Capabilities(raw_params={"ParamSwitch2"})
+    parser = StreamingTagParser(caps=caps)
+
+    frames = parser.feed("[fx:blush] Hello there. ")
+
+    assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)

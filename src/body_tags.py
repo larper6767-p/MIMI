@@ -20,9 +20,13 @@ leading-tag path and the new parser agree identically.
 from __future__ import annotations
 
 import json
+import logging
 import re
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Pattern, Tuple
+
+logger = logging.getLogger(__name__)
 
 _here = Path(__file__).resolve().parent
 _DEFAULT_ACTIONS_PATH = _here.parent / "config" / "body_actions.json"
@@ -209,10 +213,11 @@ class BodyActions:
         return default if default in sides else (sides[0] if sides else "right")
 
     def resolve_wink(self, side: Optional[str] = None) -> Optional[str]:
-        """Resolve a wink side to a canonical screen side ('left'/'right').
+        """Resolve a wink side to a canonical anatomical side ('left'/'right').
 
         Returns None if wink is disabled.  A missing/unknown side falls back to
-        the default side.  Side is the SCREEN side as the viewer sees it."""
+        the default side.  Side is the CHARACTER's side, matching the intent
+        vocabulary and VRM blinkLeft/blinkRight."""
         if self.wink_config() is None:
             return None
         sides = self.wink_sides()
@@ -232,7 +237,7 @@ class BodyActions:
                     continue              # wink exposed separately with its sides
                 if cfg.get("enabled", True):
                     out[f"{kind}:{name}"] = dict(cfg, kind=kind, name=name)
-        # wink with sides (screen side as the viewer sees it)
+        # wink with sides (the character's anatomical left/right)
         wcfg = self.wink_config()
         if wcfg is not None:
             for side in self.wink_sides():
@@ -295,21 +300,35 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     gesture_names = list(ba.gestures.keys())
     if caps is not None:
         mood_names = [m for m in mood_names if m in caps.moods]
-        fx_names = [f for f in fx_names if f in caps.fx]
+        fx_names = [
+            name for name in fx_names
+            if action_available(ba.fx.get(name), caps)
+        ]
         look_names = [
             name for name in look_names
-            if f"look:{name}" in caps.gestures
+            if action_available(ba.look.get(name), caps)
         ]
         gesture_names = [
             name for name in gesture_names
-            if f"gesture:{name}" in caps.gestures
-            or (name == "wink" and "wink" in caps.gestures)
+            if action_available(ba.gestures.get(name), caps)
         ]
     moods  = ", ".join(mood_names) or "(none enabled)"
     fx     = ", ".join(fx_names) or "(none enabled)"
     looks  = ", ".join(look_names) or "(none enabled)"
     gests  = ", ".join(gesture_names) or "(none enabled)"
     mx     = ba.max_tags_per_reply
+    examples = []
+    if "joyful" in mood_names:
+        examples.append("[mood:joyful] Oh hi, you're back!")
+    if "blush" in fx_names:
+        examples.append("[fx:blush] Really? That's so nice to hear.")
+    if "sad" in mood_names:
+        examples.append("[mood:sad] I missed you a lot.")
+    if "left" in look_names:
+        examples.append("[look:left] I was thinking about that earlier.")
+    examples_text = ""
+    if examples:
+        examples_text = "Examples:\n" + "\n".join(examples) + "\n"
     return (
         "\n--BODY CONTROL--\n"
         "Sometimes add a short direction marker in square brackets at the START of a "
@@ -320,11 +339,7 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
         f"- effect marker (one of): {fx}\n"
         f"- look marker (one of): {looks}\n"
         f"- gesture marker (one of): {gests}\n"
-        "Examples:\n"
-        '[mood:joyful] Oh hi, you\'re back!\n'
-        '[fx:blush] Really? That\'s so nice to hear.\n'
-        '[mood:sad] I missed you a lot.\n'
-        '[look:left] I was thinking about that earlier.\n'
+        f"{examples_text}"
         "Never mention or explain these markers to the user; just use them."
     )
 
@@ -414,9 +429,108 @@ def _strip_leftover(text: str) -> str:
                 .replace("[CLEAR]", ""))
 
 
+def _as_list(value) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    return [str(v) for v in value]
+
+
+def _norm_name(value) -> str:
+    return unicodedata.normalize("NFC", str(value))
+
+
+def _name_stem(value) -> str:
+    """First dotted component, so ``x.exp3.json`` and ``x`` both yield ``x``."""
+    return _norm_name(Path(value).name.split(".")[0])
+
+
+def _expression_available(name: str, caps) -> bool:
+    """Whether ``name`` resolves to an expression the renderer registered."""
+    if not name:
+        return False
+    wanted = _norm_name(name)
+    wanted_stem = _name_stem(name)
+    expressions = {
+        _norm_name(e) for e in (getattr(caps, "expressions", ()) or ())
+    }
+    if wanted in expressions or wanted_stem in expressions:
+        return True
+    files = (getattr(caps, "meta", {}) or {}).get("expression_files", {}) or {}
+    for filename, key in files.items():
+        if _norm_name(key) not in expressions:
+            continue
+        if wanted in (_norm_name(key), _norm_name(filename)):
+            return True
+        if wanted_stem == _name_stem(filename):
+            return True
+    return False
+
+
+def _intent_available(name: str, caps) -> bool:
+    if name.startswith("raw."):
+        return name[len("raw."):] in (
+            getattr(caps, "raw_params", set()) or set()
+        )
+    return name in (getattr(caps, "intents", set()) or set())
+
+
+def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
+    """Return ``(intents, expression_any)`` for one action config.
+
+    An explicit ``requires`` wins.  Otherwise derive from the entry's own
+    intents/params; an ``expression`` entry requires that expression.
+    """
+    explicit = cfg.get("requires")
+    if isinstance(explicit, dict):
+        return (
+            _as_list(explicit.get("intents")),
+            _as_list(explicit.get("expression_any")),
+        )
+
+    own = cfg.get("intents")
+    if isinstance(own, dict):
+        intents = [str(k) for k in own]
+    else:
+        intents = _as_list(own)
+    if not intents:
+        params = cfg.get("params") or {}
+        if params:
+            from avatar.live2d_map import builtin_map
+            intents = list(builtin_map().params_to_intents(params))
+
+    expression_any = [str(cfg["expression"])] if cfg.get("expression") else []
+    return intents, expression_any
+
+
+def action_available(cfg: Optional[Dict], caps) -> bool:
+    """Whether an action's intents/expression requirements are met."""
+    if cfg is None:
+        return False
+    if caps is None:
+        return True
+    intents, expression_any = action_requires(cfg)
+    if any(not _intent_available(name, caps) for name in intents):
+        return False
+    if expression_any and not any(
+        _expression_available(name, caps) for name in expression_any
+    ):
+        return False
+    return True
+
+
+def _tag_action_cfg(ba: BodyActions, tag: Tag) -> Optional[Dict]:
+    if tag.kind == "wink":
+        return ba.wink_config()
+    pool = {"fx": ba.fx, "look": ba.look, "gesture": ba.gestures}.get(tag.kind)
+    return pool.get(tag.name) if pool is not None else None
+
+
 def extract_tags(text: str, ba: Optional[BodyActions] = None,
                  cap_remaining: Optional[int] = None,
-                 counters: Optional[Dict[str, int]] = None) -> Tuple[str, List[Tag], int]:
+                 counters: Optional[Dict[str, int]] = None,
+                 caps=None) -> Tuple[str, List[Tag], int]:
     """Strip tags from ``text`` and return ``(clean, honoured_tags, remaining_cap)``.
 
     ``cap_remaining`` is the number of non-mood tags still allowed across the
@@ -452,6 +566,13 @@ def extract_tags(text: str, ba: Optional[BodyActions] = None,
             return ""
         if tag.kind == "clear":
             honours.append(tag)
+            return ""
+        if caps is not None and not action_available(
+            _tag_action_cfg(ba, tag), caps
+        ):
+            logger.debug(
+                "Dropping unavailable body action %s:%s", tag.kind, tag.name
+            )
             return ""
         # fx / look / gesture / wink : capped
         if cap > 0:
@@ -501,8 +622,9 @@ class StreamingTagParser:
     # Hold-back cap (chars) for an unclosed '[' before we flush as plain text.
     _MAX_BRACKET_HOLD = 40
 
-    def __init__(self, ba: Optional[BodyActions] = None):
+    def __init__(self, ba: Optional[BodyActions] = None, caps=None):
         self._ba = ba if ba is not None else actions()
+        self._caps = caps
         self._buf = ""
         self._cap_remaining = self._ba.max_tags_per_reply
         self._current_mood: Optional[str] = None
@@ -565,7 +687,8 @@ class StreamingTagParser:
         A tag-only fragment returns None (tags go to _pending, never spoken).
         """
         clean, tags, self._cap_remaining = extract_tags(
-            sentence, self._ba, self._cap_remaining, self._counters)
+            sentence, self._ba, self._cap_remaining, self._counters,
+            caps=self._caps)
 
         # Merge tags carried from before with this sentence's own tags.
         all_tags = self._pending + tags
