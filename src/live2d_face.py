@@ -404,6 +404,21 @@ class Live2DWidget(QOpenGLWidget):
             out[pid] = float(v)
         return out
 
+    def _action_params(self, action: dict) -> dict:
+        """Resolve an action's expression ops, intents, and legacy params.
+
+        ``intents`` are the renderer-neutral contract; ``params`` remains a
+        backward-compatible escape hatch for old callers and tests.
+        """
+        params = self._resolve_expression_params(
+            action.get("expression_ops", []) or []
+        )
+        params.update(dict(action.get("params", {}) or {}))
+        intents = action.get("intents") or {}
+        if intents:
+            params.update(self._avatar_map.intents_to_params(intents))
+        return params
+
     def apply_body_actions(self, actions) -> None:
         """Apply body-control actions fired at a sentence's audio start.
 
@@ -433,17 +448,14 @@ class Live2DWidget(QOpenGLWidget):
                 if len(self._active_fx) >= self._max_simultaneous_fx:
                     continue                       # cap: drop new fx
                 dur = max(float(a.get("duration", 4.0)), 0.2)
-                # Phase 3c: resolve any exp3 expression ops (blended + clamped).
-                params = self._resolve_expression_params(a.get("expression_ops", []) or [])
-                params.update(dict(a.get("params", {}) or {}))   # explicit wins
+                params = self._action_params(a)
                 self._active_fx.append({
                     "name": a.get("name", ""),
                     "params": params,
                     "ends_at": now + dur,
                 })
             elif kind in ("look", "gesture"):
-                params = self._resolve_expression_params(a.get("expression_ops", []) or [])
-                params.update(dict(a.get("params", {}) or {}))   # explicit wins
+                params = self._action_params(a)
                 if kind == "look" and self._look_invert_x:
                     for p in ("ParamAngleX", "ParamEyeBallX"):
                         if p in params:

@@ -275,22 +275,40 @@ def resolve_mood(name: str) -> Optional[str]:
 
 # ── BODY prompt section ───────────────────────────────────────────────────────
 
-def build_body_prompt(ba: Optional[BodyActions] = None) -> str:
+def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     """Generate the 'BODY' section of the system prompt from body_actions.json.
 
-    Include this ONLY when the Live2D renderer is active (the caller decides).
-    The vocabulary (moods, fx, look, gestures) and the per-reply limit all come
-    from body_actions.json so the prompt and the parser can never drift apart.
+    Include this ONLY when a renderer with body control is active (the caller
+    decides).  The vocabulary (moods, fx, look, gestures) and the per-reply
+    limit all come from body_actions.json so the prompt and the parser can
+    never drift apart.  When ``caps`` is supplied, drop actions that renderer
+    cannot perform; ``caps=None`` keeps the exact legacy prompt.
 
     Phrasing deliberately avoids the word ``tag`` (it is an internal mechanism):
     the model is told to put a short direction marker at the start of a sentence
     and encouraged to use it sparingly.
     """
     ba = ba or actions()
-    moods  = ", ".join(ba.mood_names()) or "(none enabled)"
-    fx     = ", ".join(ba.fx.keys()) or "(none enabled)"
-    looks  = ", ".join(ba.look.keys()) or "(none enabled)"
-    gests  = ", ".join(ba.gestures.keys()) or "(none enabled)"
+    mood_names = ba.mood_names()
+    fx_names = list(ba.fx.keys())
+    look_names = list(ba.look.keys())
+    gesture_names = list(ba.gestures.keys())
+    if caps is not None:
+        mood_names = [m for m in mood_names if m in caps.moods]
+        fx_names = [f for f in fx_names if f in caps.fx]
+        look_names = [
+            name for name in look_names
+            if f"look:{name}" in caps.gestures
+        ]
+        gesture_names = [
+            name for name in gesture_names
+            if f"gesture:{name}" in caps.gestures
+            or (name == "wink" and "wink" in caps.gestures)
+        ]
+    moods  = ", ".join(mood_names) or "(none enabled)"
+    fx     = ", ".join(fx_names) or "(none enabled)"
+    looks  = ", ".join(look_names) or "(none enabled)"
+    gests  = ", ".join(gesture_names) or "(none enabled)"
     mx     = ba.max_tags_per_reply
     return (
         "\n--BODY CONTROL--\n"

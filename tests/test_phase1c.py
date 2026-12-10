@@ -51,12 +51,14 @@ def make_widget(max_fx=3, wink_swap=False, look_invert_x=False, body_enabled=Tru
     guards `self._model is None` in apply_body_actions/_tick_body/_flush_params
     all pass.
     """
+    from avatar import live2d_map
     from live2d_face import Live2DWidget, _BASELINE
 
     w = Live2DWidget.__new__(Live2DWidget)
     w._current = dict(_BASELINE)
     w._target = dict(_BASELINE)
     w._proc = {}
+    w._avatar_map = live2d_map.builtin_map()
     w._smooth_k = 4.9
     w._body_enabled = bool(body_enabled)
     w._wink_swap = bool(wink_swap)
@@ -70,6 +72,21 @@ def make_widget(max_fx=3, wink_swap=False, look_invert_x=False, body_enabled=Tru
 
 
 # ── 1. fx stages and auto-reverts ─────────────────────────────────────────────
+
+def test_apply_body_actions_accepts_intents():
+    w = make_widget()
+    w.apply_body_actions([
+        {"kind": "fx", "name": "blush", "duration": 4.0,
+         "intents": {"raw.ParamSwitch2": 1.0}},
+        {"kind": "look", "name": "left", "duration": 0.9,
+         "intents": {"head.yaw": 8.0, "eyes.x": 0.4}},
+    ])
+
+    assert w._active_fx[0]["params"] == {"ParamSwitch2": 1.0}
+    assert w._gestures[0]["params"] == {
+        "ParamAngleX": 8.0, "ParamEyeBallX": 0.4,
+    }
+
 
 def test_fx_staged_with_ends_at():
     w = make_widget()

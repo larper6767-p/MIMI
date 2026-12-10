@@ -180,6 +180,11 @@ def run_scenario(
                     "ParamBodyAngleX0": 1.2,
                     "ParamBodyAngleZ0": -0.8,
                 },
+                "intents": {
+                    "head.yaw": 3.0,
+                    "body.yaw": 1.2,
+                    "body.roll": -0.8,
+                },
                 "duration": 1.0,
             }])
             for gesture in widget._gestures:
