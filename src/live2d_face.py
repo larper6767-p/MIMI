@@ -834,10 +834,12 @@ class Live2DWidget(QOpenGLWidget):
     def _load_physics_outputs(self) -> set[str]:
         """Return the parameter IDs the model's physics rig writes.
 
-        The rig owns these outputs; writing them from ``_flush_params`` pins
-        the follow-through and is a regression.  ``model3.json`` names the
-        physics file in ``FileReferences.Physics``.  A missing or malformed
-        chain is non-fatal: log and treat nothing as physics-owned.
+        The rig owns these outputs, but legacy params in ``_SAFE_PARAMS`` are
+        still written by the widget and keep their old behaviour.  A param is
+        physics-owned only when it is a physics output and NOT in
+        ``_SAFE_PARAMS``.  ``model3.json`` names the physics file in
+        ``FileReferences.Physics``.  A missing or malformed chain is non-fatal:
+        log and treat nothing as physics-owned.
         """
         try:
             model_path = Path(self._model_json)
@@ -862,6 +864,9 @@ class Live2DWidget(QOpenGLWidget):
                     param = destination.get("Id")
                     if isinstance(param, str) and param:
                         owned.add(param)
+            # Step 5b: keep legacy-written params writable even though the rig
+            # also outputs them (body sway/lean and mood eye-smiles).
+            owned -= _SAFE_PARAMS
             logger.info(
                 "Live2D physics-owned params: %d (from %s)",
                 len(owned),

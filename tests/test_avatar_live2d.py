@@ -152,6 +152,9 @@ def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
     assert caps.has_lookat is True
     assert caps.supports_motion_files is True
     assert "head.yaw" in caps.intents
+    # Legacy-written params stay writable even though the rig outputs them.
+    assert {"body.yaw", "body.pitch", "body.roll"} <= caps.intents
+    assert {"eye.left.smile", "eye.right.smile"} <= caps.intents
     # This model does not expose ParamMouthOpenY.
     assert "mouth.open" not in caps.intents
     # Physics-owned outputs are not writable semantic intents.
