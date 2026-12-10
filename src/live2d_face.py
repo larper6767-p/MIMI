@@ -1335,19 +1335,11 @@ class Live2DWidget(QOpenGLWidget):
         offsets = sim.step(dt, ax, ay)
         if not offsets:
             return
-        kept = {
-            name: off for name, off in offsets.items() if abs(off) >= 0.01
-        }
-        if not kept:
-            return
-        # Drag physics is a transient overlay on top of the engine, not a
-        # writable mood/base intent.  Translate through the map for the intent
-        # boundary, then apply the same native AddParamById calls Step 2 made --
-        # deliberately bypassing the physics-owned filter.
-        native = self._avatar_map.intents_to_params(
-            self._avatar_map.params_to_intents(kept)
-        )
-        for name, off in native.items():
+        # Live2D-only overlay. The VRM renderer uses spring bones + root inertia
+        # instead (Phase 2); this is not part of the intent contract.
+        for name, off in offsets.items():
+            if abs(off) < 0.01:
+                continue
             try:
                 self._model.AddParamById(name, off)
             except Exception:

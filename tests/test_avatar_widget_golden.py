@@ -54,14 +54,20 @@ def test_widget_calls_match_step_2_fixture():
 
     mouth_values = set()
     drag_params = set()
+    body_offsets = []
     for frame in recorded["frames"]:
         mouth_values.update(
             value for param, value in frame["set_calls"]
             if param == "ParamMouthOpenY"
         )
         drag_params.update(param for param, _value in frame["add_calls"])
+        body_offsets.extend(
+            value for param, value in frame["add_calls"]
+            if param == "ParamBodyAngleX0"
+        )
     assert len(mouth_values) > 1
     assert {"ParamFaceAngleX", "ParamChestAngleX"} <= drag_params
+    assert max(abs(value) for value in body_offsets) > 10.0
 
     assert len(actual["frames"]) == len(recorded["frames"])
     for expected, got in zip(recorded["frames"], actual["frames"]):

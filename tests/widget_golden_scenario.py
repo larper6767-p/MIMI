@@ -209,9 +209,10 @@ def run_scenario(
                 deadzone_px=0.0,
                 stiffness=14.0,
                 damping=5.0,
-                max_offset=4.0,
+                max_offset=20.0,
                 sign=-1.0,
                 params=(
+                    ParamSpec("ParamBodyAngleX0", "x", 0.25),
                     ParamSpec("ParamFaceAngleX", "x", 0.02),
                     ParamSpec("ParamChestAngleX", "x", 0.02),
                     ParamSpec("HairFront_BS", "x", 0.008),
@@ -235,10 +236,11 @@ def run_scenario(
         model.set_calls.clear()
         model.add_calls.clear()
         widget._flush_params()
-        if 55 <= i < 70:
+        if 55 <= i < frame_count:
             phase = i - 55
-            ax = 2400.0 * math.sin(phase * 0.7)
-            ay = -900.0 * math.cos(phase * 0.5)
+            # A hard drag: ParamBodyAngleX0 climbs past the +/-10 intent clamp.
+            ax = 800.0
+            ay = 300.0 + 120.0 * math.sin(phase * 0.5)
             widget._apply_drag_physics(dt, ax, ay)
         frames.append({
             "index": i,
