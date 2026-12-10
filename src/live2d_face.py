@@ -1335,9 +1335,19 @@ class Live2DWidget(QOpenGLWidget):
         offsets = sim.step(dt, ax, ay)
         if not offsets:
             return
-        for name, off in offsets.items():
-            if abs(off) < 0.01:
-                continue
+        kept = {
+            name: off for name, off in offsets.items() if abs(off) >= 0.01
+        }
+        if not kept:
+            return
+        # Drag physics is a transient overlay on top of the engine, not a
+        # writable mood/base intent.  Translate through the map for the intent
+        # boundary, then apply the same native AddParamById calls Step 2 made --
+        # deliberately bypassing the physics-owned filter.
+        native = self._avatar_map.intents_to_params(
+            self._avatar_map.params_to_intents(kept)
+        )
+        for name, off in native.items():
             try:
                 self._model.AddParamById(name, off)
             except Exception:
@@ -1592,11 +1602,16 @@ class Live2DWidget(QOpenGLWidget):
                 val = self._lip.value_at(pos)
                 if val is not None:
                     self._mouth_current = val
-                    self._proc["ParamMouthOpenY"] = self._mouth_current
-                    # Optional small ParamMouthForm emotion tint (mood-based)
+                    self.set_intents(
+                        {}, {"mouth.open": self._mouth_current}
+                    )
+                    # Optional small mouth-form emotion tint (mood-based)
                     if self._mouth_tint_form:
-                        self._proc["ParamMouthForm"] = (
-                            self._mouth_form_base + self._mouth_tint_form)
+                        self.set_intents({}, {
+                            "mouth.smile": (
+                                self._mouth_form_base + self._mouth_tint_form
+                            )
+                        })
                     return
 
         # Fallback: random flap (also the path when not speaking / no envelope).
@@ -1610,8 +1625,8 @@ class Live2DWidget(QOpenGLWidget):
 
         alpha = self._MOUTH_ATTACK if self._mouth_target > self._mouth_current else self._MOUTH_RELEASE
         self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
-        # Procedural override — written straight to the model by _flush_params
-        self._proc["ParamMouthOpenY"] = self._mouth_current
+        # Procedural override through the semantic intent layer.
+        self.set_intents({}, {"mouth.open": self._mouth_current})
 
     # ─────────────────────────────────────────────────────────────────────────
     # Eye tracking / hit test

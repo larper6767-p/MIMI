@@ -42,6 +42,7 @@ class FakeModel:
 
 def make_widget():
     """Bare Live2DWidget with only the state the tick methods need."""
+    from avatar import live2d_map
     from live2d_face import Live2DWidget, _BASELINE
 
     # Use Live2DWidget.__new__ directly to bypass QObject's __new__ (no
@@ -50,6 +51,7 @@ def make_widget():
     w._current = dict(_BASELINE)
     w._target = dict(_BASELINE)
     w._proc = {}
+    w._avatar_map = live2d_map.builtin_map()
     w._smooth_k = 4.9
     w._invert_eye_x = False
     w._invert_head_x = False
