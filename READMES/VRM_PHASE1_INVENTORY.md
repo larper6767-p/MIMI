@@ -401,8 +401,8 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
   here. Measured shift: +6.5 px for +0.8 (both eyes).
 - **`ParamEyeBallY` is `+1`.** Positive moves both irises up (measured -1.7 px
   in image coordinates for +0.8). Step 7b corrected `look:up` to
-  `ParamEyeBallY = +0.3`, so it now moves the eyes up. `look:down` still uses
-  `+0.3` and remains inverted if it should move the eyes down.
+  `ParamEyeBallY = +0.3`, and Step 7c corrected `look:down` to `-0.3`, so each
+  look now moves the eyes in its named direction.
 - **`ParamAngleZ` is `-1`.** Positive tilts the head toward the viewer's left
   (the character's right), so the semantic "toward the character's left
   shoulder" needs a negative parameter. The mood note "positive=lean right" is
@@ -437,11 +437,10 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
 - **Resolved in Step 7:** `apply_body_actions()` actions now carry `intents`
   (`raw.<Param>` where needed) and expression names; the widget still accepts
   legacy `"params"` for old callers.
-- **Resolved in Step 7b:** `look:up` now uses `+ParamEyeBallY` (eyes move up),
-  and `wink:left/right` are anatomical (the character's left/right), matching
-  the intent vocabulary and VRM `blinkLeft` / `blinkRight`.
-- **Open:** `look:down` still maps to `+ParamEyeBallY`, which moves the eyes up.
-  Decide separately whether to flip it to `-0.3`.
+- **Resolved in Step 7b/7c:** `look:up` uses `+ParamEyeBallY` and `look:down`
+  uses `-ParamEyeBallY` (eyes move in the named direction), and `wink:left/right`
+  are anatomical (the character's left/right), matching the intent vocabulary
+  and VRM `blinkLeft` / `blinkRight`.
 
 ---
 

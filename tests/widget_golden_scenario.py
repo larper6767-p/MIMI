@@ -106,15 +106,8 @@ def _add_calls(model: RecordingModel) -> list[list]:
     return [[param, value] for param, value in model.add_calls]
 
 
-def run_scenario(
-    live2d_face,
-    model: RecordingModel,
-    model_json: Path,
-    *,
-    seed: int = 4242,
-    frame_count: int = 75,
-) -> dict:
-    """Drive the widget for ``frame_count`` frames and return recorded calls."""
+def _make_widget(live2d_face, model: RecordingModel, model_json: Path):
+    """Build a bare widget with the state shared by all golden scenarios."""
     widget = live2d_face.Live2DWidget.__new__(live2d_face.Live2DWidget)
 
     widget._model = model
@@ -158,7 +151,27 @@ def run_scenario(
     model.set_calls.clear()
     model.add_calls.clear()
     widget._flush_params_direct(live2d_face._BASELINE)
-    init_set_calls = _set_calls(model)
+    return widget, _set_calls(model)
+
+
+def _recorded_frame(index: int, model: RecordingModel) -> dict:
+    return {
+        "index": index,
+        "set_calls": _set_calls(model),
+        "add_calls": _add_calls(model),
+    }
+
+
+def run_scenario(
+    live2d_face,
+    model: RecordingModel,
+    model_json: Path,
+    *,
+    seed: int = 4242,
+    frame_count: int = 75,
+) -> dict:
+    """Drive the widget for ``frame_count`` frames and return recorded calls."""
+    widget, init_set_calls = _make_widget(live2d_face, model, model_json)
 
     from core.drag_physics import DragPhysicsConfig, ParamSpec
 
@@ -255,6 +268,72 @@ def run_scenario(
 
     return {
         "seed": seed,
+        "dt": dt,
+        "frame_count": frame_count,
+        "init_set_calls": init_set_calls,
+        "frames": frames,
+    }
+
+
+_ACTION_EVENTS = {
+    0: ("look", "up"),
+    25: ("look", "down"),
+    50: ("wink", "left"),
+}
+
+
+def _body_action(live2d_face, kind: str, name: str) -> dict:
+    from body_tags import actions as body_actions
+
+    ba = body_actions()
+    if kind == "wink":
+        cfg = ba.wink_config() or {}
+        intents = {f"eye.{name}.open": 0.0}
+    else:
+        pool = {"look": ba.look, "gesture": ba.gestures}[kind]
+        cfg = pool[name]
+        intents = live2d_face.live2d_map.builtin_map().params_to_intents(
+            cfg.get("params", {}) or {}
+        )
+    return {
+        "kind": kind,
+        "name": name,
+        "intents": intents,
+        "duration": float(cfg.get("duration", 0.8)),
+    }
+
+
+def run_action_scenario(
+    live2d_face,
+    model: RecordingModel,
+    model_json: Path,
+    *,
+    frame_count: int = 75,
+) -> dict:
+    """Capture the intentional Step 7 look/wink changes from current code."""
+    widget, init_set_calls = _make_widget(live2d_face, model, model_json)
+    dt = 1 / 30
+    frames = []
+    for i in range(frame_count):
+        now = i * dt
+        event = _ACTION_EVENTS.get(i)
+        if event is not None:
+            action = _body_action(live2d_face, *event)
+            first_new = len(widget._gestures)
+            widget.apply_body_actions([action])
+            for gesture in widget._gestures[first_new:]:
+                gesture["start"] = now
+                gesture["ends_at"] = now + action["duration"]
+
+        widget._tick_smooth(dt)
+        widget._proc.clear()
+        widget._tick_body(dt, now)
+        model.set_calls.clear()
+        model.add_calls.clear()
+        widget._flush_params()
+        frames.append(_recorded_frame(i, model))
+
+    return {
         "dt": dt,
         "frame_count": frame_count,
         "init_set_calls": init_set_calls,
