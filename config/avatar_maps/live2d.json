@@ -1,0 +1,144 @@
+{
+  "_comment": "Live2D intent map. Semantic signs: yaw +=character's left, pitch +=chin up/rotate back, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Signs measured 2026-12-10 by rendering +/- values with idle/director/body disabled and physics settled (see READMES/VRM_PHASE1_INVENTORY.md section 8). head.*, body.yaw/roll, and eyes.* are measured. body.pitch/chest.pitch are inferred from the existing positive raw lean (lean-in = negative pitch) because this Live2D rig does not move the head from those params. face.*, chest.yaw, and shoulders.pitch had no visible deformation and keep +1 placeholders; shoulders.yaw is weak. mouth.smile is identity (ParamMouthForm runtime range -1..1).",
+  "renderer": "live2d",
+  "intents": {
+    "head.yaw": {
+      "param": "ParamAngleX",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "head.pitch": {
+      "param": "ParamAngleY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "head.roll": {
+      "param": "ParamAngleZ",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": -1.0
+    },
+    "face.yaw": {
+      "param": "ParamFaceAngleX",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "face.pitch": {
+      "param": "ParamFaceAngleY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "face.roll": {
+      "param": "ParamFaceAngleZ",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "body.yaw": {
+      "param": "ParamBodyAngleX0",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "body.pitch": {
+      "param": "ParamBodyAngleY0",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": -1.0
+    },
+    "body.roll": {
+      "param": "ParamBodyAngleZ0",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "chest.yaw": {
+      "param": "ParamChestAngleX",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "chest.pitch": {
+      "param": "ParamChestAngleY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": -1.0
+    },
+    "shoulders.yaw": {
+      "param": "ParamShoulderAngleX",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": -1.0
+    },
+    "shoulders.pitch": {
+      "param": "ParamShoulderAngleY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eyes.x": {
+      "param": "ParamEyeBallX",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eyes.y": {
+      "param": "ParamEyeBallY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eye.left.open": {
+      "param": "ParamEyeLOpen",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eye.right.open": {
+      "param": "ParamEyeROpen",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eye.left.smile": {
+      "param": "ParamEyeLSmile",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "eye.right.smile": {
+      "param": "ParamEyeRSmile",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "mouth.open": {
+      "param": "ParamMouthOpenY",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "mouth.smile": {
+      "param": "ParamMouthForm",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "mouth.tongue_out": {
+      "param": "ParamTongueOut",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    },
+    "breath": {
+      "param": "ParamBreath",
+      "scale": 1.0,
+      "offset": 0.0,
+      "sign": 1.0
+    }
+  }
+}
