@@ -136,6 +136,9 @@ logger = logging.getLogger(__name__)  # noqa: E402
 # The probe lives in avatar.factory so app.py never imports the Live2D widget
 # module itself.  The factory stays lazy: a missing Live2D runtime returns None
 # and Pet keeps its sprite fallback.
+from avatar.config import (
+    avatar_config_path, load_avatar_config, write_avatar_config,
+)
 from avatar.factory import (
     configure_opengl_format, create_renderer, live2d_available,
 )
@@ -154,11 +157,12 @@ ap.add_argument("--state-dir", default=None)
 ap.add_argument("--hotkey", default="f9")
 ap.add_argument("--art", default=None)
 ap.add_argument("--size", type=int, default=None,
-                help="Override starting face size (pixels, default from config/live2d.json or 400)")
+                help="Override starting face size (pixels, default from avatar config or 400)")
 args = ap.parse_args()
 
-# ── Live2D config (size + framing) ────────────────────────────────────────────
-LIVE2D_CFG_FILE = ROOT / "config" / "live2d.json"
+# ── Avatar config (size + framing) ────────────────────────────────────────────
+CONFIG_DIR = ROOT / "config"
+AVATAR_CFG_FILE = avatar_config_path(CONFIG_DIR)
 STATE_FILE      = ROOT / "state" / "pet_state.json"
 ART_DIR         = ROOT / "characters" / "marin"           # overridden in main()
 
@@ -191,7 +195,7 @@ def _load_live2d_cfg() -> dict:
                           "max_body_drift": 2.0},
     }
     try:
-        raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
+        raw = load_avatar_config(CONFIG_DIR)
         face = raw.get("face", {})
         defaults["face_renderer"] = raw.get("face_renderer", defaults["face_renderer"])
         for k, v in face.items():
@@ -222,7 +226,7 @@ def _live2d_active() -> bool:
     """Whether the configured face renderer resolves to Live2D."""
     return _LIVE2D_AVAILABLE and _FACE_RENDERER in ("live2d", "vrm")
 
-# Body-control features (config/live2d.json).  body_control gates whether the
+# Body-control features (config/avatar.json, legacy live2d.json fallback).
 # streaming reply is parsed into sentences with tags; body_log logs every
 # received/executed body action to logs/evelyn.log.
 _BODY_CONTROL = bool(_live2d_cfg.get("body_control", True))
@@ -1358,7 +1362,7 @@ class Pet(QWidget):
         self._apply_layout(initial=True)
 
         # Feature 15: adopt the model frame now that the square has its size
-        # (the frame is configured in config/live2d.json; on the first run it
+        # (the frame is configured in config/avatar.json; on the first run it
         # is derived from the legacy scale/offset and then saved back).
         self._init_frame()
         # the frame's aspect decides the model's HEIGHT -> re-layout with it
@@ -1596,7 +1600,7 @@ class Pet(QWidget):
         """Read the persisted idle-loop override from pet_state.json.
 
         This is a user override that survives restarts and is NOT overwritten
-        by config/live2d.json."""
+        by config/avatar.json (with a legacy live2d.json fallback)."""
         try:
             s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             return bool(s.get("idle_enabled", default))
@@ -2190,7 +2194,7 @@ class Pet(QWidget):
             return False
 
     def _check_frame_config(self) -> None:
-        """Adopt a frame that the frame editor wrote to config/live2d.json.
+        """Adopt a frame that the frame editor wrote to config/avatar.json.
 
         The editor is a separate process, so the running pet watches the
         config (its own 140 ms tick) and re-frames + re-layouts when the
@@ -2200,14 +2204,14 @@ class Pet(QWidget):
         if not (self._use_live2d and self.face is not None):
             return
         try:
-            mtime = LIVE2D_CFG_FILE.stat().st_mtime
+            mtime = AVATAR_CFG_FILE.stat().st_mtime
         except OSError:
             return
         if mtime == getattr(self, "_frame_cfg_mtime", None):
             return
         self._frame_cfg_mtime = mtime
         try:
-            raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
+            raw = json.loads(AVATAR_CFG_FILE.read_text(encoding="utf-8"))
         except Exception:
             return
         face = raw.get("face") if isinstance(raw, dict) else None
@@ -2541,7 +2545,7 @@ class Pet(QWidget):
                 self._save_frame_debounced()
 
     def _save_frame_debounced(self) -> None:
-        """Persist the frame into config/live2d.json (debounced)."""
+        """Persist the frame into config/avatar.json (debounced)."""
         if self._frame is None:
             return
         timer = getattr(self, "_frame_save_timer", None)
@@ -2552,20 +2556,17 @@ class Pet(QWidget):
         timer.start()
 
     def _save_frame_now(self) -> None:
-        """Write the frame into config/live2d.json, keeping every other key."""
+        """Write the frame into config/avatar.json, keeping every other key."""
         if self._frame is None:
             return
         try:
-            raw = {}
-            if LIVE2D_CFG_FILE.exists():
-                raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
+            raw = load_avatar_config(CONFIG_DIR)
             face = raw.get("face") if isinstance(raw.get("face"), dict) else {}
             face["frame"] = self._frame.as_dict()
             # NOTE: the legacy scale/offset are deliberately NOT overwritten -
             # they stay the "default framing" that "Reset model frame" restores.
             raw["face"] = face
-            LIVE2D_CFG_FILE.write_text(
-                json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_avatar_config(CONFIG_DIR, raw)
             if _BODY_LOG:
                 logger.info("[frame] saved: %s", self._frame.as_dict())
         except Exception as e:
@@ -2999,7 +3000,7 @@ class Pet(QWidget):
 
     def _reset_frame(self) -> None:
         """Feature 15: reset the model frame to the configured default
-        framing (the legacy scale/offset in config/live2d.json)."""
+        framing (the legacy scale/offset in the avatar config)."""
         cfg_face = _live2d_cfg.get("face", {})
         if not (self._use_live2d and self.face is not None):
             return

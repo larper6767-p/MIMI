@@ -99,12 +99,14 @@ def win(tool, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv[:1])
 
-    live2d_json = tmp_path / "live2d.json"
-    live2d_json.write_text(json.dumps({
+    avatar_json = tmp_path / "avatar.json"
+    avatar_json.write_text(json.dumps({
         "face_renderer": "live2d",
         "face": {"size": 400, "scale": 1.286, "offset_x": 0.125,
                  "offset_y": -0.173},
     }), encoding="utf-8")
+    legacy_json = tmp_path / "live2d.json"
+    legacy_json.write_text("{\"legacy\": true}", encoding="utf-8")
     pet_state = tmp_path / "pet_state.json"
     pet_state.write_text(json.dumps({"face_size": 400}), encoding="utf-8")
     touch_json = tmp_path / "touch_reactions.json"
@@ -115,12 +117,15 @@ def win(tool, tmp_path, monkeypatch):
     }), encoding="utf-8")
 
     monkeypatch.setattr(tool, "Live2DWidget", FakeWidget)
-    monkeypatch.setattr(tool, "LIVE2D_JSON", live2d_json)
+    monkeypatch.setattr(tool, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(tool, "PET_STATE", pet_state)
     monkeypatch.setattr(tool, "TOUCH_JSON", touch_json)
 
     w = tool.PreviewWindow()
-    yield w, {"live2d": live2d_json, "pet": pet_state, "touch": touch_json}
+    yield w, {
+        "avatar": avatar_json, "legacy": legacy_json,
+        "pet": pet_state, "touch": touch_json,
+    }
     w.close()
     app.processEvents()
 
@@ -201,9 +206,10 @@ def test_save_frame_writes_the_frame(win):
     w, files = win
     w._frame_btn.setChecked(True)
     w._save_frame()
-    raw = json.loads(files["live2d"].read_text(encoding="utf-8"))
+    raw = json.loads(files["avatar"].read_text(encoding="utf-8"))
     assert "frame" in raw["face"]
     assert set(raw["face"]["frame"]) == {"x", "y", "w", "h"}
+    assert files["legacy"].read_text(encoding="utf-8") == "{\"legacy\": true}"
 
 
 def test_save_pet_size_writes_pet_state(win):

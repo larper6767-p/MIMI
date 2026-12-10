@@ -241,7 +241,7 @@ def test_app_uses_the_frame():
     assert "step * 0.05" not in app.split("def wheelEvent")[1][:2000]
     # the pan works on the frame, not on a guessed px-per-unit constant
     assert "self.face.px_per_unit()" in app
-    # the frame is persisted in config/live2d.json
+    # the frame is persisted in config/avatar.json
     assert 'face["frame"]' in app
 
 

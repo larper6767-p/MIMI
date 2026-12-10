@@ -66,6 +66,9 @@ except ImportError as e:
 
 from behavior_state import BehaviorState
 from behavior_director import MotionBudget
+from avatar.config import (
+    avatar_config_path, load_avatar_config, write_avatar_config,
+)
 
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtWidgets import (
@@ -76,7 +79,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QKeyEvent, QWheelEvent, QMouseEvent, QPainter, QPen, QColor
 
 # Feature 13 touch-reaction zones + Feature 15 model frame
-# (config/touch_reactions.json / config/live2d.json).  Optional — the preview
+# (config/touch_reactions.json / config/avatar.json).  Optional — the preview
 # still works without the modules (only plain pan/zoom then).
 try:
     from core.touch import (                                 # noqa: E402
@@ -90,7 +93,8 @@ except Exception as _touch_err:                              # pragma: no cover
     print(f"[Preview] core.touch unavailable, zones editor disabled: {_touch_err}")
 
 # ── Config paths ──────────────────────────────────────────────────────────────
-LIVE2D_JSON  = ROOT / "config" / "live2d.json"
+CONFIG_DIR   = ROOT / "config"
+AVATAR_JSON  = avatar_config_path(CONFIG_DIR)
 PET_STATE    = ROOT / "config" / "pet_state.json"
 TOUCH_JSON   = ROOT / "config" / "touch_reactions.json"
 MOODS_JSON   = ROOT / "config" / "live2d_moods.json"
@@ -116,7 +120,7 @@ def _load_live2d_cfg() -> dict:
                 "motion_budget": {"max_head_angle": 8.0, "max_eye_offset": 0.5,
                                   "max_body_drift": 2.0}}
     try:
-        raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
+        raw = load_avatar_config(CONFIG_DIR)
         defaults["face_renderer"] = raw.get("face_renderer", "sprites")
         defaults["face"].update(raw.get("face", {}))
         defaults["body_control"] = bool(raw.get("body_control", True))
@@ -573,7 +577,7 @@ class PreviewWindow(QMainWindow):
         reset_btn.clicked.connect(self._reset_framing)
         framing_inner.addWidget(reset_btn)
 
-        save_btn = QPushButton("💾 Save to live2d.json  [Ctrl+S]")
+        save_btn = QPushButton("💾 Save to avatar.json  [Ctrl+S]")
         save_btn.clicked.connect(self._save_framing)
         framing_inner.addWidget(save_btn)
 
@@ -639,7 +643,7 @@ class PreviewWindow(QMainWindow):
         frame_row = QHBoxLayout()
         frame_save_btn = QPushButton("Save frame")
         frame_save_btn.clicked.connect(self._save_frame)
-        frame_save_btn.setToolTip("Writes the frame to config/live2d.json")
+        frame_save_btn.setToolTip("Writes the frame to config/avatar.json")
         frame_row.addWidget(frame_save_btn)
         frame_reset_btn = QPushButton("Reset")
         frame_reset_btn.clicked.connect(self._reset_frame)
@@ -1050,7 +1054,7 @@ class PreviewWindow(QMainWindow):
     # ── Feature 15: the model frame editor ───────────────────────────────────
 
     def _load_frame(self):
-        """The frame from config/live2d.json, or the one the runtime shows."""
+        """The frame from config/avatar.json, or the one the runtime shows."""
         frame = Frame.from_dict(_load_live2d_cfg()["face"].get("frame"))
         if frame is None:
             frame = self._live2d.visible_frame(float(self._live2d.width()),
@@ -1135,20 +1139,17 @@ class PreviewWindow(QMainWindow):
             f"frame: x={f.x:.2f} y={f.y:.2f} w={f.w:.2f} h={f.h:.2f}")
 
     def _save_frame(self) -> None:
-        """Write the frame into config/live2d.json (everything else kept)."""
+        """Write the frame into config/avatar.json (everything else kept)."""
         if self._frame is None:
             return
         try:
-            raw: dict = {}
-            if LIVE2D_JSON.exists():
-                raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
+            raw = load_avatar_config(CONFIG_DIR)
             face = raw.get("face") if isinstance(raw.get("face"), dict) else {}
             face["frame"] = self._frame.as_dict()
             raw["face"] = face
-            LIVE2D_JSON.write_text(
-                json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_avatar_config(CONFIG_DIR, raw)
             self._status_bar.showMessage(
-                "Model frame saved to config/live2d.json", 5000)
+                "Model frame saved to config/avatar.json", 5000)
         except Exception as e:
             self._status_bar.showMessage(f"Frame save failed: {e}", 5000)
 
@@ -1243,7 +1244,7 @@ class PreviewWindow(QMainWindow):
         self._update_status()
 
     def _save_framing(self) -> None:
-        """Persist the framing back into config/live2d.json.
+        """Persist the framing back into config/avatar.json.
 
         In frame mode the FRAME is what the pet uses, so that is what gets
         saved; otherwise the legacy scale/offsets."""
@@ -1251,15 +1252,12 @@ class PreviewWindow(QMainWindow):
             self._save_frame()
             return
         try:
-            raw: dict = {}
-            if LIVE2D_JSON.exists():
-                raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
+            raw = load_avatar_config(CONFIG_DIR)
             face = raw.setdefault("face", {})
             face["scale"]    = round(self._scale,    3)
             face["offset_x"] = round(self._offset_x, 3)
             face["offset_y"] = round(self._offset_y, 3)
-            LIVE2D_JSON.write_text(json.dumps(raw, indent=2, ensure_ascii=False),
-                                   encoding="utf-8")
+            write_avatar_config(CONFIG_DIR, raw)
             self._status_bar.showMessage(
                 f"Saved → scale={self._scale:.3f}  offset_x={self._offset_x:.3f}  "
                 f"offset_y={self._offset_y:.3f}", 4000

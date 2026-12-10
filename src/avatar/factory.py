@@ -165,8 +165,9 @@ def create_renderer(
 ) -> AvatarRenderer | None:
     """Create the configured avatar renderer, or ``None`` for sprites.
 
-    ``cfg`` is the loaded ``config/live2d.json`` mapping plus the runtime values
-    the renderer needs (behaviour state, scale, callbacks, and so on).
+    ``cfg`` is the loaded avatar config mapping (``config/avatar.json``, or the
+    in-memory legacy ``live2d.json`` fallback) plus the runtime values the
+    renderer needs (behaviour state, scale, callbacks, and so on).
     """
     cfg = cfg or {}
     requested = str(cfg.get("face_renderer", "sprites")).strip().lower()

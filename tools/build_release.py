@@ -10,7 +10,7 @@ zips it.  Run from the project root:
     .venv\\Scripts\\python tools/build_release.py --with-model
 
 The characters/ tree (Live2D model) is excluded by default because its license
-must be checked first.  Without it the app ships with live2d.json set to
+must be checked first.  Without it the app ships with avatar.json set to
 "face_renderer": "sprites" and shows a clear "model missing" note.
 """
 from __future__ import annotations
@@ -223,12 +223,22 @@ def build(with_model: bool) -> None:
             shutil.copy2(p, dest)
 
     # If no model, force sprite mode so the app starts cleanly + note file.
-    live2d_cfg = STAGE / "config" / "live2d.json"
-    if live2d_cfg.exists() and not with_model:
-        data = json.loads(live2d_cfg.read_text(encoding="utf-8"))
-        data["face_renderer"] = "sprites"
-        live2d_cfg.write_text(json.dumps(data, indent=2, ensure_ascii=False),
-                              encoding="utf-8")
+    # Only avatar.json is written; live2d.json stays untouched as the legacy
+    # fallback.
+    avatar_cfg = STAGE / "config" / "avatar.json"
+    legacy_cfg = STAGE / "config" / "live2d.json"
+    if not with_model:
+        data = None
+        if avatar_cfg.exists():
+            data = json.loads(avatar_cfg.read_text(encoding="utf-8"))
+        elif legacy_cfg.exists():
+            data = json.loads(legacy_cfg.read_text(encoding="utf-8"))
+        if data is not None:
+            data["face_renderer"] = "sprites"
+            avatar_cfg.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
         (STAGE / "MODEL_NOT_INCLUDED.txt").write_text(
             "This build ships without the Live2D model files (license pending).\n"
             "The app runs in sprite (image) mode.  See READMES/README_FIRST.md.\n",
