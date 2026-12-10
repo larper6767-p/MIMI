@@ -20,7 +20,7 @@ from touch_reactions import (                           # noqa: E402
     load_spoken, tier, pick_line, VoiceGate,
 )
 from behavior_director import (                         # noqa: E402
-    BehaviorDirector, DIRECTOR_PARAMS,
+    BehaviorDirector, DIRECTOR_INTENTS,
 )
 from behavior_state import BehaviorState                # noqa: E402
 
@@ -193,8 +193,8 @@ def test_touch_gesture_unknown_name_is_inert():
     out = _frames(d, _state(), 0.6)
     # eye openness stays blink-owned; no gesture eye override ever appears
     assert all(f.blink != (None, None) for f in out)
-    assert all("ParamEyeLOpen" not in f.additive and
-               "ParamEyeROpen" not in f.additive for f in out)
+    assert all("raw.ParamEyeLOpen" not in f.additive and
+               "raw.ParamEyeROpen" not in f.additive for f in out)
 
 
 def test_content_gesture_softens_eyes_and_leans_then_ends():
@@ -203,22 +203,22 @@ def test_content_gesture_softens_eyes_and_leans_then_ends():
     frames = _frames(d, _state(), 2.4)
     mid = frames[10]                                      # ≈ 0.55 s in: full hold
     assert mid.blink == (None, None)                      # gesture owns the eyes
-    assert mid.additive.get("ParamEyeLOpen", 0.0) < -0.2  # softened toward closed
-    assert mid.additive.get("ParamEyeROpen", 0.0) < -0.2
-    assert "ParamAngleZ" in mid.additive                  # small head lean
+    assert mid.additive.get("raw.ParamEyeLOpen", 0.0) < -0.2  # softened
+    assert mid.additive.get("raw.ParamEyeROpen", 0.0) < -0.2
+    assert "head.roll" in mid.additive                    # small head lean
     last = frames[-1]
     assert last.blink != (None, None)                     # back to blink-owned
-    assert "ParamEyeLOpen" not in last.additive
+    assert "raw.ParamEyeLOpen" not in last.additive
 
 
 def test_startle_gesture_quick_widen_and_pullback():
     d = BehaviorDirector(rng=random.Random(0))
     d.touch_gesture("startle")
     frames = _frames(d, _state(), 1.4, step=0.04)
-    peak = max(frames, key=lambda f: f.additive.get("ParamEyeLOpen", 0.0))
-    assert peak.additive["ParamEyeLOpen"] > 0.5           # quick widen
-    assert "ParamAngleY" in peak.additive                 # head pull-back
-    assert all(k in DIRECTOR_PARAMS
+    peak = max(frames, key=lambda f: f.additive.get("raw.ParamEyeLOpen", 0.0))
+    assert peak.additive["raw.ParamEyeLOpen"] > 0.5       # quick widen
+    assert "head.pitch" in peak.additive                  # head pull-back
+    assert all(k in DIRECTOR_INTENTS
                for f in frames for k in f.additive)       # structural guarantee
 
 
@@ -228,7 +228,7 @@ def test_running_gesture_restarts_cleanly():
     _frames(d, _state(), 0.5)                             # mid-envelope
     d.touch_gesture("content")                            # restart
     frames = _frames(d, _state(), 0.4)
-    assert frames[-1].additive.get("ParamEyeLOpen", 0.0) < -0.1
+    assert frames[-1].additive.get("raw.ParamEyeLOpen", 0.0) < -0.1
 
 
 # ── wiring tripwires ──────────────────────────────────────────────────────────
