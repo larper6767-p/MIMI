@@ -462,3 +462,13 @@ change Live2D behaviour.
 Implemented as `avatar.live2d_map.builtin_map()` plus
 `Live2DWidget._load_avatar_map()`; `test_builtin_fallback_map_matches_committed_config`
 pins the two maps together.
+
+---
+
+## 11. Phase 2 notes
+
+- **Drag physics is Live2D renderer-internal, intentionally not migrated.**
+  It is an additive post-`Update()` overlay on native physics outputs, not part
+  of the intent contract. The VRM renderer should use spring bones + root
+  inertia instead. The widget golden test pins the Step 2 additive writes,
+  including hard drags beyond the intent ranges.

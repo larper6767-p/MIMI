@@ -231,6 +231,20 @@ def test_audio_busy_no_raise_uninit():
     assert result is False
 
 
+def test_resolve_body_actions_uses_renderer_neutral_intents():
+    from body_tags import Tag
+
+    acts = APP._resolve_body_actions([
+        Tag("look", "left", "[look:left]"),
+        Tag("fx", "blush", "[fx:blush]"),
+    ])
+
+    assert acts[0]["intents"] == {"head.yaw": 8.0, "eyes.x": 0.4}
+    assert "params" not in acts[0]
+    assert acts[1]["intents"] == {"raw.ParamSwitch2": 1.0}
+    assert "params" not in acts[1]
+
+
 def test_gui_building_blocks_are_reexported():
     """app.py keeps its public imports stable while gui/ owns the widgets."""
     from gui import bus as gui_bus

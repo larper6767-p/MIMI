@@ -322,12 +322,16 @@ _MIN_SENTENCE_CHARS = 10
 
 
 def _resolve_body_actions(tags) -> list:
-    """Convert body Tags (from body_tags) into concrete action dicts.
+    """Convert body Tags (from body_tags) into renderer-neutral action dicts.
 
-    The Live2D widget consumes these dicts (kind/name/params/duration/side).
-    Mood tags are skipped — the mood is already applied separately via on_mood.
+    Actions carry semantic ``intents`` (``raw.<Param>`` where no intent exists)
+    and an optional ``expression`` name.  Mood tags are skipped — the mood is
+    already applied separately via on_mood.
     """
+    from avatar.live2d_map import builtin_map
+
     ba = body_actions()
+    mapping = builtin_map()
     acts = []
     for t in tags:
         if t.kind == "clear":
@@ -337,24 +341,39 @@ def _resolve_body_actions(tags) -> list:
         elif t.kind == "fx":
             cfg = ba.fx.get(t.name)
             if cfg:
-                acts.append({"kind": "fx", "name": t.name,
-                             "params": cfg.get("params", {}) or {},
-                             "expression_ops": cfg.get("expression_ops", []) or [],
-                             "duration": cfg.get("duration", 4.0)})
+                acts.append({
+                    "kind": "fx", "name": t.name,
+                    "intents": mapping.params_to_intents(
+                        cfg.get("params", {}) or {}
+                    ),
+                    "expression": cfg.get("expression"),
+                    "expression_ops": cfg.get("expression_ops", []) or [],
+                    "duration": cfg.get("duration", 4.0),
+                })
         elif t.kind == "look":
             cfg = ba.look.get(t.name)
             if cfg:
-                acts.append({"kind": "look", "name": t.name,
-                             "params": cfg.get("params", {}) or {},
-                             "expression_ops": cfg.get("expression_ops", []) or [],
-                             "duration": cfg.get("duration", 0.8)})
+                acts.append({
+                    "kind": "look", "name": t.name,
+                    "intents": mapping.params_to_intents(
+                        cfg.get("params", {}) or {}
+                    ),
+                    "expression": cfg.get("expression"),
+                    "expression_ops": cfg.get("expression_ops", []) or [],
+                    "duration": cfg.get("duration", 0.8),
+                })
         elif t.kind == "gesture":
             cfg = ba.gestures.get(t.name)
             if cfg:
-                acts.append({"kind": "gesture", "name": t.name,
-                             "params": cfg.get("params", {}) or {},
-                             "expression_ops": cfg.get("expression_ops", []) or [],
-                             "duration": cfg.get("duration", 0.9)})
+                acts.append({
+                    "kind": "gesture", "name": t.name,
+                    "intents": mapping.params_to_intents(
+                        cfg.get("params", {}) or {}
+                    ),
+                    "expression": cfg.get("expression"),
+                    "expression_ops": cfg.get("expression_ops", []) or [],
+                    "duration": cfg.get("duration", 0.9),
+                })
         elif t.kind == "wink":
             wc = ba.wink_config()
             if wc:
@@ -429,6 +448,8 @@ class PetCompanion(VoiceCompanion):
         # live mutable BehaviorState.
         self._feelings = FeelingsBucket()
         self._state_getter: Optional[Callable[[], Optional[object]]] = None
+        # Capability-aware prompt filtering; wired from main() after Pet exists.
+        self._renderer_caps = None
         # Phase 3d: state-aware proactive messages.  The chooser picks a tone
         # pool from her feeling snapshot; the scheduler enforces the approved
         # limits (minimum interval, daily cap, quiet hours, do-not-disturb).
@@ -490,7 +511,9 @@ class PetCompanion(VoiceCompanion):
         # BODY section is only injected when the Live2D renderer is actually
         # enabled (so a sprite/user, or a headless run, never gets it).
         if _live2d_active() and _BODY_CONTROL:
-            block = build_body_prompt(body_actions())
+            block = build_body_prompt(
+                body_actions(), getattr(self, "_renderer_caps", None)
+            )
             if block:
                 msg["content"] += block
                 self._add_prompt_section("body", block)
@@ -3082,6 +3105,9 @@ def main():
     _ui_art.configure(art_dir=ART_DIR)
 
     pet = Pet(on_click=companion.start_turn)
+    caps_getter = getattr(pet.face, "capabilities", None)
+    if callable(caps_getter):
+        companion._renderer_caps = caps_getter()
 
     # Phase 3b: give the companion read-only access to Pet's immutable per-tick
     # behavior snapshot (never the live BehaviorState).  Ordered after Pet is

@@ -404,6 +404,21 @@ class Live2DWidget(QOpenGLWidget):
             out[pid] = float(v)
         return out
 
+    def _action_params(self, action: dict) -> dict:
+        """Resolve an action's expression ops, intents, and legacy params.
+
+        ``intents`` are the renderer-neutral contract; ``params`` remains a
+        backward-compatible escape hatch for old callers and tests.
+        """
+        params = self._resolve_expression_params(
+            action.get("expression_ops", []) or []
+        )
+        params.update(dict(action.get("params", {}) or {}))
+        intents = action.get("intents") or {}
+        if intents:
+            params.update(self._avatar_map.intents_to_params(intents))
+        return params
+
     def apply_body_actions(self, actions) -> None:
         """Apply body-control actions fired at a sentence's audio start.
 
@@ -433,17 +448,14 @@ class Live2DWidget(QOpenGLWidget):
                 if len(self._active_fx) >= self._max_simultaneous_fx:
                     continue                       # cap: drop new fx
                 dur = max(float(a.get("duration", 4.0)), 0.2)
-                # Phase 3c: resolve any exp3 expression ops (blended + clamped).
-                params = self._resolve_expression_params(a.get("expression_ops", []) or [])
-                params.update(dict(a.get("params", {}) or {}))   # explicit wins
+                params = self._action_params(a)
                 self._active_fx.append({
                     "name": a.get("name", ""),
                     "params": params,
                     "ends_at": now + dur,
                 })
             elif kind in ("look", "gesture"):
-                params = self._resolve_expression_params(a.get("expression_ops", []) or [])
-                params.update(dict(a.get("params", {}) or {}))   # explicit wins
+                params = self._action_params(a)
                 if kind == "look" and self._look_invert_x:
                     for p in ("ParamAngleX", "ParamEyeBallX"):
                         if p in params:
@@ -834,10 +846,12 @@ class Live2DWidget(QOpenGLWidget):
     def _load_physics_outputs(self) -> set[str]:
         """Return the parameter IDs the model's physics rig writes.
 
-        The rig owns these outputs; writing them from ``_flush_params`` pins
-        the follow-through and is a regression.  ``model3.json`` names the
-        physics file in ``FileReferences.Physics``.  A missing or malformed
-        chain is non-fatal: log and treat nothing as physics-owned.
+        The rig owns these outputs, but legacy params in ``_SAFE_PARAMS`` are
+        still written by the widget and keep their old behaviour.  A param is
+        physics-owned only when it is a physics output and NOT in
+        ``_SAFE_PARAMS``.  ``model3.json`` names the physics file in
+        ``FileReferences.Physics``.  A missing or malformed chain is non-fatal:
+        log and treat nothing as physics-owned.
         """
         try:
             model_path = Path(self._model_json)
@@ -862,6 +876,9 @@ class Live2DWidget(QOpenGLWidget):
                     param = destination.get("Id")
                     if isinstance(param, str) and param:
                         owned.add(param)
+            # Step 5b: keep legacy-written params writable even though the rig
+            # also outputs them (body sway/lean and mood eye-smiles).
+            owned -= _SAFE_PARAMS
             logger.info(
                 "Live2D physics-owned params: %d (from %s)",
                 len(owned),
@@ -1330,6 +1347,8 @@ class Live2DWidget(QOpenGLWidget):
         offsets = sim.step(dt, ax, ay)
         if not offsets:
             return
+        # Live2D-only overlay. The VRM renderer uses spring bones + root inertia
+        # instead (Phase 2); this is not part of the intent contract.
         for name, off in offsets.items():
             if abs(off) < 0.01:
                 continue
@@ -1587,11 +1606,16 @@ class Live2DWidget(QOpenGLWidget):
                 val = self._lip.value_at(pos)
                 if val is not None:
                     self._mouth_current = val
-                    self._proc["ParamMouthOpenY"] = self._mouth_current
-                    # Optional small ParamMouthForm emotion tint (mood-based)
+                    self.set_intents(
+                        {}, {"mouth.open": self._mouth_current}
+                    )
+                    # Optional small mouth-form emotion tint (mood-based)
                     if self._mouth_tint_form:
-                        self._proc["ParamMouthForm"] = (
-                            self._mouth_form_base + self._mouth_tint_form)
+                        self.set_intents({}, {
+                            "mouth.smile": (
+                                self._mouth_form_base + self._mouth_tint_form
+                            )
+                        })
                     return
 
         # Fallback: random flap (also the path when not speaking / no envelope).
@@ -1605,8 +1629,8 @@ class Live2DWidget(QOpenGLWidget):
 
         alpha = self._MOUTH_ATTACK if self._mouth_target > self._mouth_current else self._MOUTH_RELEASE
         self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
-        # Procedural override — written straight to the model by _flush_params
-        self._proc["ParamMouthOpenY"] = self._mouth_current
+        # Procedural override through the semantic intent layer.
+        self.set_intents({}, {"mouth.open": self._mouth_current})
 
     # ─────────────────────────────────────────────────────────────────────────
     # Eye tracking / hit test
