@@ -1,6 +1,6 @@
 {
-  "_comment": "Mood -> parameter map. Ranges from 简.vtube.json: ParamMouthForm -2.0 to 1.0, ParamEyeLOpen/R 0 to 1.9 (1.0=normal), ParamEyeBallX inverted (pos=left, neg=right). Tune with tools/live2d_preview.py then Ctrl+S.",
-  "_sign_notes": "ParamBrowLY/RY: -1=down(sad) to +1=up(surprised). ParamMouthForm: -2=sad/open, 0=neutral, 1=smile. ParamEyeBallX: negative=right, positive=left (inverted). ParamAngleZ: positive=lean right.",
+  "_comment": "Mood -> parameter map. Runtime ranges: ParamMouthForm -1.0 to 1.0, ParamEyeLOpen/R 0 to 1.9 (1.0=normal), ParamEyeBallX inverted (pos=left, neg=right). Tune with tools/live2d_preview.py then Ctrl+S.",
+  "_sign_notes": "ParamBrowLY/RY: -1=down(sad) to +1=up(surprised). ParamMouthForm: -1=sad/open, 0=neutral, 1=smile. ParamEyeBallX: negative=right, positive=left (inverted). ParamAngleZ: positive=lean right.",
 
   "idle": {
     "ParamEyeLOpen":   1.0,

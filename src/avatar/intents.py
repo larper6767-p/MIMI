@@ -10,7 +10,7 @@ Units and ranges are documented here and in
 
 Sign conventions (renderer-independent):
     yaw   +  turn toward the character's left
-    pitch +  look up (body/chest: up / forward lean-in)
+    pitch +  chin up / rotate back (head, face, body, chest, shoulders)
     roll  +  tilt toward the character's left shoulder
     eyes.x +  gaze toward the character's left
     eyes.y +  look up
@@ -74,18 +74,18 @@ class IntentSpec:
 
 INTENTS: dict[str, IntentSpec] = {
     HEAD_YAW: IntentSpec(_DEG, -30.0, 30.0, "+ = character's left"),
-    HEAD_PITCH: IntentSpec(_DEG, -30.0, 30.0, "+ = up"),
+    HEAD_PITCH: IntentSpec(_DEG, -30.0, 30.0, "+ = chin up / rotate back"),
     HEAD_ROLL: IntentSpec(_DEG, -30.0, 30.0, "+ = toward character's left shoulder"),
     FACE_YAW: IntentSpec(_DEG, -30.0, 30.0, "face/head-skin yaw"),
-    FACE_PITCH: IntentSpec(_DEG, -30.0, 30.0, "face/head-skin pitch"),
+    FACE_PITCH: IntentSpec(_DEG, -30.0, 30.0, "+ = chin up / rotate back"),
     FACE_ROLL: IntentSpec(_DEG, -30.0, 30.0, "face/head-skin roll"),
     BODY_YAW: IntentSpec(_DEG, -10.0, 10.0, "+ = character's left"),
-    BODY_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = up / forward lean-in"),
+    BODY_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = chin up / rotate back; lean-in is negative"),
     BODY_ROLL: IntentSpec(_DEG, -10.0, 10.0, "+ = toward character's left shoulder"),
     CHEST_YAW: IntentSpec(_DEG, -10.0, 10.0, "+ = character's left"),
-    CHEST_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = up / forward lean-in"),
+    CHEST_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = chin up / rotate back; lean-in is negative"),
     SHOULDERS_YAW: IntentSpec(_DEG, -10.0, 10.0, "+ = character's left"),
-    SHOULDERS_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = up"),
+    SHOULDERS_PITCH: IntentSpec(_DEG, -10.0, 10.0, "+ = chin up / rotate back"),
     EYES_X: IntentSpec(_NORM, -1.0, 1.0, "+ = character's left"),
     EYES_Y: IntentSpec(_NORM, -1.0, 1.0, "+ = up"),
     EYE_LEFT_OPEN: IntentSpec(_NORM, 0.0, 1.9, "1.0 = normally open; >1.0 = wide"),

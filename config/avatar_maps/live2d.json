@@ -1,5 +1,5 @@
 {
-  "_comment": "Live2D intent map. Semantic signs: yaw +=character's left, pitch +=up, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Signs were measured on 2026-12-10 by rendering +/- values with idle/director/body disabled and comparing framebuffer crops (see READMES/VRM_PHASE1_INVENTORY.md section 8). head.*, body.yaw/roll and eyes.* are measured; body.pitch, chest.pitch and shoulders.yaw are weak; face.*, chest.yaw and shoulders.pitch had no visible deformation in this model and keep sign +1 as a placeholder. ParamMouthForm runtime min is -1.0, so the piecewise -1 -> -2 is clamped by live2d-py; the pure map follows the approved decision.",
+  "_comment": "Live2D intent map. Semantic signs: yaw +=character's left, pitch +=chin up/rotate back, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Signs measured 2026-12-10 by rendering +/- values with idle/director/body disabled and physics settled (see READMES/VRM_PHASE1_INVENTORY.md section 8). head.*, body.yaw/roll, and eyes.* are measured. body.pitch/chest.pitch are inferred from the existing positive raw lean (lean-in = negative pitch) because this Live2D rig does not move the head from those params. face.*, chest.yaw, and shoulders.pitch had no visible deformation and keep +1 placeholders; shoulders.yaw is weak. mouth.smile is identity (ParamMouthForm runtime range -1..1).",
   "renderer": "live2d",
   "intents": {
     "head.yaw": {
@@ -48,7 +48,7 @@
       "param": "ParamBodyAngleY0",
       "scale": 1.0,
       "offset": 0.0,
-      "sign": 1.0
+      "sign": -1.0
     },
     "body.roll": {
       "param": "ParamBodyAngleZ0",
@@ -66,7 +66,7 @@
       "param": "ParamChestAngleY",
       "scale": 1.0,
       "offset": 0.0,
-      "sign": 1.0
+      "sign": -1.0
     },
     "shoulders.yaw": {
       "param": "ParamShoulderAngleX",
@@ -124,8 +124,8 @@
     },
     "mouth.smile": {
       "param": "ParamMouthForm",
-      "pos_scale": 1.0,
-      "neg_scale": 2.0,
+      "scale": 1.0,
+      "offset": 0.0,
       "sign": 1.0
     },
     "mouth.tongue_out": {

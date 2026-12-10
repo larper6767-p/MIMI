@@ -94,7 +94,7 @@ _SAFE_PARAMS: set[str] = {
 _BASELINE: dict[str, float] = {p: 0.0 for p in _SAFE_PARAMS}
 _BASELINE["ParamEyeLOpen"] = 1.0   # 0-1.9 range per vtube.json; 1.0 = normal
 _BASELINE["ParamEyeROpen"] = 1.0
-_BASELINE["ParamMouthForm"] = 0.0  # range -2.0 to 1.0 per vtube.json
+_BASELINE["ParamMouthForm"] = 0.0  # runtime range -1.0 to 1.0
 
 
 def configure_opengl_format() -> None:

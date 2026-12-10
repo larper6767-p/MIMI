@@ -57,6 +57,14 @@ VERIFIED_SIGNS = {
     intents.EYES_Y: 1.0,
 }
 
+# The Live2D rig does not move the head from the body/chest pitch params, so
+# these cannot be verified by head position.  They are inferred from the
+# existing raw lean contract: positive raw lean = leaning in = negative pitch.
+LEAN_SIGNS = {
+    intents.BODY_PITCH: -1.0,
+    intents.CHEST_PITCH: -1.0,
+}
+
 
 def test_intent_vocabulary_is_complete() -> None:
     names = intents.all_intents()
@@ -129,12 +137,10 @@ def test_verified_signs() -> None:
         assert mapping.entries[name].sign == sign
 
 
-def test_mouth_form_is_piecewise() -> None:
-    entry = l2d.default_map().entries[intents.MOUTH_SMILE]
-    assert entry.piecewise
-    assert entry.pos_scale == 1.0
-    assert entry.neg_scale == 2.0
-    assert entry.sign == 1.0
+def test_lean_signs_preserve_existing_forward_lean() -> None:
+    mapping = l2d.default_map()
+    for name, sign in LEAN_SIGNS.items():
+        assert mapping.entries[name].sign == sign
 
 
 @pytest.mark.parametrize(
@@ -180,7 +186,7 @@ def test_forward_clamping() -> None:
         "ParamEyeLOpen": 1.9
     }
     assert l2d.intents_to_params({intents.MOUTH_SMILE: -9.0}) == {
-        "ParamMouthForm": -2.0
+        "ParamMouthForm": -1.0
     }
     # Raw values are never clamped.
     assert l2d.intents_to_params({"raw.ParamSwitch2": 99.0}) == {
@@ -228,35 +234,50 @@ def test_reverse_does_not_clamp() -> None:
     }
 
 
-def test_mouth_form_piecewise_values() -> None:
+def test_mouth_form_is_identity() -> None:
     entry = l2d.default_map().entries[intents.MOUTH_SMILE]
+    assert entry.piecewise is False
+    assert entry.scale == 1.0
+    assert entry.sign == 1.0
     assert entry.to_param(1.0) == 1.0
     assert entry.to_param(0.5) == 0.5
     assert entry.to_param(0.0) == 0.0
-    assert entry.to_param(-0.5) == -1.0
-    assert entry.to_param(-1.0) == -2.0
+    assert entry.to_param(-0.5) == -0.5
+    assert entry.to_param(-1.0) == -1.0
     assert entry.to_intent(1.0) == 1.0
-    assert entry.to_intent(-0.5) == -0.25
-    assert entry.to_intent(-1.0) == -0.5
-    assert entry.to_intent(-2.0) == -1.0
+    assert entry.to_intent(-0.5) == -0.5
+    assert entry.to_intent(-1.0) == -1.0
     for value in (-1.0, -0.8, -0.3, -0.1, 0.0, 0.1, 0.4, 1.0):
         assert entry.to_intent(entry.to_param(value)) == value
 
 
 def test_lean_resolution() -> None:
+    # Pitch + is chin-up/rotate-back; the existing lean is forward.  The
+    # returned sign includes the map sign so the raw lean value is unchanged.
     assert l2d.resolve_lean("ParamBodyAngleY0", 1.0) == (
         intents.BODY_PITCH,
-        1.0,
+        -1.0,
     )
     assert l2d.resolve_lean("ParamChestAngleY", -1.0) == (
         intents.CHEST_PITCH,
-        -1.0,
+        1.0,
     )
-    assert l2d.resolve_lean("ParamBreath", 1.0) == (intents.BODY_PITCH, 1.0)
+    assert l2d.resolve_lean("ParamBreath", 1.0) == (intents.BODY_PITCH, -1.0)
     assert l2d.resolve_lean("ParamBodyAngleY0", 0.0) == (
         intents.BODY_PITCH,
         0.0,
     )
+
+
+def test_resolved_lean_round_trips_to_the_same_raw_param() -> None:
+    intent_name, sign = l2d.resolve_lean("ParamBodyAngleY0", 1.0)
+    assert l2d.intents_to_params({intent_name: 1.5 * sign}) == {
+        "ParamBodyAngleY0": 1.5
+    }
+    intent_name, sign = l2d.resolve_lean("ParamChestAngleY", -1.0)
+    assert l2d.intents_to_params({intent_name: 1.5 * sign}) == {
+        "ParamChestAngleY": -1.5
+    }
 
 
 def test_loader_skips_bad_entries(tmp_path: Path) -> None:

@@ -21,17 +21,20 @@ section 7.
    a flip in Phase 2.
 3. **Semantic signs** (renderer-independent):
    - `yaw +` = turn toward the character's left
-   - `pitch +` = look up
+   - `pitch +` = chin up / rotate back (head, face, body, chest, shoulders)
    - `roll +` = tilt toward the character's left shoulder
    - `eyes.x +` = gaze toward the character's left
    - `eyes.y +` = look up
-   Live2D signs live in `config/avatar_maps/live2d.json` and are verified
-   empirically (section 8). No Live2D sign is assumed in the semantic layer.
+   Leaning in is **negative pitch**. Live2D signs live in
+   `config/avatar_maps/live2d.json` and are verified empirically where the
+   rig exposes the motion (section 8). No Live2D sign is assumed in the
+   semantic layer.
 4. **Eye-open range** is `0..1.9`, with `1.0` = normally open (identity mapping
    to Live2D). Values above `1.0` mean "wide"; future renderers clamp to `1.0`.
-5. **Mouth form is piecewise**: `mouth.smile` is `-1..1`; positive values map
-   `x1`, negative values map `x2` (so `-1 -> -2` in Live2D). Implemented as
-   `{"param": "ParamMouthForm", "pos_scale": 1.0, "neg_scale": 2.0}`.
+5. **Mouth form is identity**: `mouth.smile` is `-1..1` and maps linearly to
+   `ParamMouthForm` (`scale 1.0`, no piecewise scaling). The runtime parameter
+   range is `-1..1`; the old `-2..1` note was stale. Implemented as
+   `{"param": "ParamMouthForm", "scale": 1.0, "offset": 0.0, "sign": 1.0}`.
 6. **Drag physics** is translated on load: read the existing
    `config/drag_physics.json` unchanged, convert targets with
    `params_to_intents`, keep unmapped names as `raw.*`, and never rewrite the
@@ -50,18 +53,18 @@ section 7.
 | Intent | Unit / range | Notes |
 |---|---|---|
 | `head.yaw` | degrees, -30..30 | + = character's left |
-| `head.pitch` | degrees, -30..30 | + = up |
+| `head.pitch` | degrees, -30..30 | + = chin up / rotate back |
 | `head.roll` | degrees, -30..30 | + = toward character's left shoulder |
 | `face.yaw` | degrees, -30..30 | physics/face-deform input |
 | `face.pitch` | degrees, -30..30 | physics/face-deform input |
 | `face.roll` | degrees, -30..30 | physics/face-deform input |
 | `body.yaw` | degrees, -10..10 | + = character's left |
-| `body.pitch` | degrees, -10..10 | + = up/forward lean-in |
+| `body.pitch` | degrees, -10..10 | + = chin up / rotate back; lean-in is negative |
 | `body.roll` | degrees, -10..10 | + = toward character's left shoulder |
 | `chest.yaw` | degrees, -10..10 | + = character's left |
-| `chest.pitch` | degrees, -10..10 | + = up/forward lean-in |
+| `chest.pitch` | degrees, -10..10 | + = chin up / rotate back; lean-in is negative |
 | `shoulders.yaw` | degrees, -10..10 | + = character's left |
-| `shoulders.pitch` | degrees, -10..10 | + = up |
+| `shoulders.pitch` | degrees, -10..10 | + = chin up / rotate back |
 | `eyes.x` | -1..1 | + = character's left |
 | `eyes.y` | -1..1 | + = up |
 | `eye.left.open` | 0..1.9 | 1.0 = normally open, >1.0 = wide |
@@ -69,7 +72,7 @@ section 7.
 | `eye.left.smile` | 0..1 | character's left eye smile |
 | `eye.right.smile` | 0..1 | character's right eye smile |
 | `mouth.open` | 0..1 | |
-| `mouth.smile` | -1..1 | piecewise map: + x1, - x2 |
+| `mouth.smile` | -1..1 | identity map |
 | `mouth.tongue_out` | 0..1 | |
 | `breath` | 0..1 | |
 | `raw.<Name>` | passthrough | exact param name, no scale/sign/offset |
@@ -95,10 +98,10 @@ Legend: `BA` = `config/body_actions.json`, `BM` = `config/live2d_moods.json`,
 | `ParamFaceAngleY` | model cdi3 | Face Y (physics input; never written by app) | `face.pitch` |
 | `ParamFaceAngleZ` | model cdi3 | Face Z (physics input; never written by app) | `face.roll` |
 | `ParamBodyAngleX0` | BD, LF | Torso X (lateral drift) | `body.yaw` |
-| `ParamBodyAngleY0` | BL, APP, BD, LF | Torso Y (lean-in; `lean_param`) | `body.pitch` |
+| `ParamBodyAngleY0` | BL, APP, BD, LF | Torso Y (physics output; raw + = existing lean-in) | `body.pitch` |
 | `ParamBodyAngleZ0` | BD, DP, LF | Torso Z (secondary drift) | `body.roll` |
 | `ParamChestAngleX` | DP | Chest X (never written by app) | `chest.yaw` |
-| `ParamChestAngleY` | BD | Chest Y (lean candidate) | `chest.pitch` |
+| `ParamChestAngleY` | BD | Chest Y (physics output; lean candidate) | `chest.pitch` |
 | `ParamShoulderAngleX` | model cdi3 | Shoulder X (never written by app) | `shoulders.yaw` |
 | `ParamShoulderAngleY` | model cdi3 | Shoulder Y (never written by app) | `shoulders.pitch` |
 | `ParamEyeBallX` | BA, BM, BD, LF | Eyeball X | `eyes.x` |
@@ -108,7 +111,7 @@ Legend: `BA` = `config/body_actions.json`, `BM` = `config/live2d_moods.json`,
 | `ParamEyeLSmile` | BM, LF | Left eye smile | `eye.left.smile` |
 | `ParamEyeRSmile` | BM, LF | Right eye smile | `eye.right.smile` |
 | `ParamMouthOpenY` | BM, LS, LF | Mouth open, `0..1` | `mouth.open` |
-| `ParamMouthForm` | BM, LF | Mouth form, `-2..1` (`Mouth Smile`) | `mouth.smile` (piecewise) |
+| `ParamMouthForm` | BM, LF | Mouth form, runtime `-1..1` (`Mouth Smile`) | `mouth.smile` (identity) |
 | `ParamTongueOut` | LF | Tongue out, `0..1` | `mouth.tongue_out` |
 | `ParamBreath` | BD, DP, LF | Breath, `0..1` | `breath` |
 
@@ -242,10 +245,10 @@ Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
 
 - `src/avatar/intents.py` defines 23 semantic intents plus `raw.<Param>`.
 - `src/avatar/live2d_map.py` + `config/avatar_maps/live2d.json` implement
-  forward/reverse translation, clamping, raw passthrough, piecewise mouth form,
+  forward/reverse translation, clamping, raw passthrough, identity mouth form,
   and lean resolution.
-- `tests/test_avatar_intents.py`: 40 tests. Full suite after Step 1:
-  **1005 passed, 2 skipped, 0 failed**.
+- `tests/test_avatar_intents.py`: 41 tests. Full suite after Step 1b:
+  **1006 passed, 2 skipped, 0 failed**.
 - Empirical Live2D sign verification: see section 8.
 
 ---
@@ -261,9 +264,9 @@ Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
 2. **Tongue**: the real param is `ParamTongueOut`, not `ParamTongue`.
 3. **Eye-open range** is semantic `0..1.9` (moods use up to 1.8); the model
    runtime max is `2.0`. We follow the decision and clamp to `1.9`.
-4. **Mouth form** is documented as `-2..1` in `live2d_moods.json`, but the
-   runtime `GetParamMinById` reports `-1..1`; `mouth.smile` is `-1..1` with a
-   piecewise map (section 8.1).
+4. **Mouth form** was documented as `-2..1` in `live2d_moods.json`, but the
+   runtime `GetParamMinById` reports `-1..1`. Step 1b corrected the comments
+   and made `mouth.smile` an identity map (section 8.1).
 5. **L/R naming**: the app's old `wink:left/right` tags are documented as
    screen-side, while this phase uses anatomical L/R. The translation happens
    in Step 7 (body actions), not in the intent map.
@@ -274,7 +277,9 @@ Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
    source of truth for the intent layer. The cursor path stays renderer-local.
 7. **`lean_param`** can be `ParamBodyAngleY0` or `ParamChestAngleY`.
    `params_to_intents` maps both to `body.pitch`/`chest.pitch`; the director
-   translates the configured lean param to its intent in Step 5.
+   translates the configured lean param to its intent in Step 5. Step 1b makes
+   `resolve_lean` include the map sign, so the existing positive raw lean
+   (lean-in) becomes a negative pitch intent while the raw output is unchanged.
 8. **Switch source of truth**: `config/body_actions.json` enables
    `hand_right`/`hand_left`; `body_tags.py`'s fallback defaults disable them.
    Runtime uses the config. Capabilities should report the loaded config.
@@ -289,8 +294,10 @@ Method: load `Live2DWidget` with idle / behaviour director / body / lip-sync
 disabled, pin the mood base, set one parameter to `-value` and `+value`, wait
 for physics to settle (0.8 s for the weak params), and compare framebuffer
 captures. Measurements are pixel displacements of the face/skin centroid, the
-eye-iris centroid, the red-tie centroid, or the silhouette. This verifies the
-**Live2D map only**; the semantic layer always uses section 1.3.
+eye-iris centroid, the red-tie centroid, or the silhouette. Step 1b re-measured
+body/chest pitch at full range using head position; neither param moves the
+head on this rig, so those two signs are inferred (section 8.1). This verifies
+the **Live2D map only**; the semantic layer always uses section 1.3.
 
 | Intent | Param | Test | Observation (+ vs -) | Sign |
 |---|---|---|---|---|
@@ -298,13 +305,13 @@ eye-iris centroid, the red-tie centroid, or the silhouette. This verifies the
 | `head.pitch` | `ParamAngleY` | ±15° | face centroid -20.3 px (up) at +15 | `+1` |
 | `head.roll` | `ParamAngleZ` | ±15°, ±30° | eye line: viewer-left eye +5.9 px down, viewer-right -4.9 px up at +15 (tilts to the viewer's left = character's right); face -27.1 px at +30 | `-1` |
 | `body.yaw` | `ParamBodyAngleX0` | ±10° | tie centroid +3.3 px screen-right; face +2.8 px | `+1` |
-| `body.pitch` | `ParamBodyAngleY0` | ±10° | tie centroid -1.6 px up; silhouette unchanged (weak) | `+1` |
+| `body.pitch` | `ParamBodyAngleY0` | ±10° | head centroid -0.2 px at +10 (no measurable head motion); tie centroid -1.6 px up; silhouette unchanged (weak) | `-1` (inferred) |
 | `body.roll` | `ParamBodyAngleZ0` | ±10° | face centroid +18.2 px screen-right; upper-body tilt +1.0 px | `+1` |
 | `face.yaw` | `ParamFaceAngleX` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
 | `face.pitch` | `ParamFaceAngleY` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
 | `face.roll` | `ParamFaceAngleZ` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
 | `chest.yaw` | `ParamChestAngleX` | ±10° | no visible change | `+1` (unverified) |
-| `chest.pitch` | `ParamChestAngleY` | ±10° | tie +1.7 px screen-right (weak; horizontal, not a pitch cue) | `+1` (unverified) |
+| `chest.pitch` | `ParamChestAngleY` | ±10° | head centroid +0.0 px (no measurable head motion); tie +1.7 px screen-right (weak; horizontal, not a pitch cue) | `-1` (inferred) |
 | `shoulders.yaw` | `ParamShoulderAngleX` | ±10° | tie/body -1.9/-1.7 px screen-left (weak) | `-1` (weak) |
 | `shoulders.pitch` | `ParamShoulderAngleY` | ±10° | no clear change | `+1` (unverified) |
 | `eyes.x` | `ParamEyeBallX` | ±0.8 | both iris centroids +6.5 px screen-right at +0.8 | `+1` |
@@ -314,7 +321,7 @@ eye-iris centroid, the red-tie centroid, or the silhouette. This verifies the
 | `eye.left.smile` | `ParamEyeLSmile` | 0 / 1 | eye smile shape | n/a |
 | `eye.right.smile` | `ParamEyeRSmile` | 0 / 1 | eye smile shape | n/a |
 | `mouth.open` | `ParamMouthOpenY` | 0 / 1 | closed / open | n/a |
-| `mouth.smile` | `ParamMouthForm` | -1 / +1 | frown / smile; positive = smile | `+1` (piecewise) |
+| `mouth.smile` | `ParamMouthForm` | -1 / +1 | frown / smile; positive = smile | `+1` (identity) |
 | `mouth.tongue_out` | `ParamTongueOut` | 0 / 1 | tongue out at +1 | n/a |
 | `breath` | `ParamBreath` | 0 / 1 | chest/body motion | n/a |
 
@@ -338,11 +345,18 @@ eye-iris centroid, the red-tie centroid, or the silhouette. This verifies the
   shoulder" needs a negative parameter. The mood note "positive=lean right" is
   consistent if "right" means the character's right.
 - **`ParamMouthForm` runtime range is `-1..1`, not `-2..1`.** `live2d-py`
-  clamps a written `-2.0` to `-1.0` (verified by read-back). The pure map still
-  follows the approved piecewise decision (`mouth.smile -1 -> -2`); the SDK
-  clamp only limits the extreme frown. Existing mood values (-0.8, -0.5, ...)
-  round-trip exactly through the piecewise inverse.
-- **Unverified entries** (`face.*`, `chest.*`, `shoulders.pitch`) are not
+  clamps a written `-2.0` to `-1.0` (verified by read-back). Step 1b made
+  `mouth.smile` an identity map, so the pure map no longer emits `-2` and
+  existing mood values (-0.8, -0.5, ...) round-trip exactly.
+- **`body.pitch` and `chest.pitch` are `-1` (inferred).** At ±10 the head
+  centroid moved by at most 0.2 px; this Live2D rig does not drive the head
+  from those torso/physics params, so head-position verification is impossible
+  here. The existing lean contract is positive raw = leaning in/forward; under
+  `pitch +` = chin-up/rotate-back that is a negative pitch intent. Hence both
+  map signs are `-1`. `resolve_lean` divides the configured raw sign by the map
+  sign, so the existing raw lean values (and therefore Live2D behaviour) are
+  unchanged. Re-check with head position once a VRM renderer exists.
+- **Unverified entries** (`face.*`, `chest.yaw`, `shoulders.pitch`) are not
   visibly driven by this model at their maximum values after settling. They
   keep `sign +1` as a documented placeholder; nothing in Phase 1 writes them
   (only the drag-physics file mentions face/chest, and the app never writes
@@ -352,3 +366,27 @@ eye-iris centroid, the red-tie centroid, or the silhouette. This verifies the
 - **Eye-open range**: the semantic max is `1.9` (decision); the model runtime
   max is `2.0`. We follow the semantic clamp; `1.9` is the widest expression
   currently used.
+
+---
+
+## 9. Known issues for Step 7
+
+- **`look:up` eye direction is inverted.** `config/body_actions.json` maps
+  `look:up` to `ParamEyeBallY = -0.3`, but `+ParamEyeBallY` moves the eyes up
+  (section 8.1). Phase 1 preserves the current screen behaviour through the
+  map round-trip; when body actions are translated in Step 7, decide whether
+  to fix the label/data (the eyes should move up for `look:up`) or preserve
+  the existing appearance.
+- **`wink:left/right` tags are screen-side.** Section 7.5: the old tags are
+  documented from the viewer's perspective, while the intent layer uses
+  anatomical L/R. Resolve this when translating body actions in Step 7.
+
+---
+
+## 10. Step 3 requirement: map fallback
+
+When wiring the map into `Live2DWidget`, a missing or invalid
+`config/avatar_maps/live2d.json` must log an error and fall back to a built-in
+default map, **not raise**. The built-in map must match the committed config
+(including the signs in section 8) so a missing or corrupt file cannot silently
+change Live2D behaviour.

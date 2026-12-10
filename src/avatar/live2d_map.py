@@ -9,11 +9,13 @@ Translation rules
 * ``raw.<Param>`` passes the exact parameter name and value through.
 * Known intents are clamped to their documented range, then written as
   ``param = offset + sign * intent * scale``.
-* Piecewise entries (currently only ``mouth.smile``) use ``pos_scale`` for
-  intent >= 0 and ``neg_scale`` for intent < 0::
+* Piecewise entries may use ``pos_scale`` for intent >= 0 and ``neg_scale``
+  for intent < 0::
 
       param = offset + sign * intent * (pos_scale or neg_scale)
 
+  The shipped map does not use this (``mouth.smile`` is identity), but the
+  loader keeps the option for future renderers.
 * Reverse translation is exact for every forward value and does not clamp.
 * Unknown intents are dropped with a debug log.  Unmapped parameters become
   ``raw.<Param>``.
@@ -134,9 +136,14 @@ class Live2DMap:
     def resolve_lean(self, lean_param: str, lean_sign: float = 1.0) -> tuple[str, float]:
         """Resolve ``config/live2d.json``'s lean target to an intent.
 
-        Returns ``(intent, sign)``.  The director should emit
+        Returns ``(intent, sign)``; the director should emit
         ``intent = lean_value * sign``.  Only body/chest pitch are valid lean
         targets; anything else falls back to ``body.pitch``.
+
+        ``pitch +`` is chin-up/rotate-back, while the existing raw lean is
+        positive when leaning *in* (forward).  The returned sign therefore
+        includes the map entry's sign, so a positive director lean becomes a
+        negative pitch intent and the map reproduces the existing raw value.
         """
         intent_name = self._reverse.get(str(lean_param))
         if intent_name not in (intents.BODY_PITCH, intents.CHEST_PITCH):
@@ -145,7 +152,10 @@ class Live2DMap:
                 lean_param,
             )
             intent_name = intents.BODY_PITCH
-        return intent_name, float(lean_sign)
+        entry = self.entries.get(intent_name)
+        if entry is None or entry.sign == 0.0:
+            return intent_name, float(lean_sign)
+        return intent_name, float(lean_sign) / entry.sign
 
 
 def _as_float(value: object, field: str, path: Path, intent_name: str) -> float:
