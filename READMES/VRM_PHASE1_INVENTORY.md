@@ -54,16 +54,16 @@ section 7.
 | `head.yaw` | degrees, -30..30 | + = character's left |
 | `head.pitch` | degrees, -30..30 | + = chin up / rotate back |
 | `head.roll` | degrees, -30..30 | + = toward character's left shoulder |
-| `face.yaw` | degrees, -30..30 | physics/face-deform input |
-| `face.pitch` | degrees, -30..30 | physics/face-deform input |
-| `face.roll` | degrees, -30..30 | physics/face-deform input |
+| `face.yaw` | degrees, -30..30 | physics-owned on this model, not writable |
+| `face.pitch` | degrees, -30..30 | physics-owned on this model, not writable |
+| `face.roll` | degrees, -30..30 | physics-owned on this model, not writable |
 | `body.yaw` | degrees, -10..10 | + = character's left |
 | `body.pitch` | degrees, -10..10 | + = chin up / rotate back; lean-in is negative |
 | `body.roll` | degrees, -10..10 | + = toward character's left shoulder |
-| `chest.yaw` | degrees, -10..10 | + = character's left |
-| `chest.pitch` | degrees, -10..10 | + = chin up / rotate back; lean-in is negative |
-| `shoulders.yaw` | degrees, -10..10 | + = character's left |
-| `shoulders.pitch` | degrees, -10..10 | + = chin up / rotate back |
+| `chest.yaw` | degrees, -10..10 | physics-owned on this model, not writable |
+| `chest.pitch` | degrees, -10..10 | physics-owned on this model, not writable |
+| `shoulders.yaw` | degrees, -10..10 | physics-owned on this model, not writable |
+| `shoulders.pitch` | degrees, -10..10 | physics-owned on this model, not writable |
 | `eyes.x` | -1..1 | + = character's left |
 | `eyes.y` | -1..1 | + = up |
 | `eye.left.open` | 0..1.9 | 1.0 = normally open, >1.0 = wide |
@@ -93,16 +93,16 @@ Legend: `BA` = `config/body_actions.json`, `BM` = `config/live2d_moods.json`,
 | `ParamAngleX` | BA, BD, LF | Head yaw, ±30° (`Face Left/Right`) | `head.yaw` |
 | `ParamAngleY` | BA, BD, LF | Head pitch, ±30° (`Face Up/Down`) | `head.pitch` |
 | `ParamAngleZ` | BA, BM, BD, LF | Head roll, ±30° (`Face Lean`) | `head.roll` |
-| `ParamFaceAngleX` | DP | Face X (physics input; never written by app) | `face.yaw` |
-| `ParamFaceAngleY` | model cdi3 | Face Y (physics input; never written by app) | `face.pitch` |
-| `ParamFaceAngleZ` | model cdi3 | Face Z (physics input; never written by app) | `face.roll` |
+| `ParamFaceAngleX` | DP | Face X (physics-owned output; excluded from writable intents) | `face.yaw` |
+| `ParamFaceAngleY` | model cdi3 | Face Y (physics-owned output; excluded from writable intents) | `face.pitch` |
+| `ParamFaceAngleZ` | model cdi3 | Face Z (physics-owned output; excluded from writable intents) | `face.roll` |
 | `ParamBodyAngleX0` | BD, LF | Torso X (lateral drift) | `body.yaw` |
 | `ParamBodyAngleY0` | BL, APP, BD, LF | Torso Y (physics output; raw + = existing lean-in) | `body.pitch` |
 | `ParamBodyAngleZ0` | BD, DP, LF | Torso Z (secondary drift) | `body.roll` |
-| `ParamChestAngleX` | DP | Chest X (never written by app) | `chest.yaw` |
-| `ParamChestAngleY` | BD | Chest Y (physics output; lean candidate) | `chest.pitch` |
-| `ParamShoulderAngleX` | model cdi3 | Shoulder X (never written by app) | `shoulders.yaw` |
-| `ParamShoulderAngleY` | model cdi3 | Shoulder Y (never written by app) | `shoulders.pitch` |
+| `ParamChestAngleX` | DP | Chest X (physics-owned output; excluded from writable intents) | `chest.yaw` |
+| `ParamChestAngleY` | BD | Chest Y (physics-owned output; excluded from writable intents) | `chest.pitch` |
+| `ParamShoulderAngleX` | model cdi3 | Shoulder X (physics-owned output; excluded from writable intents) | `shoulders.yaw` |
+| `ParamShoulderAngleY` | model cdi3 | Shoulder Y (physics-owned output; excluded from writable intents) | `shoulders.pitch` |
 | `ParamEyeBallX` | BA, BM, BD, LF | Eyeball X | `eyes.x` |
 | `ParamEyeBallY` | BA, BM, BD, LF | Eyeball Y | `eyes.y` |
 | `ParamEyeLOpen` | BA, BM, BD, LF | Left eye open, `0..1.9` (1 = normal) | `eye.left.open` |
@@ -287,16 +287,34 @@ availability probe/import at lines 140-153.
 - `set_intents(additive, override)` translates intents through the map and folds
   them into the existing `_proc` path. Nothing calls it from `app.py` yet, so
   legacy behaviour is unchanged.
-- `ParamFaceAngle*`, `ParamChestAngle*`, and `ParamShoulderAngle*` are now in
-  `_BASELINE` / `_SAFE_PARAMS` and the `_flush_params` additive path. Their
-  model defaults are all `0.0`, so writing the zero baseline is visually
-  identical.
+- Physics-owned outputs are excluded from the writable intent surface; Step 3b
+  supersedes the earlier baseline entries (section 6.3).
 - Private app accesses replaced: `_body_log_enabled` -> `set_body_log_enabled`,
   `_snapshot_publisher` -> `set_snapshot_publisher`, `_motions` ->
   `motion_names()`, `_body_enabled` -> `is_body_enabled()`.
 - `tests/test_avatar_live2d.py`: 7 GUI-marked tests; `tests/fakes.py`; one
   built-in-map test and two renderer-capability tests. Full suite after Step 3:
   **1022 passed, 2 skipped, 0 failed**.
+
+### 6.3 Step 3b checks (complete)
+
+- `Live2DWidget` reads `FileReferences.Physics` from the model JSON and collects
+  every `PhysicsSettings[*].Output[*].Destination.Id`. On marin's
+  `简.physics3.json` this is 184 unique parameters, including all seven
+  `ParamFaceAngle*`, `ParamChestAngle*`, and `ParamShoulderAngle*` targets.
+- The seven targets are out of `_SAFE_PARAMS` / `_BASELINE` and the continuous
+  additive path again; the Step 2 sets are pinned by test.
+- `capabilities()` omits mapped intents whose parameter is physics-owned, and
+  `set_intents()` drops both mapped and `raw.*` writes for them with a debug log.
+- `_flush_params()` and `_flush_params_direct()` skip physics-owned parameters
+  even when a legacy path stages them in `_current` or `_proc`.
+- Because the filter uses the whole physics output set, `body.*` and any other
+  mapped physics outputs are also absent from `capabilities()` /
+  `set_intents()`; existing direct app writes (for example body yaw/roll) are
+  unchanged.
+- `tests/test_avatar_live2d.py`: 9 GUI-marked tests. Full suite in this checkout
+  (Python 3.14): **1004 passed, 22 skipped, 0 failed**; skips are 20 optional
+  `chromadb` tests and 2 tests needing live assets.
 
 ---
 
@@ -354,13 +372,13 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
 | `body.yaw` | `ParamBodyAngleX0` | ±10° | tie centroid +3.3 px screen-right; face +2.8 px | `+1` |
 | `body.pitch` | `ParamBodyAngleY0` | ±10° | head centroid -0.2 px at +10 (no measurable head motion); tie centroid -1.6 px up; silhouette unchanged (weak) | `-1` (inferred) |
 | `body.roll` | `ParamBodyAngleZ0` | ±10° | face centroid +18.2 px screen-right; upper-body tilt +1.0 px | `+1` |
-| `face.yaw` | `ParamFaceAngleX` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
-| `face.pitch` | `ParamFaceAngleY` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
-| `face.roll` | `ParamFaceAngleZ` | ±30° | no visible change after 0.8 s settle | `+1` (unverified) |
-| `chest.yaw` | `ParamChestAngleX` | ±10° | no visible change | `+1` (unverified) |
-| `chest.pitch` | `ParamChestAngleY` | ±10° | head centroid +0.0 px (no measurable head motion); tie +1.7 px screen-right (weak; horizontal, not a pitch cue) | `-1` (inferred) |
-| `shoulders.yaw` | `ParamShoulderAngleX` | ±10° | tie/body -1.9/-1.7 px screen-left (weak) | `-1` (weak) |
-| `shoulders.pitch` | `ParamShoulderAngleY` | ±10° | no clear change | `+1` (unverified) |
+| `face.yaw` | `ParamFaceAngleX` | ±30° | physics-owned on this model, not writable | n/a |
+| `face.pitch` | `ParamFaceAngleY` | ±30° | physics-owned on this model, not writable | n/a |
+| `face.roll` | `ParamFaceAngleZ` | ±30° | physics-owned on this model, not writable | n/a |
+| `chest.yaw` | `ParamChestAngleX` | ±10° | physics-owned on this model, not writable | n/a |
+| `chest.pitch` | `ParamChestAngleY` | ±10° | physics-owned on this model, not writable | n/a |
+| `shoulders.yaw` | `ParamShoulderAngleX` | ±10° | physics-owned on this model, not writable | n/a |
+| `shoulders.pitch` | `ParamShoulderAngleY` | ±10° | physics-owned on this model, not writable | n/a |
 | `eyes.x` | `ParamEyeBallX` | ±0.8 | both iris centroids +6.5 px screen-right at +0.8 | `+1` |
 | `eyes.y` | `ParamEyeBallY` | ±0.8 | both iris centroids -1.7 px (up) at +0.8 | `+1` |
 | `eye.left.open` | `ParamEyeLOpen` | 0 / 1.9 | closes / wide; 1.0 = normal | n/a |
@@ -395,21 +413,21 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
   clamps a written `-2.0` to `-1.0` (verified by read-back). Step 1b made
   `mouth.smile` an identity map, so the pure map no longer emits `-2` and
   existing mood values (-0.8, -0.5, ...) round-trip exactly.
-- **`body.pitch` and `chest.pitch` are `-1` (inferred).** At ±10 the head
-  centroid moved by at most 0.2 px; this Live2D rig does not drive the head
-  from those torso/physics params, so head-position verification is impossible
-  here. The existing lean contract is positive raw = leaning in/forward; under
-  `pitch +` = chin-up/rotate-back that is a negative pitch intent. Hence both
-  map signs are `-1`. `resolve_lean` divides the configured raw sign by the map
-  sign, so the existing raw lean values (and therefore Live2D behaviour) are
-  unchanged. Re-check with head position once a VRM renderer exists.
-- **Unverified entries** (`face.*`, `chest.yaw`, `shoulders.pitch`) are not
-  visibly driven by this model at their maximum values after settling. They
-  keep `sign +1` as a documented placeholder; nothing in Phase 1 writes them
-  (only the drag-physics file mentions face/chest, and the app never writes
-  those params). Re-check against the VRM in Phase 2.
-- **`shoulders.yaw`** is weak (1.7-1.9 px leftward shift of the tie/silhouette
-  for +10), hence `sign -1`; also unused in Phase 1.
+- **`body.pitch` is `-1` (inferred).** At ±10 the head centroid moved by at
+  most 0.2 px; this Live2D rig does not drive the head from that torso/physics
+  param, so head-position verification is impossible here. The existing lean
+  contract is positive raw = leaning in/forward; under `pitch +` =
+  chin-up/rotate-back that is a negative pitch intent. `resolve_lean` divides
+  the configured raw sign by the map sign, so existing raw lean values (and
+  therefore Live2D behaviour) are unchanged. `chest.pitch` is physics-owned and
+  excluded from writable intents (Step 3b).
+- **Physics-owned entries** (`face.*`, `chest.*`, `shoulders.*`) are not
+  writable through `set_intents()` on this model; the map keeps their earlier
+  placeholder signs for round-trip tests only. Re-check against the VRM in
+  Phase 2.
+- **`shoulders.yaw`** was weak before Step 3b (1.7-1.9 px leftward shift of the
+  tie/silhouette for +10); it is now physics-owned and excluded from writable
+  intents.
 - **Eye-open range**: the semantic max is `1.9` (decision); the model runtime
   max is `2.0`. We follow the semantic clamp; `1.9` is the widest expression
   currently used.

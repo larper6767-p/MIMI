@@ -7,6 +7,7 @@ GUI because importing ``live2d_face`` imports PySide6 and the Live2D binding.
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
@@ -23,7 +24,27 @@ pytest.importorskip("PySide6")
 
 from avatar import live2d_map  # noqa: E402
 import live2d_face  # noqa: E402
-from live2d_face import Live2DWidget, _BASELINE  # noqa: E402
+from live2d_face import Live2DWidget, _BASELINE, _SAFE_PARAMS  # noqa: E402
+
+PHYSICS_OUTPUTS = {
+    "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
+    "ParamChestAngleX", "ParamChestAngleY",
+    "ParamShoulderAngleX", "ParamShoulderAngleY",
+}
+
+STEP2_SAFE_PARAMS = {
+    "ParamMouthOpenY", "ParamMouthForm", "ParamMouthX",
+    "ParamCheekPuff", "ParamTongueOut",
+    "ParamEyeLOpen", "ParamEyeROpen", "ParamEyeLSmile", "ParamEyeRSmile",
+    "ParamEyeBallX", "ParamEyeBallY",
+    "ParamBrowLY", "ParamBrowRY", "ParamBrowLForm", "ParamBrowRForm",
+    "ParamAngleX", "ParamAngleY", "ParamAngleZ",
+    "ParamBreath",
+    "ParamBodyAngleX0", "ParamBodyAngleY0", "ParamBodyAngleZ0",
+    "ParamSwitch1", "ParamSwitch2", "ParamSwitch3", "ParamSwitch4",
+    "ParamSwitch5", "ParamSwitch6", "ParamSwitch7", "ParamSwitch8",
+    "ParamSwitch9", "ParamSwitch10", "ParamSwitch11", "ParamSwitch21",
+}
 
 
 class RecordingModel:
@@ -52,6 +73,7 @@ def make_widget(model=None, model_dir=None):
     w._fx_overrides = {}
     w._smooth_k = 4.9
     w._avatar_map = live2d_map.builtin_map()
+    w._physics_owned_params = set()
     w._body_enabled = True
     w._body_log_enabled = False
     w._snapshot_publisher = None
@@ -66,6 +88,25 @@ def make_widget(model=None, model_dir=None):
         }
     )
     return w
+
+
+def _write_model_with_physics(model_dir: Path, outputs) -> None:
+    (model_dir / "model.model3.json").write_text(
+        json.dumps({"FileReferences": {"Physics": "physics3.json"}}),
+        encoding="utf-8",
+    )
+    physics = {
+        "PhysicsSettings": [
+            {
+                "Output": [
+                    {"Destination": {"Id": param}} for param in outputs
+                ]
+            }
+        ]
+    }
+    (model_dir / "physics3.json").write_text(
+        json.dumps(physics), encoding="utf-8"
+    )
 
 
 def _fake_body_actions():
@@ -90,12 +131,15 @@ def _all_mapped_params():
 def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
     monkeypatch.setattr(live2d_face, "body_actions", _fake_body_actions)
     (tmp_path / "a.exp3.json").write_text("{}", encoding="utf-8")
+    _write_model_with_physics(tmp_path, PHYSICS_OUTPUTS)
 
     params = _all_mapped_params() | {
         "ParamAngleX", "ParamAngleY", "ParamEyeBallX", "ParamEyeBallY",
     }
-    params.discard("ParamChestAngleX")
+    params.discard("ParamMouthOpenY")
     widget = make_widget(RecordingModel(params), model_dir=tmp_path)
+    widget._physics_owned_params = widget._load_physics_outputs()
+    assert widget._physics_owned_params == PHYSICS_OUTPUTS
 
     caps = widget.capabilities()
 
@@ -108,9 +152,15 @@ def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
     assert caps.has_lookat is True
     assert caps.supports_motion_files is True
     assert "head.yaw" in caps.intents
-    assert "chest.pitch" in caps.intents
-    # This model does not expose ParamChestAngleX.
-    assert "chest.yaw" not in caps.intents
+    # This model does not expose ParamMouthOpenY.
+    assert "mouth.open" not in caps.intents
+    # Physics-owned outputs are not writable semantic intents.
+    for intent_name in (
+        "face.yaw", "face.pitch", "face.roll",
+        "chest.yaw", "chest.pitch",
+        "shoulders.yaw", "shoulders.pitch",
+    ):
+        assert intent_name not in caps.intents
     assert caps.meta["map_source"] == "builtin"
     assert caps.meta["expression_files"] == {"a.exp3.json": "alpha"}
 
@@ -157,46 +207,79 @@ def test_invalid_avatar_map_logs_and_uses_builtin(monkeypatch, tmp_path, caplog)
 # ── set_intents ──────────────────────────────────────────────────────────────
 
 
-def test_set_intents_maps_layers_and_flushes_to_model():
+def test_set_intents_maps_layers_and_flushes_to_model(caplog):
     model = RecordingModel([])
     widget = make_widget(model)
+    widget._physics_owned_params = set(PHYSICS_OUTPUTS)
     widget._proc["ParamAngleX"] = 1.0
     widget._proc["ParamBreath"] = 0.2
 
-    widget.set_intents(
-        additive={
-            "head.yaw": 2.0,
-            "head.roll": 4.0,
-            "face.yaw": 5.0,
-            "chest.pitch": 3.0,
-            "shoulders.yaw": 2.0,
-            "unknown.intent": 9.0,
-        },
-        override={
-            "breath": 0.8,
-            "mouth.open": 0.5,
-        },
-    )
+    with caplog.at_level(logging.DEBUG, logger=live2d_face.logger.name):
+        widget.set_intents(
+            additive={
+                "head.yaw": 2.0,
+                "head.roll": 4.0,
+                "face.yaw": 5.0,
+                "chest.pitch": 3.0,
+                "shoulders.yaw": 2.0,
+                "raw.ParamChestAngleX": 6.0,
+                "unknown.intent": 9.0,
+            },
+            override={
+                "breath": 0.8,
+                "mouth.open": 0.5,
+                "raw.ParamShoulderAngleY": 7.0,
+            },
+        )
 
     # Additive values use the map's measured/inferred signs.
     assert widget._proc["ParamAngleX"] == 3.0
     assert widget._proc["ParamAngleZ"] == -4.0
-    assert widget._proc["ParamFaceAngleX"] == 5.0
-    assert widget._proc["ParamChestAngleY"] == -3.0
-    assert widget._proc["ParamShoulderAngleX"] == -2.0
     assert widget._proc["ParamBreath"] == 0.8
     assert widget._proc["ParamMouthOpenY"] == 0.5
     assert "unknown.intent" not in widget._proc
+    # Physics-owned params, including raw.*, are dropped with a debug log.
+    for param in PHYSICS_OUTPUTS:
+        assert param not in widget._proc
+    assert "physics-owned parameter" in caplog.text
 
     widget._flush_params()
 
     assert model.params["ParamAngleX"] == 3.0
     assert model.params["ParamAngleZ"] == -4.0
-    assert model.params["ParamFaceAngleX"] == 5.0
-    assert model.params["ParamChestAngleY"] == -3.0
-    assert model.params["ParamShoulderAngleX"] == -2.0
     assert model.params["ParamBreath"] == 0.8
     assert model.params["ParamMouthOpenY"] == 0.5
+    for param in PHYSICS_OUTPUTS:
+        assert param not in model.params
+
+
+def test_physics_outputs_are_never_flushed_even_if_staged():
+    model = RecordingModel([])
+    widget = make_widget(model)
+    widget._physics_owned_params = set(PHYSICS_OUTPUTS)
+    # Simulate stray values from any legacy path, both staged layers and
+    # the direct init writer.
+    for param in PHYSICS_OUTPUTS:
+        widget._proc[param] = 5.0
+        widget._current[param] = 5.0
+
+    widget._flush_params()
+    widget._flush_params_direct({param: 6.0 for param in PHYSICS_OUTPUTS})
+
+    for param in PHYSICS_OUTPUTS:
+        assert param not in model.params
+
+
+def test_safe_and_baseline_match_step_2_sets():
+    assert _SAFE_PARAMS == STEP2_SAFE_PARAMS
+    expected_baseline = {param: 0.0 for param in STEP2_SAFE_PARAMS}
+    expected_baseline["ParamEyeLOpen"] = 1.0
+    expected_baseline["ParamEyeROpen"] = 1.0
+    assert _BASELINE == expected_baseline
+    # Step 3's physics-output additions are gone.
+    for param in PHYSICS_OUTPUTS:
+        assert param not in _SAFE_PARAMS
+        assert param not in _BASELINE
 
 
 def test_set_intents_override_wins_for_the_same_param():
