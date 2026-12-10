@@ -37,6 +37,7 @@ class Capabilities:
     moods: list[str] = field(default_factory=list)
     expressions: list[str] = field(default_factory=list)
     intents: set[str] = field(default_factory=set)
+    raw_params: set[str] = field(default_factory=set)
     gestures: set[str] = field(default_factory=set)
     fx: set[str] = field(default_factory=set)
     has_lookat: bool = False

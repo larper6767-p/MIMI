@@ -258,11 +258,24 @@ def test_wink_override_write_zero_to_side_eye():
     w.apply_body_actions([{"kind": "wink", "side": "right", "duration": 0.5}])
     now = time.monotonic()
     w._tick_body(1 / 30, now + 0.2)
-    # Right side (SCREEN side) -> ParamEyeROpen closed to ~0.0 (envelope);
+    # Anatomical right -> ParamEyeROpen closed to ~0.0 (envelope);
     # ParamEyeLOpen untouched by this gesture.
     assert "ParamEyeROpen" in w._proc
     assert abs(w._proc["ParamEyeROpen"]) <= 0.01
     assert "ParamEyeLOpen" not in w._proc
+
+
+def test_wink_intents_are_anatomical():
+    w = make_widget(wink_swap=False)
+    w.apply_body_actions([{
+        "kind": "wink", "side": "left",
+        "intents": {"eye.left.open": 0.0}, "duration": 0.5,
+    }])
+    now = time.monotonic()
+    w._tick_body(1 / 30, now + 0.2)
+
+    assert "ParamEyeLOpen" in w._proc
+    assert "ParamEyeROpen" not in w._proc
 
 
 def test_wink_swap_maps_left_eye():

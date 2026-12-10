@@ -377,8 +377,11 @@ def _resolve_body_actions(tags) -> list:
         elif t.kind == "wink":
             wc = ba.wink_config()
             if wc:
-                acts.append({"kind": "wink", "side": t.name,
-                             "duration": wc.get("duration", 0.5)})
+                acts.append({
+                    "kind": "wink", "side": t.name,
+                    "intents": {f"eye.{t.name}.open": 0.0},
+                    "duration": wc.get("duration", 0.5),
+                })
     return acts
 
 # Determine starting size: --size CLI > saved state > config
@@ -883,7 +886,9 @@ class PetCompanion(VoiceCompanion):
         from body_tags import StreamingTagParser
         from emotion.mood_delivery import (DeliveryState, decorate_speech,
                                            get_config as _delivery_cfg)
-        parser = StreamingTagParser()
+        parser = StreamingTagParser(
+            caps=getattr(self, "_renderer_caps", None)
+        )
         full_parts: List[str] = []
         reply_mood = None          # first mood seen = reply default (like legacy)
         mood_shown = None          # last mood emitted to the GUI bus

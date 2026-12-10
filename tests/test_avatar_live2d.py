@@ -109,18 +109,6 @@ def _write_model_with_physics(model_dir: Path, outputs) -> None:
     )
 
 
-def _fake_body_actions():
-    return SimpleNamespace(
-        enabled_capped_actions=lambda: {
-            "fx:blush": {"kind": "fx", "name": "blush"},
-            "fx:tears": {"kind": "fx", "name": "tears"},
-            "look:left": {"kind": "look", "name": "left"},
-            "gesture:nod": {"kind": "gesture", "name": "nod"},
-            "wink:left": {"kind": "wink", "name": "left"},
-        }
-    )
-
-
 def _all_mapped_params():
     return {entry.param for entry in live2d_map.builtin_map().entries.values()}
 
@@ -128,13 +116,13 @@ def _all_mapped_params():
 # ── capabilities ─────────────────────────────────────────────────────────────
 
 
-def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
-    monkeypatch.setattr(live2d_face, "body_actions", _fake_body_actions)
+def test_capabilities_report_loaded_model(tmp_path):
     (tmp_path / "a.exp3.json").write_text("{}", encoding="utf-8")
     _write_model_with_physics(tmp_path, PHYSICS_OUTPUTS)
 
     params = _all_mapped_params() | {
         "ParamAngleX", "ParamAngleY", "ParamEyeBallX", "ParamEyeBallY",
+        "ParamSwitch2",
     }
     params.discard("ParamMouthOpenY")
     widget = make_widget(RecordingModel(params), model_dir=tmp_path)
@@ -147,14 +135,16 @@ def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
     assert caps.model_id.endswith("model.model3.json")
     assert caps.moods == ["idle", "joyful"]
     assert caps.expressions == ["alpha"]
-    assert caps.fx == {"blush", "tears"}
-    assert caps.gestures == {"look:left", "gesture:nod", "wink:left"}
+    assert caps.fx == set()
+    assert caps.gestures == set()
     assert caps.has_lookat is True
     assert caps.supports_motion_files is True
     assert "head.yaw" in caps.intents
     # Legacy-written params stay writable even though the rig outputs them.
     assert {"body.yaw", "body.pitch", "body.roll"} <= caps.intents
     assert {"eye.left.smile", "eye.right.smile"} <= caps.intents
+    assert "ParamSwitch2" in caps.raw_params
+    assert "ParamFaceAngleX" not in caps.raw_params
     # This model does not expose ParamMouthOpenY.
     assert "mouth.open" not in caps.intents
     # Physics-owned outputs are not writable semantic intents.
@@ -168,13 +158,13 @@ def test_capabilities_report_loaded_model(monkeypatch, tmp_path):
     assert caps.meta["expression_files"] == {"a.exp3.json": "alpha"}
 
 
-def test_capabilities_without_a_loaded_model_are_safe(monkeypatch):
-    monkeypatch.setattr(live2d_face, "body_actions", _fake_body_actions)
+def test_capabilities_without_a_loaded_model_are_safe():
     widget = make_widget(None)
 
     caps = widget.capabilities()
 
     assert caps.intents == set()
+    assert caps.raw_params == set()
     assert caps.has_lookat is False
     assert caps.moods == ["idle", "joyful"]
     assert caps.supports_motion_files is True

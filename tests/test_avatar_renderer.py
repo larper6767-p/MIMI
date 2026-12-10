@@ -96,6 +96,7 @@ def test_capabilities_defaults_are_safe() -> None:
     assert caps.moods == []
     assert caps.expressions == []
     assert caps.intents == set()
+    assert caps.raw_params == set()
     assert caps.gestures == set()
     assert caps.fx == set()
     assert caps.has_lookat is False
