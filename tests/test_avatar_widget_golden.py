@@ -48,15 +48,29 @@ def test_widget_calls_match_step_2_fixture():
         frame_count=recorded["frame_count"],
     )
 
-    init = _call_map(recorded["init_calls"])
+    init = _call_map(recorded["init_set_calls"])
     assert LEGACY_PARAMS <= set(init)
-    assert _call_map(actual["init_calls"]) == pytest.approx(init, abs=1e-6)
+    assert _call_map(actual["init_set_calls"]) == pytest.approx(init, abs=1e-6)
+
+    mouth_values = set()
+    drag_params = set()
+    for frame in recorded["frames"]:
+        mouth_values.update(
+            value for param, value in frame["set_calls"]
+            if param == "ParamMouthOpenY"
+        )
+        drag_params.update(param for param, _value in frame["add_calls"])
+    assert len(mouth_values) > 1
+    assert {"ParamFaceAngleX", "ParamChestAngleX"} <= drag_params
 
     assert len(actual["frames"]) == len(recorded["frames"])
     for expected, got in zip(recorded["frames"], actual["frames"]):
         assert got["index"] == expected["index"]
-        assert _call_map(got["calls"]) == pytest.approx(
-            _call_map(expected["calls"]), abs=1e-6
+        assert _call_map(got["set_calls"]) == pytest.approx(
+            _call_map(expected["set_calls"]), abs=1e-6
+        ), expected["index"]
+        assert _call_map(got["add_calls"]) == pytest.approx(
+            _call_map(expected["add_calls"]), abs=1e-6
         ), expected["index"]
 
 

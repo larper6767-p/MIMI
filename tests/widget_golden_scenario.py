@@ -8,6 +8,7 @@ widget state and the common ``_flush_params`` / ``_flush_params_direct`` paths.
 from __future__ import annotations
 
 import json
+import math
 import random
 from pathlib import Path
 
@@ -59,7 +60,8 @@ class RecordingModel:
 
     def __init__(self, param_ids) -> None:
         self.param_ids = list(param_ids)
-        self.calls: list[tuple[str, float]] = []
+        self.set_calls: list[tuple[str, float]] = []
+        self.add_calls: list[tuple[str, float]] = []
 
     def GetParamIds(self):
         return list(self.param_ids)
@@ -74,7 +76,10 @@ class RecordingModel:
         return 0.0
 
     def SetSaveParamById(self, param, value, weight):
-        self.calls.append((param, float(value)))
+        self.set_calls.append((param, float(value)))
+
+    def AddParamById(self, param, value):
+        self.add_calls.append((param, float(value)))
 
 
 def load_param_ids(asset_root: Path) -> list[str]:
@@ -93,8 +98,12 @@ def load_model_json(asset_root: Path) -> Path:
     )
 
 
-def _calls(model: RecordingModel) -> list[list]:
-    return [[param, value] for param, value in model.calls]
+def _set_calls(model: RecordingModel) -> list[list]:
+    return [[param, value] for param, value in model.set_calls]
+
+
+def _add_calls(model: RecordingModel) -> list[list]:
+    return [[param, value] for param, value in model.add_calls]
 
 
 def run_scenario(
@@ -122,6 +131,13 @@ def run_scenario(
     widget._mouth_form_base = live2d_face._BASELINE.get("ParamMouthForm", 0.0)
     widget._mouth_tint_form = 0.0
     widget._speaking = False
+    widget._mouth_current = 0.0
+    widget._mouth_target = 0.0
+    widget._mouth_noise_timer = 0.0
+    widget._lip_sync_enabled = True
+    widget._lip_sync_offset = 0.0
+    widget._lip = live2d_face.LipSyncTracker(offset_ms=0.0)
+    widget._get_music_pos = lambda: None
     widget._body_enabled = True
     widget._wink_swap = False
     widget._look_invert_x = False
@@ -129,16 +145,27 @@ def run_scenario(
     widget._active_fx = []
     widget._gestures = []
     widget._fx_overrides = {}
+    widget._drag_physics_on = True
+    widget._drag_physics = live2d_face.DragPhysics(
+        live2d_face.get_drag_physics_config()
+    )
     widget._model_json = str(model_json)
     if hasattr(widget, "_load_physics_outputs"):
         widget._physics_owned_params = widget._load_physics_outputs()
+    if hasattr(live2d_face, "live2d_map"):
+        widget._avatar_map = live2d_face.live2d_map.builtin_map()
 
-    model.calls.clear()
+    model.set_calls.clear()
+    model.add_calls.clear()
     widget._flush_params_direct(live2d_face._BASELINE)
-    init_calls = _calls(model)
+    init_set_calls = _set_calls(model)
+
+    from core.drag_physics import DragPhysicsConfig, ParamSpec
 
     rng = random.Random(seed)
     dt = 1 / 30
+    mouth_env = [0.0, 0.2, 0.5, 0.9, 1.0, 0.7, 0.4, 0.8, 0.6, 0.3]
+    mouth_frame_ms = 1000.0 / 30.0
     frames = []
     for i in range(frame_count):
         now = i * dt
@@ -158,16 +185,45 @@ def run_scenario(
             for gesture in widget._gestures:
                 gesture["start"] = now
                 gesture["ends_at"] = now + 1.0
+        if i == 30:
+            widget._speaking = True
+            widget.set_mouth_envelope(mouth_env, mouth_frame_ms)
         if i == 35:
             # A lean and a target eye-smile change, outside the mood map.
             widget._target["ParamBodyAngleY0"] = 1.4
             widget._target["ParamEyeLSmile"] = 0.35
             widget._target["ParamEyeRSmile"] = -0.2
         if i == 50:
+            widget._speaking = False
+            widget.clear_mouth_envelope()
             widget.update_art("calm", False)
+        if i == 55:
+            # Deliberately include ParamFaceAngleX / ParamChestAngleX: Step 2
+            # applied these offsets additively after Update(), with no filter.
+            widget._drag_physics = live2d_face.DragPhysics(DragPhysicsConfig(
+                enabled=True,
+                window_drag_gain=1.0,
+                model_drag_gain=1.0,
+                accel_smoothing=0.6,
+                max_accel=800.0,
+                deadzone_px=0.0,
+                stiffness=14.0,
+                damping=5.0,
+                max_offset=4.0,
+                sign=-1.0,
+                params=(
+                    ParamSpec("ParamFaceAngleX", "x", 0.02),
+                    ParamSpec("ParamChestAngleX", "x", 0.02),
+                    ParamSpec("HairFront_BS", "x", 0.008),
+                ),
+            ))
 
         widget._tick_smooth(dt)
         widget._proc.clear()
+        if 30 <= i < 50:
+            pos = (i - 30) * mouth_frame_ms
+            widget._get_music_pos = lambda pos=pos: pos
+            widget._tick_mouth(dt)
         widget._tick_body(dt, now)
         widget._proc["ParamAngleX"] = (
             widget._proc.get("ParamAngleX", 0.0) + rng.uniform(-2.0, 2.0)
@@ -176,14 +232,24 @@ def run_scenario(
             widget._proc.get("ParamBodyAngleX0", 0.0) + rng.uniform(-0.5, 0.5)
         )
 
-        model.calls.clear()
+        model.set_calls.clear()
+        model.add_calls.clear()
         widget._flush_params()
-        frames.append({"index": i, "calls": _calls(model)})
+        if 55 <= i < 70:
+            phase = i - 55
+            ax = 2400.0 * math.sin(phase * 0.7)
+            ay = -900.0 * math.cos(phase * 0.5)
+            widget._apply_drag_physics(dt, ax, ay)
+        frames.append({
+            "index": i,
+            "set_calls": _set_calls(model),
+            "add_calls": _add_calls(model),
+        })
 
     return {
         "seed": seed,
         "dt": dt,
         "frame_count": frame_count,
-        "init_calls": init_calls,
+        "init_set_calls": init_set_calls,
         "frames": frames,
     }
