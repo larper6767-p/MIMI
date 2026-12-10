@@ -131,6 +131,13 @@ def test_default_map_path_and_entries() -> None:
     assert len(params) == len(set(params)) == len(EXPECTED_PARAMS)
 
 
+def test_builtin_fallback_map_matches_committed_config() -> None:
+    builtin = l2d.builtin_map()
+    loaded = l2d.default_map()
+    assert builtin.source is None
+    assert builtin.entries == loaded.entries
+
+
 def test_verified_signs() -> None:
     mapping = l2d.default_map()
     for name, sign in VERIFIED_SIGNS.items():

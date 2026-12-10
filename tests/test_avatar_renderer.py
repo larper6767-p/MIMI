@@ -16,8 +16,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests"))
 
-from avatar.renderer import AvatarRenderer  # noqa: E402
+from avatar.renderer import AvatarRenderer, Capabilities  # noqa: E402
+from fakes import FakeRenderer  # noqa: E402
 
 EXPECTED_METHODS = {
     "update_art",
@@ -38,12 +40,18 @@ EXPECTED_METHODS = {
     "set_mouth_envelope",
     "clear_mouth_envelope",
     "apply_body_actions",
+    "set_intents",
     "play_touch_gesture",
     "play_motion",
     "stop_motion",
     "motion_is_playing",
+    "motion_names",
     "known_moods",
+    "capabilities",
     "reload_emotions",
+    "is_body_enabled",
+    "set_body_log_enabled",
+    "set_snapshot_publisher",
     "set_drag_physics_enabled",
     "dispose",
 }
@@ -51,8 +59,8 @@ EXPECTED_METHODS = {
 QT_GEOMETRY = {"setGeometry", "x", "y", "setMouseTracking"}
 
 
-def _fake_renderer() -> SimpleNamespace:
-    """A structural stand-in with every protocol method."""
+def _bare_renderer() -> SimpleNamespace:
+    """A structural stand-in with every protocol method, used to drop one."""
     return SimpleNamespace(
         **{name: (lambda *args, **kwargs: None) for name in EXPECTED_METHODS}
     )
@@ -68,11 +76,35 @@ def test_qt_geometry_is_outside_the_protocol() -> None:
 
 
 def test_complete_fake_satisfies_the_protocol() -> None:
-    assert isinstance(_fake_renderer(), AvatarRenderer)
+    assert isinstance(FakeRenderer(), AvatarRenderer)
+
+
+def test_complete_fake_returns_capabilities() -> None:
+    caps = FakeRenderer().capabilities()
+    assert isinstance(caps, Capabilities)
+    assert caps.renderer == "fake"
+    assert caps.supports_motion_files is True
+    assert "head.yaw" in caps.intents
+    assert "blush" in caps.fx
+    assert "look:left" in caps.gestures
+
+
+def test_capabilities_defaults_are_safe() -> None:
+    caps = Capabilities()
+    assert caps.renderer == ""
+    assert caps.model_id == ""
+    assert caps.moods == []
+    assert caps.expressions == []
+    assert caps.intents == set()
+    assert caps.gestures == set()
+    assert caps.fx == set()
+    assert caps.has_lookat is False
+    assert caps.supports_motion_files is False
+    assert caps.meta == {}
 
 
 def test_missing_method_does_not_satisfy_the_protocol() -> None:
-    fake = _fake_renderer()
+    fake = _bare_renderer()
     del fake.dispose
     assert not isinstance(fake, AvatarRenderer)
 

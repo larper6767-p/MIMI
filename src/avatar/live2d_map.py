@@ -257,6 +257,52 @@ def _load_cached(path_str: str, mtime_ns: int, size: int) -> Live2DMap:
     return load_map(Path(path_str))
 
 
+# The in-code fallback must stay byte-for-byte equivalent to the committed
+# config/avatar_maps/live2d.json entries.  A test pins the two together so a
+# missing or corrupt file cannot silently change Live2D behaviour.
+_BUILTIN_PARAMS: dict[str, tuple[str, float]] = {
+    intents.HEAD_YAW: ("ParamAngleX", 1.0),
+    intents.HEAD_PITCH: ("ParamAngleY", 1.0),
+    intents.HEAD_ROLL: ("ParamAngleZ", -1.0),
+    intents.FACE_YAW: ("ParamFaceAngleX", 1.0),
+    intents.FACE_PITCH: ("ParamFaceAngleY", 1.0),
+    intents.FACE_ROLL: ("ParamFaceAngleZ", 1.0),
+    intents.BODY_YAW: ("ParamBodyAngleX0", 1.0),
+    intents.BODY_PITCH: ("ParamBodyAngleY0", -1.0),
+    intents.BODY_ROLL: ("ParamBodyAngleZ0", 1.0),
+    intents.CHEST_YAW: ("ParamChestAngleX", 1.0),
+    intents.CHEST_PITCH: ("ParamChestAngleY", -1.0),
+    intents.SHOULDERS_YAW: ("ParamShoulderAngleX", -1.0),
+    intents.SHOULDERS_PITCH: ("ParamShoulderAngleY", 1.0),
+    intents.EYES_X: ("ParamEyeBallX", 1.0),
+    intents.EYES_Y: ("ParamEyeBallY", 1.0),
+    intents.EYE_LEFT_OPEN: ("ParamEyeLOpen", 1.0),
+    intents.EYE_RIGHT_OPEN: ("ParamEyeROpen", 1.0),
+    intents.EYE_LEFT_SMILE: ("ParamEyeLSmile", 1.0),
+    intents.EYE_RIGHT_SMILE: ("ParamEyeRSmile", 1.0),
+    intents.MOUTH_OPEN: ("ParamMouthOpenY", 1.0),
+    intents.MOUTH_SMILE: ("ParamMouthForm", 1.0),
+    intents.MOUTH_TONGUE_OUT: ("ParamTongueOut", 1.0),
+    intents.BREATH: ("ParamBreath", 1.0),
+}
+
+
+def builtin_map() -> Live2DMap:
+    """Return the built-in Live2D fallback map.
+
+    Used when ``config/avatar_maps/live2d.json`` is missing or invalid.  Every
+    entry uses scale 1.0 and offset 0.0; only the measured/inferred signs differ
+    from the identity map.
+    """
+    return Live2DMap(
+        {
+            intent_name: ParamMapEntry(param=param, sign=sign)
+            for intent_name, (param, sign) in _BUILTIN_PARAMS.items()
+        },
+        source=None,
+    )
+
+
 def default_map() -> Live2DMap:
     """Return the live2d.json map, reloading when the file changes."""
     p = DEFAULT_MAP_PATH

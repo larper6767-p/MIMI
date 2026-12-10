@@ -42,9 +42,8 @@ section 7.
 7. **Tongue** is `ParamTongueOut -> mouth.tongue_out` (`0..1`).
    `ParamTongue_S1` / `ParamTongue_S2` are physics outputs and stay `raw.*`
    (and stay in `behavior_director.py`'s physics-owned list).
-8. `is_body_enabled()` is **not** added in Step 1. When it is added in Step 3,
-   it replaces the private read at `src/app.py:2945`:
-   `getattr(self.face, "_body_enabled", True)`.
+8. `is_body_enabled()` was added in Step 3 and replaces the private read at
+   `src/app.py:2945`: `getattr(self.face, "_body_enabled", True)`.
 
 ---
 
@@ -222,15 +221,16 @@ From `_flush_params` in `src/live2d_face.py`:
 
 ### 4.3 Private members (4, not 3)
 
-| Member | Access | Line | Step 3 replacement |
-|---|---|---|---|
-| `_body_log_enabled` | write | 1245 | `set_body_log_enabled(bool)` |
-| `_snapshot_publisher` | write | 1246 | `set_snapshot_publisher(cb)` |
-| `_motions` | read (`"scene1" in ...`) | 2842 | `motion_names()` |
-| `_body_enabled` | read via `getattr` | 2945 | `is_body_enabled()` |
+| Member | Access | Line | Step 3 replacement | Status |
+|---|---|---|---|---|
+| `_body_log_enabled` | write | 1245 | `set_body_log_enabled(bool)` | applied |
+| `_snapshot_publisher` | write | 1246 | `set_snapshot_publisher(cb)` | applied |
+| `_motions` | read (`"scene1" in ...`) | 2842 | `motion_names()` | applied |
+| `_body_enabled` | read via `getattr` | 2945 | `is_body_enabled()` | applied |
 
-Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
-1218, availability probe/import at lines 140-153.
+No private member access from `src/app.py` remains. Also:
+`configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line 1218,
+availability probe/import at lines 140-153.
 
 ---
 
@@ -263,6 +263,40 @@ Also: `configure_opengl_format()` at line 3069, `Live2DWidget(...)` at line
   Full suite after Step 2: **1012 passed, 2 skipped, 0 failed**.
 - Inventory correction: `dispose()` (shutdown) was missing from the first 4.1
   table and is now part of the protocol.
+
+### 6.2 Step 3 checks (complete)
+
+- `src/avatar/renderer.py` now exports the `Capabilities` dataclass with safe
+  defaults and adds `capabilities()` to `AvatarRenderer`. The protocol also
+  carries `set_intents(additive, override)` and the public accessors added in
+  this step (`motion_names`, `is_body_enabled`, `set_body_log_enabled`,
+  `set_snapshot_publisher`).
+- `Live2DWidget.capabilities()` reports:
+  - `moods` from `known_moods()`;
+  - `expressions` as registered keys whose configured `.exp3.json` exists;
+  - `intents` as mapped intents whose Live2D parameter exists in the loaded
+    model;
+  - `fx` / `gestures` from enabled `body_actions` entries;
+  - `supports_motion_files=True`, `has_lookat` from the head/eye params, and
+    `model_id` as the resolved model JSON path.
+- The complete fake renderer now lives in `tests/fakes.py` and returns
+  `Capabilities`.
+- `config/avatar_maps/live2d.json` is loaded into `Live2DWidget`; a missing or
+  invalid file logs an error and uses `avatar.live2d_map.builtin_map()`. The
+  built-in entries are pinned against the committed JSON by test.
+- `set_intents(additive, override)` translates intents through the map and folds
+  them into the existing `_proc` path. Nothing calls it from `app.py` yet, so
+  legacy behaviour is unchanged.
+- `ParamFaceAngle*`, `ParamChestAngle*`, and `ParamShoulderAngle*` are now in
+  `_BASELINE` / `_SAFE_PARAMS` and the `_flush_params` additive path. Their
+  model defaults are all `0.0`, so writing the zero baseline is visually
+  identical.
+- Private app accesses replaced: `_body_log_enabled` -> `set_body_log_enabled`,
+  `_snapshot_publisher` -> `set_snapshot_publisher`, `_motions` ->
+  `motion_names()`, `_body_enabled` -> `is_body_enabled()`.
+- `tests/test_avatar_live2d.py`: 7 GUI-marked tests; `tests/fakes.py`; one
+  built-in-map test and two renderer-capability tests. Full suite after Step 3:
+  **1022 passed, 2 skipped, 0 failed**.
 
 ---
 
@@ -393,13 +427,20 @@ the **Live2D map only**; the semantic layer always uses section 1.3.
 - **`wink:left/right` tags are screen-side.** Section 7.5: the old tags are
   documented from the viewer's perspective, while the intent layer uses
   anatomical L/R. Resolve this when translating body actions in Step 7.
+- **`apply_body_actions()` actions still carry Live2D parameter names** in
+  their `"params"` dicts (e.g. `"ParamSwitch2"`). Step 7 must make actions carry
+  intents / `raw.*` / expression names so the protocol is renderer-neutral.
 
 ---
 
-## 10. Step 3 requirement: map fallback
+## 10. Step 3 map fallback (implemented)
 
 When wiring the map into `Live2DWidget`, a missing or invalid
 `config/avatar_maps/live2d.json` must log an error and fall back to a built-in
 default map, **not raise**. The built-in map must match the committed config
 (including the signs in section 8) so a missing or corrupt file cannot silently
 change Live2D behaviour.
+
+Implemented as `avatar.live2d_map.builtin_map()` plus
+`Live2DWidget._load_avatar_map()`; `test_builtin_fallback_map_matches_committed_config`
+pins the two maps together.

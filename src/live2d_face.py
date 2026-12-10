@@ -38,6 +38,7 @@ import math
 import random
 import time
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Optional
 
@@ -58,6 +59,10 @@ from emotion.controller import (
     load_config as load_emotions_config,
     next_expression_action,
 )
+# Phase 1: renderer-neutral capabilities and the semantic intent map.
+from avatar import live2d_map
+from avatar.renderer import Capabilities
+from body_tags import actions as body_actions
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +88,11 @@ _SAFE_PARAMS: set[str] = {
     "ParamEyeBallX", "ParamEyeBallY",
     "ParamBrowLY", "ParamBrowRY", "ParamBrowLForm", "ParamBrowRForm",
     "ParamAngleX", "ParamAngleY", "ParamAngleZ",
+    "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
     "ParamBreath",
     "ParamBodyAngleX0", "ParamBodyAngleY0", "ParamBodyAngleZ0",
+    "ParamChestAngleX", "ParamChestAngleY",
+    "ParamShoulderAngleX", "ParamShoulderAngleY",
     "ParamSwitch1", "ParamSwitch2", "ParamSwitch3", "ParamSwitch4",
     "ParamSwitch5", "ParamSwitch6", "ParamSwitch7", "ParamSwitch8",
     "ParamSwitch9", "ParamSwitch10", "ParamSwitch11", "ParamSwitch21",
@@ -146,6 +154,9 @@ class Live2DWidget(QOpenGLWidget):
         self._model_json = str(model_json)
         self._model_dir  = Path(model_json).parent
         self._moods_path = Path(moods_json)
+        # Renderer-neutral semantic intent map.  A missing/invalid config file
+        # logs an error and uses the built-in fallback so startup never fails.
+        self._avatar_map = self._load_avatar_map()
 
         # ── User-overridable display config (cannot be re-clobbered by config) ──
         self._invert_eye_x  = bool(invert_eye_x)
@@ -324,6 +335,27 @@ class Live2DWidget(QOpenGLWidget):
         # Direct speaking flag — no 7 Hz toggle needed; widget smooths it
         self._speaking = mouth_open
 
+    def set_intents(
+        self,
+        additive: Mapping[str, float],
+        override: Mapping[str, float],
+    ) -> None:
+        """Feed renderer-agnostic intents into the procedural write path.
+
+        ``additive`` values are added on top of any procedural offsets already
+        staged for this frame; ``override`` values replace them.  Both dicts are
+        translated through ``config/avatar_maps/live2d.json`` (or the built-in
+        fallback) and folded into ``_proc`` exactly like a director frame, so
+        the existing ``_flush_params`` layering and smoothing still own the
+        final model write.  Nothing calls this yet in Phase 1 Step 3.
+        """
+        additive_params = self._avatar_map.intents_to_params(additive or {})
+        override_params = self._avatar_map.intents_to_params(override or {})
+        for param, value in additive_params.items():
+            self._proc[param] = self._proc.get(param, 0.0) + value
+        for param, value in override_params.items():
+            self._proc[param] = value
+
     def _resolve_expression_params(self, ops) -> dict:
         """Blend + clamp exp3 expansion ops against the model's real ranges.
 
@@ -441,6 +473,18 @@ class Live2DWidget(QOpenGLWidget):
     def set_behavior_director(self, enabled: bool) -> None:
         """Switch between the behavior director and the legacy idle behaviour."""
         self._behavior_director_enabled = bool(enabled)
+
+    def is_body_enabled(self) -> bool:
+        """Whether body-control actions (fx/look/gesture/wink) are enabled."""
+        return bool(self._body_enabled)
+
+    def set_body_log_enabled(self, enabled: bool) -> None:
+        """Enable or disable the periodic body-state log line."""
+        self._body_log_enabled = bool(enabled)
+
+    def set_snapshot_publisher(self, callback) -> None:
+        """Install the per-tick state snapshot callback, or None to clear it."""
+        self._snapshot_publisher = callback
 
     def set_lean_param(self, lean_param: str, lean_sign: float = 1.0) -> None:
         """Pick which body parameter the lean uses (preview tuning)."""
@@ -723,6 +767,10 @@ class Live2DWidget(QOpenGLWidget):
     def motion_is_playing(self) -> bool:
         return self._active_player is not None and self._active_player.is_playing
 
+    def motion_names(self) -> list[str]:
+        """Return the names of every registered motion."""
+        return list(self._motions)
+
     # ─────────────────────────────────────────────────────────────────────────
     # Idle-loop toggle (persistent user override, NOT re-clobbered by config)
     # ─────────────────────────────────────────────────────────────────────────
@@ -762,6 +810,23 @@ class Live2DWidget(QOpenGLWidget):
             logger.error(f"Failed to load live2d_moods.json: {e}")
             self._mood_map = {"idle": {}}
 
+    def _load_avatar_map(self) -> live2d_map.Live2DMap:
+        """Load the semantic map, falling back to the pinned built-in copy.
+
+        A missing or malformed config/avatar_maps/live2d.json must never take
+        the avatar down; log an error and keep the committed signs via
+        ``builtin_map()``.
+        """
+        try:
+            return live2d_map.default_map()
+        except Exception as e:
+            logger.error(
+                "Failed to load avatar intent map %s: %s; using built-in default",
+                live2d_map.DEFAULT_MAP_PATH,
+                e,
+            )
+            return live2d_map.builtin_map()
+
     def reload_mood_map(self) -> None:
         self._load_mood_map()
 
@@ -771,6 +836,72 @@ class Live2DWidget(QOpenGLWidget):
 
     def known_moods(self) -> list[str]:
         return list(self._mood_map.keys())
+
+    def _model_param_ids(self) -> set[str]:
+        """Parameter IDs exposed by the loaded model, or an empty set."""
+        if self._model is None:
+            return set()
+        try:
+            return set(self._model.GetParamIds())
+        except Exception as e:
+            logger.debug("Could not read live2d parameter IDs: %s", e)
+            return set()
+
+    def capabilities(self) -> Capabilities:
+        """Report the loaded model's moods, expressions, intents and actions.
+
+        ``intents`` contains only mapped intents whose native parameter exists
+        in the loaded model.  The expression list uses the keys registered from
+        the configured ``.exp3.json`` files; the filename mapping is kept in
+        ``meta`` for debugging.  ``fx``/``gestures`` come from the enabled
+        entries in ``config/body_actions.json``.
+        """
+        model_params = self._model_param_ids()
+        intents = {
+            intent_name
+            for intent_name, entry in self._avatar_map.entries.items()
+            if entry.param in model_params
+        }
+        expression_files = {
+            filename: key
+            for filename, key in self._emotions.expressions.items()
+            if (self._model_dir / filename).exists()
+        }
+        expressions = sorted(set(expression_files.values()))
+        capped = body_actions().enabled_capped_actions()
+        fx = {
+            key.split(":", 1)[1]
+            for key in capped
+            if key.startswith("fx:")
+        }
+        gestures = {
+            key for key in capped
+            if not key.startswith("fx:")
+        }
+        has_lookat = bool(model_params) and {
+            "ParamAngleX", "ParamAngleY",
+            "ParamEyeBallX", "ParamEyeBallY",
+        }.issubset(model_params)
+        map_source = (
+            str(self._avatar_map.source)
+            if self._avatar_map.source is not None else "builtin"
+        )
+        return Capabilities(
+            renderer="live2d",
+            model_id=str(Path(self._model_json).resolve()),
+            moods=self.known_moods(),
+            expressions=expressions,
+            intents=intents,
+            gestures=gestures,
+            fx=fx,
+            has_lookat=has_lookat,
+            supports_motion_files=True,
+            meta={
+                "model_path": self._model_json,
+                "map_source": map_source,
+                "expression_files": expression_files,
+            },
+        )
 
     def _apply_mood(self, mood: str) -> None:
         """Set parameter targets and trigger expression for the given mood."""
@@ -900,8 +1031,11 @@ class Live2DWidget(QOpenGLWidget):
         switches = [f"ParamSwitch{i}" for i in range(1, 12)] + ["ParamSwitch21"]
         continuous = [
             "ParamAngleX", "ParamAngleY", "ParamAngleZ",
+            "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
             "ParamEyeLOpen", "ParamEyeROpen", "ParamMouthOpenY", "ParamBreath",
             "ParamEyeBallX", "ParamEyeBallY", "ParamBodyAngleX0", "ParamBodyAngleZ0",
+            "ParamChestAngleX", "ParamChestAngleY",
+            "ParamShoulderAngleX", "ParamShoulderAngleY",
         ]
         for p in switches + continuous:
             try:
@@ -1172,7 +1306,10 @@ class Live2DWidget(QOpenGLWidget):
                        "ParamBreath", "ParamMouthForm"}
         add_proc = {
             "ParamAngleX", "ParamAngleY", "ParamAngleZ",
+            "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
             "ParamBodyAngleX0", "ParamBodyAngleZ0",
+            "ParamChestAngleX", "ParamChestAngleY",
+            "ParamShoulderAngleX", "ParamShoulderAngleY",
             "ParamEyeBallX", "ParamEyeBallY",
         }
         fx = getattr(self, "_fx_overrides", {})

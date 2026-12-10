@@ -1242,8 +1242,8 @@ class Pet(QWidget):
                     lip_sync_offset_ms=_LIP_SYNC_OFFSET_MS,
                     emotions_json=ROOT / "config" / "emotions.yaml",
                 )
-                self.face._body_log_enabled = _BODY_LOG
-                self.face._snapshot_publisher = self._publish_state_snapshot
+                self.face.set_body_log_enabled(_BODY_LOG)
+                self.face.set_snapshot_publisher(self._publish_state_snapshot)
                 self.face.set_model_scale(self._model_scale)
                 self.face.set_model_offset(self._model_offset_x, self._model_offset_y)
                 fps = int(_cfg_face.get("fps", 30))
@@ -2839,7 +2839,7 @@ class Pet(QWidget):
         menu.addSeparator()
 
         # ── Scene1 gag animation ──────────────────────────────────────────────
-        if self._use_live2d and "scene1" in self.face._motions:
+        if self._use_live2d and "scene1" in self.face.motion_names():
             loops = int(_live2d_cfg.get("scene1_loops", 1))
             if self.face.motion_is_playing():
                 menu.addAction("⏹  Stop animation", self.face.stop_motion)
@@ -2942,7 +2942,7 @@ class Pet(QWidget):
         Builds a one-shot action list from ``cfg`` (already shaped by
         enabled_capped_actions) and pushes it through the same path the tags use.
         """
-        if not (self._use_live2d and getattr(self.face, "_body_enabled", True)):
+        if not (self._use_live2d and self.face.is_body_enabled()):
             return
         tags = []
         if cfg.get("kind") in ("fx", "look", "gesture"):

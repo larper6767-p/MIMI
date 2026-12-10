@@ -12,12 +12,36 @@ covers rendering, interaction, speech, body actions, and motion control.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from core.framing import Frame
 
-__all__ = ["AvatarRenderer"]
+__all__ = ["AvatarRenderer", "Capabilities"]
+
+
+@dataclass
+class Capabilities:
+    """What a renderer can currently do, for capability-aware callers.
+
+    The lists default to empty and the flags to ``False`` so a partially
+    initialised renderer can still answer safely.  ``model_id`` is a stable
+    identifier for the loaded model (a path, a hash, or another renderer-owned
+    id); ``meta`` carries renderer-specific extras without widening this
+    contract.
+    """
+
+    renderer: str = ""
+    model_id: str = ""
+    moods: list[str] = field(default_factory=list)
+    expressions: list[str] = field(default_factory=list)
+    intents: set[str] = field(default_factory=set)
+    gestures: set[str] = field(default_factory=set)
+    fx: set[str] = field(default_factory=set)
+    has_lookat: bool = False
+    supports_motion_files: bool = False
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @runtime_checkable
@@ -98,6 +122,18 @@ class AvatarRenderer(Protocol):
     ) -> None:
         """Apply resolved body-control actions (look/fx/gesture/wink)."""
 
+    def set_intents(
+        self,
+        additive: Mapping[str, float],
+        override: Mapping[str, float],
+    ) -> None:
+        """Feed renderer-agnostic intent values into the current write path.
+
+        ``additive`` values are layered on top of the current frame's
+        procedural state; ``override`` values replace it.  The renderer owns the
+        intent-to-native translation and the final per-parameter layering.
+        """
+
     def play_touch_gesture(self, name: str) -> None:
         """Play a procedural touch gesture."""
 
@@ -110,11 +146,28 @@ class AvatarRenderer(Protocol):
     def motion_is_playing(self) -> bool:
         """Return whether a motion is currently playing."""
 
+    def motion_names(self) -> list[str]:
+        """Return the names of the registered motions."""
+
     def known_moods(self) -> list[str]:
         """Return the mood names the renderer understands."""
 
+    def capabilities(self) -> Capabilities:
+        """Report what this renderer and its loaded model can do."""
+
     def reload_emotions(self) -> None:
         """Reload mood/expression definitions from disk."""
+
+    def is_body_enabled(self) -> bool:
+        """Return whether body-control actions are enabled."""
+
+    def set_body_log_enabled(self, enabled: bool) -> None:
+        """Enable or disable periodic body-state logging."""
+
+    def set_snapshot_publisher(
+        self, callback: Callable[[], None] | None
+    ) -> None:
+        """Install the callback fired after each behaviour-state tick."""
 
     def set_drag_physics_enabled(self, on: bool) -> None:
         """Enable or disable the renderer's drag-physics overlay."""
