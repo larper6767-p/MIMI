@@ -61,7 +61,6 @@ from gui.widgets import (
 # Phase 2b: pure behavior state model + motion budget (no GL/Qt — safe to import
 # unconditionally; only used when the Live2D renderer is active).
 from behavior_state import BehaviorState, FeelingsBucket
-from behavior_director import MotionBudget
 from proactive import ProactiveChooser, ProactiveLimits, ProactiveScheduler
 from body_stats import BodyStats
 
@@ -133,24 +132,20 @@ from touch_reactions import (
 
 logger = logging.getLogger(__name__)  # noqa: E402
 
-# ── Live2D availability check ─────────────────────────────────────────────────
-# Import is attempted here so the flag is available before Pet is constructed.
-# The actual widget import happens lazily in Pet.__init__ so a missing package
-# does not abort startup.
-_LIVE2D_AVAILABLE = False
-try:
-    import live2d  # type: ignore   # just probe; real import is in live2d_face
-    from live2d_face import Live2DWidget, configure_opengl_format
-    _LIVE2D_AVAILABLE = True
-except Exception as _live2d_err:
-    logging.getLogger(__name__).warning(
-        f"live2d-py unavailable — sprite fallback active: {_live2d_err}"
-    )
-    print("[Evelyn] live2d renderer unavailable — using sprite mode. "
+# ── Renderer availability check ──────────────────────────────────────────────
+# The probe lives in avatar.factory so app.py never imports the Live2D widget
+# module itself.  The factory stays lazy: a missing Live2D runtime returns None
+# and Pet keeps its sprite fallback.
+from avatar.factory import (
+    configure_opengl_format, create_renderer, live2d_available,
+)
+from avatar.renderer import AvatarRenderer
+
+_LIVE2D_AVAILABLE = live2d_available()
+if not _LIVE2D_AVAILABLE:
+    print("[Evelyn] live2d renderer unavailable - using sprite mode. "
           "If you expected the 3D model, run diagnose.bat and send "
           "diagnose_out.txt to the developer.")
-    Live2DWidget = None                # type: ignore
-    configure_opengl_format = lambda: None  # type: ignore
 
 # ── CLI args ──────────────────────────────────────────────────────────────────
 ap = argparse.ArgumentParser()
@@ -220,7 +215,12 @@ def _load_live2d_cfg() -> dict:
     return defaults
 
 _live2d_cfg = _load_live2d_cfg()
-_FACE_RENDERER = _live2d_cfg["face_renderer"]   # "live2d" | "sprites"
+_FACE_RENDERER = _live2d_cfg["face_renderer"]   # "live2d" | "vrm" | "sprites"
+
+
+def _live2d_active() -> bool:
+    """Whether the configured face renderer resolves to Live2D."""
+    return _LIVE2D_AVAILABLE and _FACE_RENDERER in ("live2d", "vrm")
 
 # Body-control features (config/live2d.json).  body_control gates whether the
 # streaming reply is parsed into sentences with tags; body_log logs every
@@ -470,8 +470,7 @@ class PetCompanion(VoiceCompanion):
         only her own feeling (calm / cheerful / a little tired + energy) — never
         the user's behaviour, never ignored/wandered/away.
         """
-        if not (_FACE_RENDERER == "live2d" and _LIVE2D_AVAILABLE
-                and _BODY_CONTROL and _STATE_IN_PROMPT):
+        if not (_live2d_active() and _BODY_CONTROL and _STATE_IN_PROMPT):
             return None
         if self._state_getter is None:
             return None
@@ -490,7 +489,7 @@ class PetCompanion(VoiceCompanion):
         msg = super().system_message(query=query)
         # BODY section is only injected when the Live2D renderer is actually
         # enabled (so a sprite/user, or a headless run, never gets it).
-        if _FACE_RENDERER == "live2d" and _LIVE2D_AVAILABLE and _BODY_CONTROL:
+        if _live2d_active() and _BODY_CONTROL:
             block = build_body_prompt(body_actions())
             if block:
                 msg["content"] += block
@@ -755,7 +754,7 @@ class PetCompanion(VoiceCompanion):
 
         import time as _time
 
-        body_on = _BODY_CONTROL and _FACE_RENDERER == "live2d" and _LIVE2D_AVAILABLE
+        body_on = _BODY_CONTROL and _live2d_active()
         if _BODY_LOG:
             if body_on:
                 logger.info("[body] BODY section + tag parsing ON "
@@ -1194,7 +1193,7 @@ class Pet(QWidget):
         self.status_indicator = StatusIndicator(self)
 
         # ── Face widget — Live2D or sprite fallback ───────────────────────────
-        self.face = None
+        self.face: Optional[AvatarRenderer] = None
         self._use_live2d = False
         # Phase 2b: shared BehaviorState for the behavior director.  Closeness
         # from config/relationship.json seeds a small persistent baseline; the
@@ -1211,53 +1210,34 @@ class Pet(QWidget):
             if self.behavior_state is not None:
                 self._state_snapshot = self.behavior_state.snapshot()
         self._publish_state_snapshot = _publish_state_snapshot
-        if _FACE_RENDERER == "live2d" and _LIVE2D_AVAILABLE:
-            try:
-                model_json  = ROOT / "characters" / "marin" / "live2d" / "简.model3.json"
-                moods_json  = ROOT / "config" / "live2d_moods.json"
-                self.face   = Live2DWidget(
-                    model_json, moods_json, parent=self,
-                    invert_eye_x=_live2d_cfg.get("invert_eye_x", False),
-                    invert_head_x=_live2d_cfg.get("invert_head_x", False),
-                    invert_head_y=_live2d_cfg.get("invert_head_y", False),
-                    idle_enabled=self._idle_enabled,
-                    body_enabled=_BODY_CONTROL,
-                    wink_swap=_WINK_SWAP,
-                    look_invert_x=_LOOK_INVERT_X,
-                    max_simultaneous_fx=body_actions().max_simultaneous_fx,
-                    behavior_director_enabled=self._behavior_director_user,
-                    behavior_state=self.behavior_state,
-                    motion_budget=MotionBudget(
-                        max_head_angle=float(_MOTION_BUDGET_CFG.get("max_head_angle", 8.0)),
-                        max_eye_offset=float(_MOTION_BUDGET_CFG.get("max_eye_offset", 0.5)),
-                        max_body_drift=float(_MOTION_BUDGET_CFG.get("max_body_drift", 2.0)),
-                    ),
-                    liveliness=self._liveliness,
-                    lean_param=_LEAN_PARAM,
-                    lean_sign=_LEAN_SIGN,
-                    breath_pause_enabled=_BREATH_PAUSE_ENABLED,
-                    breath_pause_every=tuple(_BREATH_PAUSE_EVERY),
-                    breath_pause_hold=tuple(_BREATH_PAUSE_HOLD),
-                    lip_sync_enabled=_LIP_SYNC_ENABLED,
-                    lip_sync_offset_ms=_LIP_SYNC_OFFSET_MS,
-                    emotions_json=ROOT / "config" / "emotions.yaml",
-                )
-                self.face.set_body_log_enabled(_BODY_LOG)
-                self.face.set_snapshot_publisher(self._publish_state_snapshot)
-                self.face.set_model_scale(self._model_scale)
-                self.face.set_model_offset(self._model_offset_x, self._model_offset_y)
-                fps = int(_cfg_face.get("fps", 30))
-                self.face.set_fps(fps)
-                self._use_live2d = True
-                self._live2d_moods = set(self.face.known_moods())
-            except Exception as e:
-                logging.getLogger(__name__).error(
-                    f"Live2D widget init failed, falling back to sprites: {e}"
-                )
-                print(f"[Evelyn] Live2D model failed to load ({e}). "
-                      "Using sprite mode. If you expected the 3D model, run "
-                      "diagnose.bat and send diagnose_out.txt to the developer.")
-                self.face = None
+        renderer_cfg = {
+            **_live2d_cfg,
+            "root": ROOT,
+            "body_control": _BODY_CONTROL,
+            "body_log": _BODY_LOG,
+            "idle_enabled": self._idle_enabled,
+            "wink_swap": _WINK_SWAP,
+            "look_invert_x": _LOOK_INVERT_X,
+            "max_simultaneous_fx": body_actions().max_simultaneous_fx,
+            "behavior_director_enabled": self._behavior_director_user,
+            "behavior_state": self.behavior_state,
+            "motion_budget": _MOTION_BUDGET_CFG,
+            "liveliness": self._liveliness,
+            "lean_param": _LEAN_PARAM,
+            "lean_sign": _LEAN_SIGN,
+            "breath_pause_enabled": _BREATH_PAUSE_ENABLED,
+            "breath_pause_every": _BREATH_PAUSE_EVERY,
+            "breath_pause_hold": _BREATH_PAUSE_HOLD,
+            "lip_sync_enabled": _LIP_SYNC_ENABLED,
+            "lip_sync_offset_ms": _LIP_SYNC_OFFSET_MS,
+            "snapshot_publisher": self._publish_state_snapshot,
+            "model_scale": self._model_scale,
+            "model_offset": (self._model_offset_x, self._model_offset_y),
+        }
+        self.face = create_renderer(renderer_cfg, self)
+        self._use_live2d = self.face is not None
+        if self.face is not None:
+            self._live2d_moods = set(self.face.known_moods())
 
         if self.face is None:
             self.face = FaceLabel(self)

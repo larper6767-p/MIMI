@@ -1,0 +1,185 @@
+"""Renderer factory for the avatar layer (Phase 1).
+
+The app asks for a renderer by config name.  Live2D is the only renderer
+implemented today; a ``vrm`` request logs that it is not implemented yet and
+falls back to Live2D.  Any failure returns ``None`` so the app keeps its sprite
+fallback.
+
+This module stays importable without Qt, OpenGL, or the Live2D runtime:
+renderer-specific imports happen inside the functions.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from avatar.renderer import AvatarRenderer
+from behavior_director import MotionBudget
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "configure_opengl_format",
+    "create_renderer",
+    "live2d_available",
+]
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_MODEL = Path("characters") / "marin" / "live2d" / "简.model3.json"
+
+
+def _load_live2d() -> type[Any] | None:
+    """Import and return the Live2D widget class, or ``None`` if unavailable."""
+    try:
+        import live2d  # noqa: F401  # probe the native runtime
+        from live2d_face import Live2DWidget
+    except Exception as exc:
+        logger.warning("live2d-py unavailable - sprite fallback active: %s", exc)
+        return None
+    return Live2DWidget
+
+
+def live2d_available() -> bool:
+    """Return whether the Live2D runtime and widget can be imported."""
+    return _load_live2d() is not None
+
+
+def configure_opengl_format() -> None:
+    """Configure the Qt OpenGL surface format before ``QApplication``.
+
+    The real implementation lives in ``live2d_face``; this wrapper keeps the
+    app from importing that module directly.
+    """
+    try:
+        from live2d_face import configure_opengl_format as _configure
+    except Exception as exc:
+        logger.debug("OpenGL format not configured: %s", exc)
+        return
+    _configure()
+
+
+def _optional_call(target: Any, name: str, *args: Any) -> None:
+    """Call an optional renderer method, logging rather than aborting."""
+    method = getattr(target, name, None)
+    if not callable(method):
+        return
+    try:
+        method(*args)
+    except Exception as exc:
+        logger.warning("Renderer %s failed: %s", name, exc)
+
+
+def _build_live2d(
+    cfg: Mapping[str, Any], parent: Any
+) -> AvatarRenderer | None:
+    """Construct and configure the Live2D renderer, or return ``None``."""
+    widget_cls = _load_live2d()
+    if widget_cls is None:
+        return None
+
+    root = Path(cfg.get("root", _PROJECT_ROOT))
+    model_json = Path(cfg.get("model_json", root / _DEFAULT_MODEL))
+    moods_json = Path(
+        cfg.get("moods_json", root / "config" / "live2d_moods.json")
+    )
+    emotions_json = Path(
+        cfg.get("emotions_json", root / "config" / "emotions.yaml")
+    )
+    face_cfg = cfg.get("face") or {}
+    budget_cfg = cfg.get("motion_budget") or {}
+    offset = cfg.get("model_offset") or (0.0, 0.0)
+
+    try:
+        renderer = widget_cls(
+            model_json,
+            moods_json,
+            parent=parent,
+            invert_eye_x=bool(cfg.get("invert_eye_x", False)),
+            invert_head_x=bool(cfg.get("invert_head_x", False)),
+            invert_head_y=bool(cfg.get("invert_head_y", False)),
+            idle_enabled=bool(cfg.get("idle_enabled", True)),
+            body_enabled=bool(
+                cfg.get("body_control", cfg.get("body_enabled", True))
+            ),
+            wink_swap=bool(cfg.get("wink_swap", False)),
+            look_invert_x=bool(cfg.get("look_invert_x", False)),
+            max_simultaneous_fx=int(cfg.get("max_simultaneous_fx", 3)),
+            behavior_director_enabled=bool(
+                cfg.get("behavior_director_enabled", True)
+            ),
+            behavior_state=cfg.get("behavior_state"),
+            motion_budget=MotionBudget(
+                max_head_angle=float(budget_cfg.get("max_head_angle", 8.0)),
+                max_eye_offset=float(budget_cfg.get("max_eye_offset", 0.5)),
+                max_body_drift=float(budget_cfg.get("max_body_drift", 2.0)),
+            ),
+            liveliness=float(cfg.get("liveliness", 0.7)),
+            lean_param=str(cfg.get("lean_param", "ParamBodyAngleY0")),
+            lean_sign=float(cfg.get("lean_sign", 1.0)),
+            breath_pause_enabled=bool(cfg.get("breath_pause_enabled", True)),
+            breath_pause_every=tuple(
+                cfg.get("breath_pause_every", (40.0, 90.0))
+            ),
+            breath_pause_hold=tuple(
+                cfg.get("breath_pause_hold", (1.0, 1.5))
+            ),
+            lip_sync_enabled=bool(cfg.get("lip_sync_enabled", True)),
+            lip_sync_offset_ms=float(cfg.get("lip_sync_offset_ms", 0.0)),
+            emotions_json=emotions_json,
+        )
+    except Exception:
+        logger.exception("Live2D widget init failed; falling back to sprites")
+        return None
+
+    _optional_call(
+        renderer, "set_body_log_enabled", bool(cfg.get("body_log", False))
+    )
+    publisher = cfg.get("snapshot_publisher")
+    if publisher is not None:
+        _optional_call(renderer, "set_snapshot_publisher", publisher)
+    _optional_call(
+        renderer, "set_model_scale", float(cfg.get("model_scale", 1.0))
+    )
+    _optional_call(
+        renderer,
+        "set_model_offset",
+        float(offset[0]),
+        float(offset[1]),
+    )
+    _optional_call(
+        renderer, "set_fps", int(face_cfg.get("fps", cfg.get("fps", 30)))
+    )
+    return renderer
+
+
+_LIVE2D_BUILDER: Callable[
+    [Mapping[str, Any], Any], AvatarRenderer | None
+] = _build_live2d
+
+
+def create_renderer(
+    cfg: Mapping[str, Any] | None, parent: Any
+) -> AvatarRenderer | None:
+    """Create the configured avatar renderer, or ``None`` for sprites.
+
+    ``cfg`` is the loaded ``config/live2d.json`` mapping plus the runtime values
+    the renderer needs (behaviour state, scale, callbacks, and so on).
+    """
+    cfg = cfg or {}
+    requested = str(cfg.get("face_renderer", "sprites")).strip().lower()
+
+    if requested == "sprites":
+        return None
+    if requested == "vrm":
+        logger.info("VRM renderer not implemented yet; falling back to Live2D")
+        requested = "live2d"
+    if requested != "live2d":
+        logger.warning(
+            "Unknown face_renderer %r; falling back to sprites", requested
+        )
+        return None
+
+    return _LIVE2D_BUILDER(cfg, parent)
