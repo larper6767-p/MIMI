@@ -88,11 +88,8 @@ _SAFE_PARAMS: set[str] = {
     "ParamEyeBallX", "ParamEyeBallY",
     "ParamBrowLY", "ParamBrowRY", "ParamBrowLForm", "ParamBrowRForm",
     "ParamAngleX", "ParamAngleY", "ParamAngleZ",
-    "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
     "ParamBreath",
     "ParamBodyAngleX0", "ParamBodyAngleY0", "ParamBodyAngleZ0",
-    "ParamChestAngleX", "ParamChestAngleY",
-    "ParamShoulderAngleX", "ParamShoulderAngleY",
     "ParamSwitch1", "ParamSwitch2", "ParamSwitch3", "ParamSwitch4",
     "ParamSwitch5", "ParamSwitch6", "ParamSwitch7", "ParamSwitch8",
     "ParamSwitch9", "ParamSwitch10", "ParamSwitch11", "ParamSwitch21",
@@ -157,6 +154,9 @@ class Live2DWidget(QOpenGLWidget):
         # Renderer-neutral semantic intent map.  A missing/invalid config file
         # logs an error and uses the built-in fallback so startup never fails.
         self._avatar_map = self._load_avatar_map()
+        # Physics output params are owned by the SDK rig.  Populated from
+        # model3.json -> FileReferences.Physics once the model is loaded.
+        self._physics_owned_params: set[str] = set()
 
         # ── User-overridable display config (cannot be re-clobbered by config) ──
         self._invert_eye_x  = bool(invert_eye_x)
@@ -351,10 +351,23 @@ class Live2DWidget(QOpenGLWidget):
         """
         additive_params = self._avatar_map.intents_to_params(additive or {})
         override_params = self._avatar_map.intents_to_params(override or {})
-        for param, value in additive_params.items():
-            self._proc[param] = self._proc.get(param, 0.0) + value
-        for param, value in override_params.items():
-            self._proc[param] = value
+        physics_owned = getattr(self, "_physics_owned_params", set())
+        for layer, params in (
+            ("additive", additive_params),
+            ("override", override_params),
+        ):
+            for param, value in params.items():
+                if param in physics_owned:
+                    logger.debug(
+                        "Dropping %s intent for physics-owned parameter %s",
+                        layer,
+                        param,
+                    )
+                    continue
+                if layer == "additive":
+                    self._proc[param] = self._proc.get(param, 0.0) + value
+                else:
+                    self._proc[param] = value
 
     def _resolve_expression_params(self, ops) -> dict:
         """Blend + clamp exp3 expansion ops against the model's real ranges.
@@ -827,6 +840,51 @@ class Live2DWidget(QOpenGLWidget):
             )
             return live2d_map.builtin_map()
 
+    def _load_physics_outputs(self) -> set[str]:
+        """Return the parameter IDs the model's physics rig writes.
+
+        The rig owns these outputs; writing them from ``_flush_params`` pins
+        the follow-through and is a regression.  ``model3.json`` names the
+        physics file in ``FileReferences.Physics``.  A missing or malformed
+        chain is non-fatal: log and treat nothing as physics-owned.
+        """
+        try:
+            model_path = Path(self._model_json)
+            model_data = json.loads(model_path.read_text(encoding="utf-8-sig"))
+            refs = model_data.get("FileReferences") or {}
+            physics_name = refs.get("Physics")
+            if not physics_name:
+                logger.debug("Model has no FileReferences.Physics: %s", model_path)
+                return set()
+            physics_path = model_path.parent / str(physics_name)
+            physics_data = json.loads(
+                physics_path.read_text(encoding="utf-8-sig")
+            )
+            owned: set[str] = set()
+            for setting in physics_data.get("PhysicsSettings") or []:
+                if not isinstance(setting, dict):
+                    continue
+                for output in setting.get("Output") or []:
+                    if not isinstance(output, dict):
+                        continue
+                    destination = output.get("Destination") or {}
+                    param = destination.get("Id")
+                    if isinstance(param, str) and param:
+                        owned.add(param)
+            logger.info(
+                "Live2D physics-owned params: %d (from %s)",
+                len(owned),
+                physics_path.name,
+            )
+            return owned
+        except Exception as e:
+            logger.warning(
+                "Could not load physics outputs for %s: %s",
+                self._model_json,
+                e,
+            )
+            return set()
+
     def reload_mood_map(self) -> None:
         self._load_mood_map()
 
@@ -857,10 +915,11 @@ class Live2DWidget(QOpenGLWidget):
         entries in ``config/body_actions.json``.
         """
         model_params = self._model_param_ids()
+        physics_owned = getattr(self, "_physics_owned_params", set())
         intents = {
             intent_name
             for intent_name, entry in self._avatar_map.entries.items()
-            if entry.param in model_params
+            if entry.param in model_params and entry.param not in physics_owned
         }
         expression_files = {
             filename: key
@@ -960,6 +1019,7 @@ class Live2DWidget(QOpenGLWidget):
 
             self._model = live2d.Model()
             self._model.LoadModelJson(self._model_json)
+            self._physics_owned_params = self._load_physics_outputs()
 
             # Disable built-in effects — we drive everything manually
             try:
@@ -1031,11 +1091,8 @@ class Live2DWidget(QOpenGLWidget):
         switches = [f"ParamSwitch{i}" for i in range(1, 12)] + ["ParamSwitch21"]
         continuous = [
             "ParamAngleX", "ParamAngleY", "ParamAngleZ",
-            "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
             "ParamEyeLOpen", "ParamEyeROpen", "ParamMouthOpenY", "ParamBreath",
             "ParamEyeBallX", "ParamEyeBallY", "ParamBodyAngleX0", "ParamBodyAngleZ0",
-            "ParamChestAngleX", "ParamChestAngleY",
-            "ParamShoulderAngleX", "ParamShoulderAngleY",
         ]
         for p in switches + continuous:
             try:
@@ -1306,14 +1363,16 @@ class Live2DWidget(QOpenGLWidget):
                        "ParamBreath", "ParamMouthForm"}
         add_proc = {
             "ParamAngleX", "ParamAngleY", "ParamAngleZ",
-            "ParamFaceAngleX", "ParamFaceAngleY", "ParamFaceAngleZ",
             "ParamBodyAngleX0", "ParamBodyAngleZ0",
-            "ParamChestAngleX", "ParamChestAngleY",
-            "ParamShoulderAngleX", "ParamShoulderAngleY",
             "ParamEyeBallX", "ParamEyeBallY",
         }
         fx = getattr(self, "_fx_overrides", {})
+        physics_owned = getattr(self, "_physics_owned_params", set())
         for p, v in self._current.items():
+            # The physics rig owns these outputs.  Never pin them, even if a
+            # legacy path staged a value in _current or _proc.
+            if p in physics_owned:
+                continue
             try:
                 if p in fx:
                     # Active fx (blush/tears switch) — takes precedence over the
@@ -1352,7 +1411,10 @@ class Live2DWidget(QOpenGLWidget):
         Uses SetSaveParamById so init values also survive Update()."""
         if self._model is None:
             return
+        physics_owned = getattr(self, "_physics_owned_params", set())
         for p, v in params.items():
+            if p in physics_owned:
+                continue
             try:
                 self._model.SetSaveParamById(p, v, 1.0)
             except Exception:
