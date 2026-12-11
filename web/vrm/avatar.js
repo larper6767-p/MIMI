@@ -179,6 +179,36 @@ function setView(yaw, pitch, zoom) {
   if (vrm) applyView();
 }
 
+const PRESET_EXPRESSIONS = new Set([
+  'happy', 'angry', 'sad', 'relaxed', 'surprised',
+  'aa', 'ih', 'ou', 'ee', 'oh',
+  'blink', 'blinkLeft', 'blinkRight',
+  'lookUp', 'lookDown', 'lookLeft', 'lookRight',
+  'neutral',
+]);
+
+function licenseSummary(meta) {
+  const authors = Array.isArray(meta.authors)
+    ? meta.authors.map((author) => String(author))
+    : [];
+  const violent = Boolean(meta.allowExcessivelyViolentUsage);
+  const sexual = Boolean(meta.allowExcessivelySexualUsage);
+  return {
+    author: authors.join(', '),
+    authors,
+    commercialUsage: String(meta.commercialUsage || ''),
+    allowRedistribution: Boolean(meta.allowRedistribution),
+    modification: String(meta.modification || ''),
+    creditNotation: String(meta.creditNotation || ''),
+    violent,
+    sexual,
+    allowExcessivelyViolentUsage: violent,
+    allowExcessivelySexualUsage: sexual,
+    avatarPermission: String(meta.avatarPermission || ''),
+    licenseUrl: String(meta.licenseUrl || ''),
+  };
+}
+
 function materialSummary(model) {
   let mtoon = 0;
   const other = new Set();
@@ -219,14 +249,22 @@ function modelCapabilities(model) {
   const box = new THREE.Box3().setFromObject(model.scene);
   if (!box.isEmpty()) height = box.getSize(new THREE.Vector3()).y;
 
+  const vrmVersion = String(meta.metaVersion || '');
+  const license = licenseSummary(meta);
+  console.log('[vrm] licence:', JSON.stringify(license));
   return {
-    metaVersion: String(meta.metaVersion || ''),
-    title: String(meta.title || ''),
+    vrmVersion,
+    // Kept for the Step 10/11 payload shape and older readers.
+    metaVersion: vrmVersion,
+    title: String(meta.title || meta.name || ''),
     humanoidBones: bones,
     expressions,
+    presetExpressions: expressions.filter((name) => PRESET_EXPRESSIONS.has(name)),
+    customExpressions: expressions.filter((name) => !PRESET_EXPRESSIONS.has(name)),
     hasLookAt: Boolean(model.lookAt),
     springBoneCount,
     height,
+    license,
     materials: materialSummary(model),
   };
 }
@@ -651,6 +689,7 @@ window.vrmModelScreenBounds = modelScreenBounds;
 window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
 window.vrmSetView = setView;
 window.vrmViewState = viewState;
+window.vrmCapabilities = () => (vrm ? modelCapabilities(vrm) : null);
 
 sizeRenderer(window.innerWidth, window.innerHeight);
 if (renderer) requestAnimationFrame(animate);

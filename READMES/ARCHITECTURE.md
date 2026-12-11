@@ -160,6 +160,17 @@ parameter IDs, the configured mood map, the registered expression files, and
 the intent map.  A parameter appears in `intents` only when the map entry's
 native parameter exists in the model and is not physics-owned.
 
+`VrmRenderer.capabilities()` is built from the page's `loaded` payload by the
+pure `capabilities_from_loaded()` helper.  The payload reports the VRM version,
+humanoid bones, expression names (presets plus custom names such as
+`Fcl_ALL_Blush`), lookAt support, spring-bone count, model height, materials,
+and the VRM licence block (author, commercial usage, redistribution,
+modification, credit notation, and violent/sexual flags).  The renderer logs
+that licence block on load and keeps it in `caps.meta["license"]`.  VRM has no
+writable raw-parameter namespace and no motion-file path, so `raw_params` is
+empty and `supports_motion_files` is false.  The app refreshes capabilities from
+the live renderer each turn, because the model finishes loading after startup.
+
 `build_body_prompt(ba, caps)` filters the BODY vocabulary through those
 capabilities:
 
@@ -168,6 +179,9 @@ capabilities:
 - fx/look/gesture actions must satisfy `action_available()`;
 - `action_requires()` uses an explicit `requires` block when present, otherwise
   derives requirements from the action's intents, native params, or expression;
+- `requires.intents` and `requires.expression_any` are alternatives, so the
+  same fx action is available through a Live2D `raw.ParamSwitch*` or a
+  registered expression and through a VRM expression such as `Fcl_ALL_Blush`;
 - `extract_tags(..., caps=...)` is the parser backstop, so a tag the renderer
   cannot perform is dropped even if it reaches the parser.
 
@@ -257,6 +271,9 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   It loads the model when the page is ready, sends the `vrm.json` rest pose
   on the `loaded` event, maps `set_intents(additive, override)` through
   `VrmMap`, and exposes only capabilities whose real model targets exist.
+  The `loaded` payload also carries VRM version, expression presets/custom
+  names, lookAt, spring-bone count, height, materials, and licence meta;
+  `capabilities_from_loaded()` normalises it and logs the licence fields.
   `Pet` uses the renderer's `widget` property for Qt geometry and mouse
   tracking; those calls are not part of the `AvatarRenderer` protocol.  The
   factory selects `vrm -> live2d -> sprite`.

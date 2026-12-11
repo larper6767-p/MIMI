@@ -297,6 +297,28 @@ def test_vrm_alt_drag_emits_set_view_and_clamps(monkeypatch, tmp_path):
     pet.mouseReleaseEvent(release)
 
 
+def test_current_renderer_caps_refreshes_from_getter():
+    companion = APP.PetCompanion.__new__(APP.PetCompanion)
+    stale, fresh = object(), object()
+    companion._renderer_caps = stale
+    companion._renderer_caps_getter = lambda: fresh
+
+    assert companion._current_renderer_caps() is fresh
+    assert companion._renderer_caps is fresh
+
+
+def test_current_renderer_caps_falls_back_when_getter_fails():
+    companion = APP.PetCompanion.__new__(APP.PetCompanion)
+    stale = object()
+    companion._renderer_caps = stale
+
+    def boom():
+        raise RuntimeError("renderer torn down")
+
+    companion._renderer_caps_getter = boom
+    assert companion._current_renderer_caps() is stale
+
+
 def test_gui_building_blocks_are_reexported():
     """app.py keeps its public imports stable while gui/ owns the widgets."""
     from gui import bus as gui_bus

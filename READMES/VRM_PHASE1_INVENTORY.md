@@ -669,3 +669,36 @@ Measured with the real `BehaviorState` defaults, liveliness 0.7, 30 s:
 `tests/test_vrm_view_screenshots.py` (slow) renders yaw 0/90/180/270 and
 asserts the four images differ.  The saved views are in
 `READMES/step12c_views/`.
+
+## 15. Step 13: real capabilities and licence meta on MIMI2
+
+`web/vrm/avatar.js` now reports the loaded file itself:
+
+| Field | MIMI2 value |
+|---|---|
+| `vrmVersion` | `1` |
+| humanoid bones | full VRM 1.0 set including head, neck, eyes, chest, upperChest, spine, hips, arms, and legs |
+| expressions | 14 presets: happy, angry, sad, relaxed, surprised, aa, ih, ou, ee, oh, blink, blinkLeft, blinkRight, neutral |
+| custom expressions | none (no `Fcl_*` names in this file) |
+| lookAt | present |
+| spring bones | 119 |
+| height | 1.84 m |
+| materials | 21 MToon, 0 other |
+| licence | author BORI; `personalNonProfit`; redistribution false; modification `prohibited`; credit `required`; excessively violent false; excessively sexual true |
+
+`capabilities_from_loaded()` turns that into `Capabilities`: intents are
+narrowed to existing bone/expression/lookAt targets, `raw_params` is empty, and
+`supports_motion_files` is false.  The licence summary lives in
+`caps.meta["license"]` and is logged by the renderer on load.
+
+`body_actions.json` gives every fx action explicit alternatives:
+
+- native Live2D intents (for example `raw.ParamSwitch2`) or the Live2D
+  expression key, and
+- VRM expression aliases such as `Fcl_ALL_Blush` and `Fcl_ALL_Tears`.
+
+`action_available()` treats those as alternatives.  MIMI2 has no fx
+expressions, so its BODY prompt has `effect marker (one of): (none enabled)`
+while keeping look left/right/up/down and gesture nod/shake/tilt/wink.  The
+real-file check is `tests/test_vrm_capabilities_real.py` (slow, skipped when
+MIMI2.vrm or Chromium is absent).

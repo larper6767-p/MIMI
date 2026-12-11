@@ -16,8 +16,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from avatar.renderer import Capabilities  # noqa: E402
 import body_tags  # noqa: E402
 from body_tags import (  # noqa: E402
-    StreamingTagParser, action_requires, actions, build_body_prompt,
-    reload_body_actions,
+    StreamingTagParser, action_available, action_requires, actions,
+    build_body_prompt, reload_body_actions,
 )
 from fakes import FakeRenderer  # noqa: E402
 
@@ -143,6 +143,38 @@ def test_parser_keeps_available_blush():
     frames = parser.feed("[fx:blush] Hello there. ")
 
     assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
+
+
+def test_vrm_expression_alias_enables_fx_without_raw_params():
+    """VRM reports expressions, never ParamSwitch raw parameters."""
+    caps = Capabilities(
+        intents={"head.yaw", "eyes.x"},
+        raw_params=set(),
+        expressions=["Fcl_ALL_Blush"],
+    )
+
+    text = build_body_prompt(actions(), caps)
+    lines = _marker_lines(text)
+    assert lines["effect marker (one of)"] == "blush"
+    assert "[fx:blush]" in text
+
+    parser = StreamingTagParser(caps=caps)
+    frames = parser.feed("[fx:blush] Hello there. ")
+    assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
+
+
+def test_requires_intents_and_expression_are_alternatives():
+    cfg = {
+        "requires": {
+            "intents": ["raw.ParamSwitch2"],
+            "expression_any": ["blush", "Fcl_ALL_Blush"],
+        },
+    }
+
+    assert action_available(cfg, Capabilities(raw_params={"ParamSwitch2"}))
+    assert action_available(cfg, Capabilities(expressions=["blush"]))
+    assert action_available(cfg, Capabilities(expressions=["Fcl_ALL_Blush"]))
+    assert not action_available(cfg, Capabilities())
 
 
 def _write_body_actions(path: Path, *, blush: bool) -> None:

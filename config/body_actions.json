@@ -1,5 +1,5 @@
 {
-  "_comment": "Single source of truth for the AI body-control tags. The BODY prompt section, the 'Test body action' menu, and tools/live2d_preview.py are all generated from this file. ParamSwitch21 (highlight-gone) is intentionally NOT defined until the user wants it. Switch param meanings (from the model's cdi3): 1=face-dark, 2=blush, 3=blood, 4=angry, 5=star-eyes, 6=white-eyes, 7=tears-shimmer, 8=heart-eyes, 9=tears, 10=right-hand-up, 11=left-hand-up. NOTE: blush uses ParamSwitch2 (the real blush switch per 脸红.exp3.json), NOT ParamSwitch8 (which is heart-eyes). Phase 3c: fx may use an optional \"expression\" key naming an .exp3.json file (by id, e.g. \"星星眼\", or a filename). It is expanded ONCE at config load into plain params, blended (Add/Overwrite/Multiply) and clamped to the model's real range at apply time — SetExpression is never called. ParamSwitch10/11 (hands) stay disabled until the user describes them after previewing.",
+  "_comment": "Single source of truth for the AI body-control tags. The BODY prompt section, the 'Test body action' menu, and tools/live2d_preview.py are all generated from this file. ParamSwitch21 (highlight-gone) is intentionally NOT defined until the user wants it. Switch param meanings (from the model's cdi3): 1=face-dark, 2=blush, 3=blood, 4=angry, 5=star-eyes, 6=white-eyes, 7=tears-shimmer, 8=heart-eyes, 9=tears, 10=right-hand-up, 11=left-hand-up. NOTE: blush uses ParamSwitch2 (the real blush switch per 脸红.exp3.json), NOT ParamSwitch8 (which is heart-eyes). Phase 3c: fx may use an optional \"expression\" key naming an .exp3.json file (by id, e.g. \"星星眼\", or a filename). It is expanded ONCE at config load into plain params, blended (Add/Overwrite/Multiply) and clamped to the model's real range at apply time — SetExpression is never called. ParamSwitch10/11 (hands) stay disabled until the user describes them after previewing. Step 13: requires.intents and requires.expression_any are ALTERNATIVES; expression_any lists Live2D keys and/or VRM expression names (for example Fcl_ALL_Blush).",
   "mood_aliases": {
     "happy":    "joyful",
     "shy":      "embarrassed",
@@ -22,15 +22,30 @@
     "aroused":     { "enabled": true }
   },
   "fx": {
-      "blush":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch2": 1.0 } },
-      "tears":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch9": 1.0 } },
-      "face_dark":  { "enabled": true, "duration": 2.5, "params": { "ParamSwitch1": 1.0 } },
-      "blood":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch3": 1.0 } },
-      "hand_right": { "enabled": true, "duration": 2.5, "params": { "ParamSwitch10": 1.0 } },
-      "hand_left":  { "enabled": true, "duration": 2.5, "params": { "ParamSwitch11": 1.0 } },
-      "star_eyes":  { "enabled": true, "duration": 4.0, "expression": "星星眼" },
-      "heart_eyes": { "enabled": true, "duration": 4.0, "expression": "爱心眼" },
-      "white_eyes": { "enabled": true, "duration": 3.0, "expression": "白眼" }
+      "blush":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch2": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch2"],
+                                    "expression_any": ["blush", "Fcl_ALL_Blush"] } },
+      "tears":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch9": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch9"],
+                                    "expression_any": ["tears", "Fcl_ALL_Tears"] } },
+      "face_dark":  { "enabled": true, "duration": 2.5, "params": { "ParamSwitch1": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch1"],
+                                    "expression_any": ["dark", "face_dark", "Fcl_ALL_FaceDark"] } },
+      "blood":      { "enabled": true, "duration": 4.0, "params": { "ParamSwitch3": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch3"],
+                                    "expression_any": ["blood", "Fcl_ALL_Blood"] } },
+      "hand_right": { "enabled": true, "duration": 2.5, "params": { "ParamSwitch10": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch10"],
+                                    "expression_any": ["right_hand", "hand_right", "Fcl_ALL_HandUp_R"] } },
+      "hand_left":  { "enabled": true, "duration": 2.5, "params": { "ParamSwitch11": 1.0 },
+                      "requires": { "intents": ["raw.ParamSwitch11"],
+                                    "expression_any": ["left_hand", "hand_left", "Fcl_ALL_HandUp_L"] } },
+      "star_eyes":  { "enabled": true, "duration": 4.0, "expression": "星星眼",
+                      "requires": { "expression_any": ["star_eyes", "Fcl_ALL_StarEyes"] } },
+      "heart_eyes": { "enabled": true, "duration": 4.0, "expression": "爱心眼",
+                      "requires": { "expression_any": ["heart_eyes", "Fcl_ALL_HeartEyes"] } },
+      "white_eyes": { "enabled": true, "duration": 3.0, "expression": "白眼",
+                      "requires": { "expression_any": ["eyeroll", "white_eyes", "Fcl_ALL_WhiteEyes"] } }
   },
   "look": {
     "left":  { "enabled": true, "duration": 0.8, "params": { "ParamAngleX": 8.0, "ParamEyeBallX": 0.4 } },
