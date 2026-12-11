@@ -1,0 +1,335 @@
+"""Pure-Python JSON protocol for the VRM web renderer (Phase 2, Step 10).
+
+The Qt widget and the WebChannel page exchange JSON strings.  This module is
+the single schema/validation boundary: it imports only the standard library so
+it can be tested without Qt, a browser, or a VRM model.
+
+Python -> JS commands:
+    load_model, set_intents, set_mood, set_expression, play_gesture,
+    set_frame, set_fps, dispose
+
+JS -> Python events:
+    ready, loaded, error, hit, frame_info
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+__all__ = [
+    "PROTOCOL_VERSION",
+    "Command",
+    "Event",
+    "ProtocolError",
+    "COMMAND_TYPES",
+    "EVENT_TYPES",
+    "parse_command",
+    "parse_event",
+]
+
+PROTOCOL_VERSION = 1
+
+
+class ProtocolError(ValueError):
+    """A message is not valid for the VRM JSON protocol."""
+
+
+def _string(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("must be a non-empty string")
+    return value
+
+
+def _optional_string(value: Any) -> str:
+    if value is None:
+        return ""
+    return _string(value)
+
+
+def _number(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("must be a finite number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("must be a finite number")
+    return number
+
+
+def _integer(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("must be an integer")
+    return value
+
+
+def _int_in_range(low: int, high: int) -> Callable[[Any], int]:
+    def check(value: Any) -> int:
+        number = _integer(value)
+        if not low <= number <= high:
+            raise ValueError(f"must be between {low} and {high}")
+        return number
+
+    return check
+
+
+def _positive_number(value: Any) -> float:
+    number = _number(value)
+    if number <= 0:
+        raise ValueError("must be greater than zero")
+    return number
+
+
+def _nonnegative_number(value: Any) -> float:
+    number = _number(value)
+    if number < 0:
+        raise ValueError("must be zero or greater")
+    return number
+
+
+def _ratio(value: Any) -> float:
+    number = _number(value)
+    if not 0.0 <= number <= 1.0:
+        raise ValueError("must be between 0 and 1")
+    return number
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError("must be a JSON object")
+    out: dict[str, Any] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            raise ValueError("object keys must be strings")
+        out[key] = item
+    return out
+
+
+def _number_map(value: Any) -> dict[str, float]:
+    data = _mapping(value)
+    return {key: _number(item) for key, item in data.items()}
+
+
+def _number_list(value: Any) -> list[float]:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise ValueError("must be an array of numbers")
+    return [_number(item) for item in value]
+
+
+def _position3(value: Any) -> list[float]:
+    numbers = _number_list(value)
+    if len(numbers) != 3:
+        raise ValueError("must contain exactly three numbers")
+    return numbers
+
+
+@dataclass(frozen=True)
+class _Message:
+    kind: str
+    payload: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"type": self.kind, **self.payload}
+
+    def to_json(self) -> str:
+        return json.dumps(
+            self.to_dict(),
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+
+
+# Each schema maps a message type to (required fields, optional fields).
+# Field values are normalizer/validator callables.
+_COMMAND_SCHEMA: dict[
+    str, tuple[dict[str, Callable[[Any], Any]], dict[str, Callable[[Any], Any]]]
+] = {
+    "load_model": (
+        {"path": _string},
+        {"url": _string},
+    ),
+    "set_intents": (
+        {},
+        {"additive": _number_map, "override": _number_map},
+    ),
+    "set_mood": (
+        {"mood": _string},
+        {},
+    ),
+    "set_expression": (
+        {"name": _string},
+        {"weight": _ratio},
+    ),
+    "play_gesture": (
+        {"name": _string},
+        {"args": _mapping},
+    ),
+    "set_frame": (
+        {"width": _positive_number, "height": _positive_number},
+        {"x": _number, "y": _number},
+    ),
+    "set_fps": (
+        {"fps": _int_in_range(1, 240)},
+        {},
+    ),
+    "dispose": (
+        {},
+        {},
+    ),
+}
+
+_EVENT_SCHEMA: dict[
+    str, tuple[dict[str, Callable[[Any], Any]], dict[str, Callable[[Any], Any]]]
+] = {
+    "ready": (
+        {"protocol": _int_in_range(1, 1000)},
+        {"renderer": _string},
+    ),
+    "loaded": (
+        {"capabilities": _mapping},
+        {},
+    ),
+    "error": (
+        {"message": _string},
+        {"detail": _optional_string},
+    ),
+    "hit": (
+        {"bone": _string},
+        {"position": _position3, "distance": _nonnegative_number},
+    ),
+    "frame_info": (
+        {"fps": _nonnegative_number},
+        {
+            "draw_calls": _int_in_range(0, 10_000_000),
+            "triangles": _int_in_range(0, 1_000_000_000),
+            "width": _positive_number,
+            "height": _positive_number,
+        },
+    ),
+}
+
+COMMAND_TYPES = frozenset(_COMMAND_SCHEMA)
+EVENT_TYPES = frozenset(_EVENT_SCHEMA)
+
+
+def _validate_payload(
+    label: str,
+    kind: str,
+    payload: Mapping[str, Any],
+    schema: tuple[
+        dict[str, Callable[[Any], Any]],
+        dict[str, Callable[[Any], Any]],
+    ],
+) -> dict[str, Any]:
+    required, optional = schema
+    unknown = set(payload) - set(required) - set(optional)
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ProtocolError(f"{label} {kind!r}: unknown field(s): {names}")
+
+    for name in required:
+        if name not in payload:
+            raise ProtocolError(f"{label} {kind!r}: missing field {name!r}")
+
+    out: dict[str, Any] = {}
+    for name, value in payload.items():
+        validator = required.get(name) or optional[name]
+        try:
+            out[name] = validator(value)
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError(
+                f"{label} {kind!r}: field {name!r}: {exc}"
+            ) from exc
+    return out
+
+
+def _decode(raw: str | bytes | Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    if isinstance(raw, (str, bytes)):
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError) as exc:
+            raise ProtocolError(f"invalid JSON: {exc}") from exc
+    elif isinstance(raw, Mapping):
+        data = dict(raw)
+    else:
+        raise ProtocolError("message must be a JSON object or JSON text")
+
+    if not isinstance(data, dict):
+        raise ProtocolError("message must be a JSON object")
+    if any(not isinstance(key, str) for key in data):
+        raise ProtocolError("message field names must be strings")
+    kind = data.pop("type", None)
+    if not isinstance(kind, str) or not kind:
+        raise ProtocolError("message field 'type' must be a non-empty string")
+    return kind, data
+
+
+def _parse(
+    raw: str | bytes | Mapping[str, Any],
+    schema: dict[
+        str,
+        tuple[dict[str, Callable[[Any], Any]], dict[str, Callable[[Any], Any]]],
+    ],
+    label: str,
+) -> tuple[str, dict[str, Any]]:
+    kind, payload = _decode(raw)
+    if kind not in schema:
+        raise ProtocolError(f"unknown {label} type: {kind!r}")
+    return kind, _validate_payload(label, kind, payload, schema[kind])
+
+
+@dataclass(frozen=True)
+class Command(_Message):
+    """One Python -> JS command."""
+
+    def __post_init__(self) -> None:
+        if self.kind not in COMMAND_TYPES:
+            raise ProtocolError(f"unknown command type: {self.kind!r}")
+        normalized = _validate_payload(
+            "command", self.kind, self.payload, _COMMAND_SCHEMA[self.kind]
+        )
+        object.__setattr__(self, "payload", normalized)
+
+    @classmethod
+    def create(cls, kind: str, **payload: Any) -> Command:
+        return cls(kind, payload)
+
+    @classmethod
+    def parse(cls, raw: str | bytes | Mapping[str, Any]) -> Command:
+        kind, payload = _parse(raw, _COMMAND_SCHEMA, "command")
+        return cls(kind, payload)
+
+
+@dataclass(frozen=True)
+class Event(_Message):
+    """One JS -> Python event."""
+
+    def __post_init__(self) -> None:
+        if self.kind not in EVENT_TYPES:
+            raise ProtocolError(f"unknown event type: {self.kind!r}")
+        normalized = _validate_payload(
+            "event", self.kind, self.payload, _EVENT_SCHEMA[self.kind]
+        )
+        object.__setattr__(self, "payload", normalized)
+
+    @classmethod
+    def create(cls, kind: str, **payload: Any) -> Event:
+        return cls(kind, payload)
+
+    @classmethod
+    def parse(cls, raw: str | bytes | Mapping[str, Any]) -> Event:
+        kind, payload = _parse(raw, _EVENT_SCHEMA, "event")
+        return cls(kind, payload)
+
+
+def parse_command(raw: str | bytes | Mapping[str, Any]) -> Command:
+    """Parse and validate one Python -> JS command."""
+    return Command.parse(raw)
+
+
+def parse_event(raw: str | bytes | Mapping[str, Any]) -> Event:
+    """Parse and validate one JS -> Python event."""
+    return Event.parse(raw)

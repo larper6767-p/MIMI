@@ -1,0 +1,230 @@
+"""Qt WebEngine host for the VRM web renderer (Phase 2, Step 10).
+
+The widget is intentionally thin: it hosts ``web/vrm``, exposes a QWebChannel
+bridge, and translates the pure-Python protocol into signals.  Avatar intent
+translation and the ``AvatarRenderer`` implementation arrive in Step 11.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QColor
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineWidgets import QWebEngineView
+
+from avatar.vrm_protocol import (
+    PROTOCOL_VERSION,
+    Command,
+    ProtocolError,
+    parse_event,
+)
+
+__all__ = ["VrmBridge", "VrmWidget"]
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_WEB_ROOT = _PROJECT_ROOT / "web" / "vrm"
+_INDEX = _WEB_ROOT / "index.html"
+
+
+class VrmBridge(QObject):
+    """QWebChannel object named ``bridge`` in the page."""
+
+    command = Signal(str)
+    event = Signal(str)
+
+    @Slot(str)
+    def receive(self, message: str) -> None:
+        """Receive one JSON event from JavaScript."""
+        self.event.emit(message)
+
+
+class VrmPage(QWebEnginePage):
+    """Page subclass that surfaces JavaScript console output in the log."""
+
+    def javaScriptConsoleMessage(
+        self, level, message: str, line: int, source: str
+    ) -> None:
+        logger.info("[vrm/js] %s (%s:%s)", message, source, line)
+
+
+class VrmWidget(QWebEngineView):
+    """Transparent QWebEngineView that renders a VRM through ``web/vrm``."""
+
+    ready = Signal()
+    loaded = Signal(dict)
+    error = Signal(str, str)
+    hit = Signal(str, dict)
+    frame_info = Signal(dict)
+    protocol_error = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._ready = False
+        self._pending: list[str] = []
+        self._model_path: Path | None = None
+        self._capabilities: dict[str, Any] = {}
+
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAutoFillBackground(False)
+        self.setStyleSheet("background: transparent;")
+
+        self.setPage(VrmPage(self))
+        page = self.page()
+        page.setBackgroundColor(QColor(0, 0, 0, 0))
+        settings = page.settings()
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True
+        )
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False
+        )
+        settings.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.Accelerated2dCanvasEnabled, True
+        )
+        settings.setAttribute(QWebEngineSettings.WebAttribute.ShowScrollBars, False)
+
+        self._bridge = VrmBridge(self)
+        self._channel = QWebChannel(page)
+        self._channel.registerObject("bridge", self._bridge)
+        page.setWebChannel(self._channel)
+        self._bridge.event.connect(self._on_event)
+        page.loadFinished.connect(self._on_load_finished)
+
+        if not _INDEX.is_file():
+            raise FileNotFoundError(f"VRM web page is missing: {_INDEX}")
+        self.load(QUrl.fromLocalFile(str(_INDEX)))
+
+    # ── public API ───────────────────────────────────────────────────────────
+
+    @property
+    def capabilities(self) -> dict[str, Any]:
+        """Capabilities reported by the last ``loaded`` event."""
+        return dict(self._capabilities)
+
+    def load_model(self, path: str | Path) -> None:
+        """Ask the page to load ``path``; the file must be a real ``.vrm``."""
+        model = Path(path).expanduser().resolve()
+        if not model.is_file():
+            raise FileNotFoundError(f"VRM model not found: {model}")
+        if model.suffix.lower() != ".vrm":
+            raise ValueError(f"Not a .vrm file: {model}")
+        self._model_path = model
+        self._send(
+            Command.create(
+                "load_model",
+                path=str(model),
+                url=model.as_uri(),
+            )
+        )
+
+    def set_intents(
+        self,
+        additive: Mapping[str, float] | None = None,
+        override: Mapping[str, float] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {}
+        if additive is not None:
+            payload["additive"] = dict(additive)
+        if override is not None:
+            payload["override"] = dict(override)
+        self._send(Command.create("set_intents", **payload))
+
+    def set_mood(self, mood: str) -> None:
+        self._send(Command.create("set_mood", mood=mood))
+
+    def set_expression(self, name: str, weight: float = 1.0) -> None:
+        self._send(Command.create("set_expression", name=name, weight=weight))
+
+    def play_gesture(
+        self, name: str, args: Mapping[str, Any] | None = None
+    ) -> None:
+        payload: dict[str, Any] = {"name": name}
+        if args is not None:
+            payload["args"] = dict(args)
+        self._send(Command.create("play_gesture", **payload))
+
+    def set_frame(
+        self,
+        width: float,
+        height: float,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {"width": width, "height": height}
+        if x is not None:
+            payload["x"] = x
+        if y is not None:
+            payload["y"] = y
+        self._send(Command.create("set_frame", **payload))
+
+    def set_fps(self, fps: int) -> None:
+        self._send(Command.create("set_fps", fps=int(fps)))
+
+    def dispose(self) -> None:
+        """Release the page-side model and clear pending commands."""
+        self._pending.clear()
+        if self._ready:
+            self._send(Command.create("dispose"))
+
+    # ── internals ────────────────────────────────────────────────────────────
+
+    def _send(self, command: Command) -> None:
+        message = command.to_json()
+        if self._ready:
+            self._bridge.command.emit(message)
+        else:
+            self._pending.append(message)
+
+    def _flush_pending(self) -> None:
+        pending, self._pending = self._pending, []
+        for message in pending:
+            self._bridge.command.emit(message)
+
+    def _on_load_finished(self, ok: bool) -> None:
+        if not ok:
+            self.error.emit("The VRM web page could not be loaded.", str(_INDEX))
+
+    def _on_event(self, message: str) -> None:
+        try:
+            event = parse_event(message)
+        except ProtocolError as exc:
+            logger.warning("[vrm] protocol error: %s", exc)
+            self.protocol_error.emit(str(exc))
+            return
+
+        if event.kind == "ready":
+            protocol = int(event.payload["protocol"])
+            if protocol != PROTOCOL_VERSION:
+                self.protocol_error.emit(
+                    f"VRM protocol mismatch: page={protocol}, host={PROTOCOL_VERSION}"
+                )
+                return
+            self._ready = True
+            self.ready.emit()
+            self._flush_pending()
+        elif event.kind == "loaded":
+            self._capabilities = dict(event.payload["capabilities"])
+            self.loaded.emit(dict(self._capabilities))
+        elif event.kind == "error":
+            self.error.emit(
+                str(event.payload["message"]),
+                str(event.payload.get("detail", "")),
+            )
+        elif event.kind == "hit":
+            self.hit.emit(str(event.payload["bone"]), dict(event.payload))
+        elif event.kind == "frame_info":
+            self.frame_info.emit(dict(event.payload))
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.dispose()
+        super().closeEvent(event)

@@ -108,7 +108,7 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/factory.py`, `avatar/config.py` | Renderer protocol, semantic intents, Live2D translation, factory, nested config |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py` | Renderer protocol, semantic intents, Live2D translation, factory, nested config, VRM web protocol and Qt host |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
@@ -117,8 +117,10 @@ and to drive the Live2D viewer.
 ## Avatar layer (`src/avatar/`)
 
 The avatar layer is the boundary between the conversation/behaviour code and
-the concrete renderer.  It is pure Python: no module in this package imports
-Qt, OpenGL, or the live2d runtime.  The factory performs renderer-specific
+the concrete renderer.  Its pure-Python modules (`renderer`, `intents`,
+`live2d_map`, `factory`, `config`, and `vrm_protocol`) do not import Qt,
+OpenGL, or the live2d runtime.  `vrm_widget` is the first Qt adapter in this
+package; only GUI code imports it.  The factory performs renderer-specific
 imports only when a renderer is requested.
 
 | Module | Responsibility |
@@ -128,6 +130,8 @@ imports only when a renderer is requested.
 | `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
 | `avatar/factory.py` | Selects the renderer from `renderer`; `live2d` builds `Live2DWidget`, `vrm` logs that it is not implemented yet and falls back to Live2D, unknown names fall back to sprites, and failures return `None` |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
+| `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation and tests |
+| `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info signals |
 
 ### Intent layer
 
@@ -223,6 +227,38 @@ only `avatar/config.py` knows the legacy key names.  `write_avatar_config()`
 always writes the nested shape.  The running pet watches both files, tolerates
 neither existing yet, and adopts the first `avatar.json` write.  Release
 staging excludes a user `avatar.json` and ships the example instead.
+
+### VRM web renderer (Phase 2, Step 10)
+
+The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
+
+- `web/vrm/index.html` defines a transparent canvas and an import map.
+- `web/vrm/avatar.js` creates the camera, lights, `GLTFLoader` with
+  `VRMLoaderPlugin`, loads a `.vrm` by URL, updates it with `vrm.update(dt)`,
+  and reports capabilities.
+- `src/avatar/vrm_widget.py` hosts that page in a `QWebEngineView` with
+  `WA_TranslucentBackground`, a transparent page background, and a
+  `QWebChannel` bridge.  It enables local-file access but not remote URLs, so
+  the renderer stays offline.
+- `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
+  and JavaScript.  Commands are `load_model`, `set_intents`, `set_mood`,
+  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, and `dispose`;
+  events are `ready`, `loaded`, `error`, `hit`, and `frame_info`.
+- `tools/vrm_preview.py` is the standalone smoke test:
+  `python tools/vrm_preview.py C:\path\to\model.vrm`.
+
+three.js **0.186.0** and `@pixiv/three-vrm` **3.6.1** are vendored under
+`web/vendor/` with their MIT licence files.  three-vrm 3.6.1 declares a peer
+dependency of `three >=0.137` and is developed against three 0.186.0.  Exact
+tarball metadata and SHA-256 hashes are recorded in `web/vendor/VERSIONS.md`.
+No CDN is used.
+
+The author-owned `characters/MIMI2.vrm` is a VRM 1.0 model (22.7 MB) included
+in this open-source repository for free distribution.  `.gitignore` no longer
+excludes VRM files, and `.gitattributes` marks `*.vrm` as binary.  The model
+path passed to the widget is converted to a `file://` URL for the page.
+The factory still falls back to Live2D until Step 11 wires the widget into the
+pet loop.
 
 ---
 
