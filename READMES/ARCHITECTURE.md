@@ -108,8 +108,109 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/factory.py`, `avatar/config.py` | Renderer protocol, semantic intents, Live2D translation, factory, nested config |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
+
+---
+
+## Avatar layer (`src/avatar/`)
+
+The avatar layer is the boundary between the conversation/behaviour code and
+the concrete renderer.  It is pure Python: no module in this package imports
+Qt, OpenGL, or the live2d runtime.  The factory performs renderer-specific
+imports only when a renderer is requested.
+
+| Module | Responsibility |
+|---|---|
+| `avatar/renderer.py` | `AvatarRenderer` protocol (rendering, interaction, speech, body actions, motion) and the `Capabilities` dataclass |
+| `avatar/intents.py` | Semantic intent vocabulary, units, ranges, anatomical signs, and the `raw.<Param>` escape hatch |
+| `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
+| `avatar/factory.py` | Selects the renderer from `renderer`; `live2d` builds `Live2DWidget`, `vrm` logs that it is not implemented yet and falls back to Live2D, unknown names fall back to sprites, and failures return `None` |
+| `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
+
+### Intent layer
+
+The brain and behaviour director speak semantic intent names such as
+`head.yaw`, `eyes.y`, `eye.left.open`, `mouth.smile`, and `breath`.  The intent
+module owns their units and inclusive ranges; the renderer map owns the native
+parameter names and signs.  This is why left/right stays anatomical: Live2D and
+VRM can map the same `eye.left.*` intent to different native sides without the
+caller changing.
+
+Every renderer also accepts `raw.<Param>` for a native parameter that has no
+semantic intent.  Unknown intents are dropped by the map, and intent values are
+clamped to the documented range before translation.  The Live2D map also
+provides reverse translation so tests and calibration tools can explain a
+native value in intent terms.
+
+### Capabilities and action filtering
+
+`Capabilities` reports what the loaded renderer/model can actually do:
+moods, registered expressions, writable model parameters, mapped intents,
+gestures, fx, look-at support, motion-file support, and renderer-specific
+metadata.  `Live2DWidget.capabilities()` derives it from the loaded model's
+parameter IDs, the configured mood map, the registered expression files, and
+the intent map.  A parameter appears in `intents` only when the map entry's
+native parameter exists in the model and is not physics-owned.
+
+`build_body_prompt(ba, caps)` filters the BODY vocabulary through those
+capabilities:
+
+- moods must be present in `caps.moods`;
+- fx/look/gesture actions must satisfy `action_available()`;
+- `action_requires()` uses an explicit `requires` block when present, otherwise
+  derives requirements from the action's intents, native params, or expression;
+- `extract_tags(..., caps=...)` is the parser backstop, so a tag the renderer
+  cannot perform is dropped even if it reaches the parser.
+
+Passing `caps=None` keeps the historical prompt byte-for-byte.  The parser
+backstop is deliberately not circular: it checks the action's declared
+requirements against the renderer's reported intents/params/expressions.
+
+### Physics-owned rule
+
+A parameter is **physics-owned** only when both conditions hold:
+
+1. it is an output of the model's physics rig (`FileReferences.Physics` in
+   `model3.json` -> `physics3.json` outputs), and
+2. it is **not** one of the legacy-written parameters in `_SAFE_PARAMS`.
+
+The legacy parameters (body sway/lean and mood eye-smiles, for example) remain
+writable even when the rig also outputs them, because the old code already
+wrote them and removing that would be a visible regression.  Physics-owned
+parameters are excluded from `Capabilities.intents` and
+`Capabilities.raw_params`; the rig owns them.  For the real marin model this is
+184 physics outputs, 179 after excluding the legacy-written set.
+
+### Drag overlay
+
+The Phase 1 drag-physics inertia overlay is Live2D-only.  The app calls
+`set_drag_physics_enabled()` only while `_use_live2d` is true.  VRM will own its
+spring-bone/VRM physics behaviour in Phase 2 instead of reusing this overlay.
+
+### Nested avatar config
+
+`config/avatar.json` is the forward path and is user data, created on the first
+write.  The committed template is `config/avatar.example.json`.  The shape is:
+
+```json
+{
+  "version": 1,
+  "renderer": "live2d",
+  "model": null,
+  "common": { "size": 400, "fps": 30, "body_control": true, "...": "..." },
+  "live2d": { "scale": 2.2, "offset_x": 0.0, "offset_y": 0.35, "...": "..." },
+  "vrm": {}
+}
+```
+
+`avatar.config.load_avatar_config()` always returns this normalized shape.  A
+flat legacy `config/live2d.json` is converted in memory and never rewritten;
+only `avatar/config.py` knows the legacy key names.  `write_avatar_config()`
+always writes the nested shape.  The running pet watches both files, tolerates
+neither existing yet, and adopts the first `avatar.json` write.  Release
+staging excludes a user `avatar.json` and ships the example instead.
 
 ---
 
