@@ -6,8 +6,9 @@
  * intents to normalized-bone/lookAt/expression offsets in Python; this file
  * applies that absolute pose on top of the configured rest pose every frame,
  * before vrm.update(dt).  Step 12b animates that stream at the configured FPS
- * and reports the projected model bounds for Python hit-testing.  Mood/gesture
- * mapping still arrives in later steps.
+ * and reports the projected model bounds for Python hit-testing.  Mood mapping
+ * is owned by Python (config/vrm_moods.json); the page only applies the
+ * resulting expression weights.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';

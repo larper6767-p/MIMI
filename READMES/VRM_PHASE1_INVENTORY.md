@@ -552,8 +552,8 @@ supplies those intents every tick.
 
 Capabilities now report only the intersection of the map and the loaded
 model's real targets (bones, expressions, lookAt), not the full map vocabulary.
-Before the `loaded` event the set is empty.  Moods are still raw VRM presets
-until Step 14.
+Before the `loaded` event the set is empty.  Step 14 maps the app's mood
+vocabulary onto the VRM presets in `config/vrm_moods.json`.
 
 ## 13. Step 12b animation loop and hit-test bounds
 
@@ -573,11 +573,12 @@ one frame in this order and sends exactly one `set_intents` command:
    `BehaviorDirector.touch_gesture()`.
 3. **Lip sync** - `LipSyncTracker` indexes the stored envelope at
    `(now - note_speech_start) * 1000 + lip_sync_offset_ms`, and its smoothed
-   value drives `mouth.open`.  A small mood-coloured `mouth.smile` tint is
-   applied at the same time.  The mouth closes once the envelope ends.  While
-   speaking with no envelope (or with lip sync off), the fallback picks a
-   uniform 0.5..0.92 target every 75 ms and eases it with Live2D's 0.30 attack /
-   0.08 release alphas.
+   value drives `mouth.open`.  Mood expression weights come from a separate
+   crossfaded layer and are composed per expression, never overwritten by the
+   mouth.  The mouth closes once the envelope ends.  While speaking with no
+   envelope (or with lip sync off), the fallback picks a uniform 0.5..0.92
+   target every 75 ms and eases it with Live2D's 0.30 attack / 0.08 release
+   alphas.
 4. **Cursor gaze** - `feed_cursor()` only stores a normalized target; each
    tick eases it with `1 - exp(-10*dt)` (the Live2D formula) and adds the same
    scales as `_tick_cursor`: `head.yaw = x*12`, `head.pitch = y*10`,
@@ -702,3 +703,56 @@ expressions, so its BODY prompt has `effect marker (one of): (none enabled)`
 while keeping look left/right/up/down and gesture nod/shake/tilt/wink.  The
 real-file check is `tests/test_vrm_capabilities_real.py` (slow, skipped when
 MIMI2.vrm or Chromium is absent).
+
+## 16. Step 14: Evelyn moods, crossfade, and intent composition
+
+`config/vrm_moods.json` owns the mood vocabulary.  Its names are exactly the
+canonical names in `config/live2d_moods.json` / `config/emotions.yaml`:
+
+`idle`, `joyful`, `excited`, `embarrassed`, `sad`, `angry`, `surprised`,
+`curious`, `relaxed`, `love`, `aroused`.
+
+Each entry has VRM preset weights (only `happy`, `sad`, `angry`, `relaxed`,
+`surprised`, or `neutral`) and optional non-eye intents (head/body/chest/
+shoulder offsets or `mouth.smile`).  MIMI2 has every preset used and no custom
+`Fcl_*` expressions, so no mood depends on a non-existent target.
+
+`avatar/vrm_moods.py` validates the file, filters moods by the expressions the
+loaded model reports, and crossfades two independent layers with Live2D's
+`alpha = 1 - exp(-4.9*dt)`:
+
+- mood expression weights, and
+- mood intent offsets.
+
+`avatar/vrm_map.py` accumulates signed intent contributions and composes
+
+`final[name] = clamp(mood_weight[name] + intent_weight[name], 0, 1)`
+
+once per expression.  A zero `mouth.smile` leaves a joyful mood's `happy: 0.8`
+unchanged; `mouth.smile = -0.5` contributes `happy: -0.5` and `sad: +0.25`, so
+happy drops to 0.3 while sad stays at 0.25.  Blink, `mouth.open`, gestures, and
+cursor gaze are separate intents and keep working during a mood.  The final sum
+is always clamped, so sad can never exceed 1.
+
+`Capabilities.moods` is Evelyn's filtered vocabulary, the VRM BODY prompt lists
+those moods again, and `reload_emotions()` re-reads the file without a restart.
+Tests include a five-tick command-stream golden, the three required
+composition cases, a reload test, and prompt/capability checks.  The Live2D
+goldens are unchanged.
+
+## 17. Roadmap - Phase 3: Studio window (not started)
+
+A tray-launched **Studio window** starts Phase 3.  It is an editor built on the
+existing `web/vrm` page and the current intent/command layers, not a second
+renderer.
+
+Planned scope:
+
+- Pose and bone editing, with mirroring and pose JSON import/export.
+- Animation timeline with VRMA clips.
+- Expression sliders, blink and look-at controls.
+- Backgrounds, lighting, wind, camera, output settings, and screenshot capture.
+- Video export in a later step.
+- Clip-licence recording.
+
+This entry is a roadmap note only.  No Studio implementation has started.

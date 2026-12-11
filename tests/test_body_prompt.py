@@ -86,6 +86,28 @@ def test_caps_filter_uses_intent_and_raw_requirements():
     assert "[mood:sad]" not in text
 
 
+def test_vrm_capabilities_prompt_lists_evelyn_moods():
+    caps = Capabilities(
+        renderer="vrm",
+        moods=[
+            "idle", "joyful", "excited", "embarrassed", "sad", "angry",
+            "surprised", "curious", "relaxed", "love", "aroused",
+        ],
+        intents={
+            "head.yaw", "head.pitch", "head.roll",
+            "eyes.x", "eyes.y", "eye.left.open", "eye.right.open",
+        },
+        expressions=["happy", "sad", "angry", "relaxed", "surprised", "neutral"],
+    )
+
+    lines = _marker_lines(build_body_prompt(actions(), caps))
+
+    assert lines["tone marker (one of)"] == (
+        "idle, joyful, excited, embarrassed, sad, angry, surprised, curious, "
+        "relaxed, love, aroused"
+    )
+
+
 def test_expression_based_fx_requires_registered_expression():
     caps = Capabilities(
         expressions=["star_eyes"],

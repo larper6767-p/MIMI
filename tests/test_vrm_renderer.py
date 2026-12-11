@@ -258,8 +258,10 @@ def test_capabilities_moods_list():
     renderer, widget = _make_renderer()
     widget.fire_ready()
     widget.fire_loaded(_SAMPLE_LOADED_CAPS)
-    assert "happy" in renderer.capabilities().moods
-    assert "neutral" in renderer.capabilities().moods
+    assert renderer.capabilities().moods == [
+        "idle", "joyful", "excited", "embarrassed", "sad", "angry",
+        "surprised", "curious", "relaxed", "love", "aroused",
+    ]
 
 
 # ── ready → load_model flow ───────────────────────────────────────────────────
@@ -384,9 +386,37 @@ def test_update_art_sends_set_mood():
 
 def test_known_moods_before_load():
     renderer, _ = _make_renderer()
-    moods = renderer.known_moods()
-    assert "happy" in moods
-    assert "neutral" in moods
+    assert renderer.known_moods() == [
+        "idle", "joyful", "excited", "embarrassed", "sad", "angry",
+        "surprised", "curious", "relaxed", "love", "aroused",
+    ]
+
+
+def test_reload_emotions_applies_edited_mood_weights(tmp_path):
+    config = json.loads(
+        (ROOT / "config" / "vrm_moods.json").read_text(encoding="utf-8")
+    )
+    config["moods"]["joyful"]["expressions"] = {"happy": 0.4}
+    path = tmp_path / "vrm_moods.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    renderer, widget = _make_renderer(moods_path=path)
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    renderer.update_art("joyful", False, crossfade=False)
+    renderer.set_intents({}, {})
+    pose = [c for c in widget.calls if c[0] == "set_intents"][-1][2]["pose"]
+    assert pose["expressions"]["happy"] == pytest.approx(0.4)
+
+    config["moods"]["joyful"]["expressions"] = {"happy": 0.6}
+    path.write_text(json.dumps(config), encoding="utf-8")
+    renderer.reload_emotions()
+
+    renderer.update_art("joyful", False, crossfade=False)
+    renderer.set_intents({}, {})
+    pose = [c for c in widget.calls if c[0] == "set_intents"][-1][2]["pose"]
+    assert pose["expressions"]["happy"] == pytest.approx(0.6)
 
 
 # ── intent mapping ────────────────────────────────────────────────────────────
