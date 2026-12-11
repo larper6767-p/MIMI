@@ -57,8 +57,8 @@ class FakeVrmWidget(QWidget):
     def set_fps(self, fps):
         self._record("set_fps", fps)
 
-    def set_intents(self, additive=None, override=None):
-        self._record("set_intents", additive, override)
+    def set_intents(self, additive=None, override=None, pose=None):
+        self._record("set_intents", additive, override, pose=pose)
 
     def set_mood(self, mood):
         self._record("set_mood", mood)

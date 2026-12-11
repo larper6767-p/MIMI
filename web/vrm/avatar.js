@@ -1,9 +1,11 @@
 /*
- * Step 10 VRM web renderer skeleton.
+ * VRM web renderer.
  *
  * The page has no Evelyn logic: it loads a VRM, frames it, updates three-vrm,
- * and speaks the JSON protocol over QWebChannel.  Intent/mood/gesture mapping
- * arrives in later Phase 2 steps.
+ * and speaks the JSON protocol over QWebChannel.  Step 12 maps semantic
+ * intents to normalized-bone/lookAt/expression offsets in Python; this file
+ * applies that absolute pose on top of the configured rest pose every frame,
+ * before vrm.update(dt).  Mood/gesture mapping still arrives in later steps.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -22,6 +24,18 @@ let frames = 0;
 let lastInfoAt = performance.now();
 let lastFrameAt = performance.now();
 let restPose = {};
+let intentPose = emptyIntentPose();
+let activeIntentExpressions = new Set();
+let autoBlinkEnabled = true;
+
+function emptyIntentPose() {
+  return {
+    bones: {},
+    look_at: { yaw: 0, pitch: 0 },
+    expressions: {},
+    auto_blink: true,
+  };
+}
 
 function sendEvent(type, payload = {}) {
   const text = JSON.stringify({ type, ...payload });
@@ -154,9 +168,71 @@ function modelCapabilities(model) {
   };
 }
 
+function applyAutoBlink(enabled) {
+  autoBlinkEnabled = Boolean(enabled);
+  window.vrmAutoBlinkEnabled = autoBlinkEnabled;
+  if (!vrm) return;
+  const manager = vrm.expressionManager;
+  if (manager && typeof manager.autoBlink === 'boolean') {
+    manager.autoBlink = autoBlinkEnabled;
+  }
+  if (vrm.autoBlink && typeof vrm.autoBlink === 'object'
+      && typeof vrm.autoBlink.enabled === 'boolean') {
+    vrm.autoBlink.enabled = autoBlinkEnabled;
+  }
+}
+
+function setIntentPose(pose) {
+  const next = emptyIntentPose();
+  if (pose && typeof pose === 'object') {
+    if (pose.bones && typeof pose.bones === 'object') {
+      for (const [bone, axes] of Object.entries(pose.bones)) {
+        if (!axes || typeof axes !== 'object') continue;
+        const copy = {};
+        for (const axis of ['x', 'y', 'z']) {
+          const value = Number(axes[axis]);
+          if (Number.isFinite(value)) copy[axis] = value;
+        }
+        next.bones[bone] = copy;
+      }
+    }
+    if (pose.look_at && typeof pose.look_at === 'object') {
+      const yaw = Number(pose.look_at.yaw);
+      const pitch = Number(pose.look_at.pitch);
+      next.look_at.yaw = Number.isFinite(yaw) ? yaw : 0;
+      next.look_at.pitch = Number.isFinite(pitch) ? pitch : 0;
+    }
+    if (pose.expressions && typeof pose.expressions === 'object') {
+      for (const [name, rawWeight] of Object.entries(pose.expressions)) {
+        const weight = Number(rawWeight);
+        if (Number.isFinite(weight)) {
+          next.expressions[name] = Math.max(0, Math.min(1, weight));
+        }
+      }
+    }
+    if (typeof pose.auto_blink === 'boolean') {
+      next.auto_blink = pose.auto_blink;
+    }
+  }
+
+  const manager = vrm && vrm.expressionManager;
+  const nextNames = new Set(Object.keys(next.expressions));
+  if (manager) {
+    for (const name of activeIntentExpressions) {
+      if (!nextNames.has(name)) manager.setValue(name, 0);
+    }
+  }
+  activeIntentExpressions = nextNames;
+  intentPose = next;
+  applyAutoBlink(next.auto_blink);
+}
+
 function disposeModel() {
   if (!vrm) return;
   restPose = {};
+  intentPose = emptyIntentPose();
+  activeIntentExpressions = new Set();
+  applyAutoBlink(true);
   scene.remove(vrm.scene);
   try {
     VRMUtils.deepDispose(vrm.scene);
@@ -198,6 +274,11 @@ function loadModel(command) {
 
       vrm = loaded;
       window.vrm = vrm;  // Expose for Playwright tests
+      if (vrm.lookAt) {
+        // Intent lookAt owns the yaw/pitch; do not let a cursor target fight it.
+        vrm.lookAt.autoUpdate = false;
+      }
+      applyAutoBlink(intentPose.auto_blink);
       if (vrm.meta && String(vrm.meta.metaVersion) === '0') {
         VRMUtils.rotateVRM0(vrm);
       }
@@ -254,18 +335,40 @@ function applyRestPose(bones) {
   console.log('[vrm] rest pose stored:', Object.keys(restPose).length, 'bones');
 }
 
-function applyRestPoseFrame() {
+function applyPoseFrame() {
   if (!vrm || !vrm.humanoid) return;
-  for (const [boneName, axes] of Object.entries(restPose)) {
+
+  const names = new Set([
+    ...Object.keys(restPose),
+    ...Object.keys(intentPose.bones),
+  ]);
+  for (const boneName of names) {
     try {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
       if (!node) continue;
-      node.rotation.x = axes.x;
-      node.rotation.y = axes.y;
-      node.rotation.z = axes.z;
+      const rest = restPose[boneName] || { x: 0, y: 0, z: 0 };
+      const offset = intentPose.bones[boneName] || { x: 0, y: 0, z: 0 };
+      node.rotation.x = (rest.x || 0) + (offset.x || 0);
+      node.rotation.y = (rest.y || 0) + (offset.y || 0);
+      node.rotation.z = (rest.z || 0) + (offset.z || 0);
       node.rotation.order = 'XYZ';
     } catch (err) {
       // silent; already warned on first apply
+    }
+  }
+
+  if (vrm.lookAt) {
+    vrm.lookAt.yaw = intentPose.look_at.yaw || 0;
+    vrm.lookAt.pitch = intentPose.look_at.pitch || 0;
+  }
+
+  const manager = vrm.expressionManager;
+  if (manager) {
+    for (const name of activeIntentExpressions) {
+      manager.setValue(name, 0);
+    }
+    for (const [name, weight] of Object.entries(intentPose.expressions)) {
+      manager.setValue(name, weight);
     }
   }
 }
@@ -312,8 +415,17 @@ function handleCommand(raw) {
       loadModel(command);
       break;
     case 'set_intents':
-      // Step 12 maps these to bones/lookAt.  Keep the skeleton non-op for now.
-      console.debug('[vrm] intents', command.additive || {}, command.override || {});
+      if (command.pose) {
+        setIntentPose(command.pose);
+      } else {
+        // Old Python peers only sent semantic intents; the page does not map
+        // intent names itself, so there is nothing safe to apply yet.
+        console.debug(
+          '[vrm] intents without a mapped pose',
+          command.additive || {},
+          command.override || {},
+        );
+      }
       break;
     case 'set_mood':
       console.debug('[vrm] mood', command.mood);
@@ -349,7 +461,7 @@ function animate(now) {
 
   const dt = Math.min((now - lastFrameAt) / 1000.0, 0.1);
   lastFrameAt = now;
-  applyRestPoseFrame();
+  applyPoseFrame();
   if (vrm) vrm.update(dt);
   renderer.render(scene, camera);
 
@@ -374,6 +486,7 @@ window.addEventListener('resize', () => {
 
 // Expose for Playwright tests
 window.vrm = null;
+window.vrmAutoBlinkEnabled = true;
 window.handleCommand = handleCommand;
 
 sizeRenderer(window.innerWidth, window.innerHeight);

@@ -5,6 +5,48 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 12: intent mapping with measured signs
+
+Semantic intents now drive MIMI2's normalized bones, lookAt, and expressions.
+Python owns the map; JavaScript only applies the absolute pose on top of the
+rest pose each frame.
+
+- Added `src/avatar/vrm_map.py`: a pure-Python translator for
+  `config/avatar_maps/vrm.json` that emits normalized-bone offsets (radians),
+  lookAt yaw/pitch (degrees), expression weights, and an auto-blink flag.
+- Rewrote the map with measured targets: head yaw/pitch/roll split 65/35
+  between `head` and `neck`; chest yaw/pitch split 60/40 between `chest` and
+  `upperChest`; body on `spine`; shoulders on `leftShoulder`/`rightShoulder`;
+  eyes scale normalized intents to ±30°; blink is inverted eye openness;
+  breath is a centred upperChest pitch.
+- `VrmRenderer.set_intents()` now maps the stream to one absolute `pose`
+  payload.  `set_intents` in `vrm_protocol.py` validates that nested payload.
+- `web/vrm/avatar.js` applies rest + intent bone offsets, lookAt, and
+  intent-owned expression weights before every `vrm.update(dt)`.  Expression
+  names that disappear from the next pose are cleared.  It also exposes
+  `window.vrmAutoBlinkEnabled`; three-vrm 3.6.1 has no auto-blink API, so the
+  guard is future-proof and the state is observable.
+- `VrmRenderer.capabilities().intents` is now the intersection of the map and
+  the loaded model's actual bones/expressions/lookAt.  Before the `loaded`
+  event it is empty, fixing the Step 11 known issue.
+- `feed_cursor()` now converts widget pixels to normalized gaze intents; it
+  previously sent raw pixel values.
+- Added `tests/test_vrm_map.py` and a golden command test in
+  `tests/test_vrm_renderer.py`.  `tests/test_vrm_intent_signs.py` measures
+  every mapped sign on MIMI2 with Playwright.  The measured table is in
+  `READMES/VRM_PHASE1_INVENTORY.md` section 12.
+- Example measured deltas: head yaw/pitch/roll ±20° → head vector component
+  ±0.342020; body/chest ±8° → ±0.139173; eyes ±0.8 → lookAt direction
+  ±0.406737; breath 0→1 moves head forward Y by +0.052354.  Rest-pose arms
+  remained down and the intent pose had zero drift after 30 updates.
+
+Known issues still deferred:
+
+- Capability moods remain the raw VRM presets; Step 14 maps Evelyn's moods.
+- Lip sync, full mood expressions, and the VRM blink controller are Step 14.
+  Step 12 only makes the map, the auto-blink guard, and expression targets
+  available.
+
 ## 2026-12 - VRM Phase 2, Steps 11-11c: VrmRenderer and rest-pose verification
 
 Step 11 implements the VRM renderer as an `AvatarRenderer`; Step 11c replaces

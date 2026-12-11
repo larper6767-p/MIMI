@@ -1,9 +1,10 @@
-"""Step 11 tests: VrmRenderer implements AvatarRenderer.
+"""Steps 11-12 tests: VrmRenderer implements AvatarRenderer and maps intents.
 
 All tests run against a fake VrmWidget bridge — no browser, no model file, no
 Qt event loop is required.  The ``gui`` mark is applied because VrmWidget
-imports PySide6.  The real numeric arm-position check is the slow Playwright
-test in ``test_vrm_rest_pose_numeric.py``.
+imports PySide6.  The real numeric arm-position and intent-sign checks are the
+slow Playwright tests in ``test_vrm_rest_pose_numeric.py`` and
+``test_vrm_intent_signs.py``.
 """
 
 from __future__ import annotations
@@ -70,8 +71,12 @@ class FakeVrmWidget:
 
     def set_fps(self, fps): self._record("set_fps", fps)
     def load_model(self, path): self._record("load_model", path)
-    def set_intents(self, additive=None, override=None):
-        self._record("set_intents", additive=additive, override=override)
+    def width(self): return 400
+    def height(self): return 600
+    def set_intents(self, additive=None, override=None, pose=None):
+        self._record(
+            "set_intents", additive=additive, override=override, pose=pose
+        )
     def set_mood(self, mood): self._record("set_mood", mood)
     def set_expression(self, name, weight=1.0):
         self._record("set_expression", name, weight)
@@ -108,7 +113,8 @@ def _make_renderer(**kwargs) -> tuple[VrmRenderer, FakeVrmWidget]:
 _SAMPLE_LOADED_CAPS = {
     "metaVersion": "1",
     "title": "MIMI2",
-    "humanoidBones": ["head", "neck", "chest", "spine", "hips",
+    "humanoidBones": ["head", "neck", "chest", "upperChest", "spine", "hips",
+                      "leftShoulder", "rightShoulder",
                       "leftUpperArm", "rightUpperArm",
                       "leftLowerArm", "rightLowerArm",
                       "leftHand", "rightHand"],
@@ -143,8 +149,8 @@ def test_capabilities_before_load_are_safe():
     assert caps.renderer == "vrm"
     assert caps.model_id == ""
     assert caps.supports_motion_files is False
-    # Intents come from the map file; map may be absent in CI without files.
-    assert isinstance(caps.intents, set)
+    # Nothing is live until the model reports its targets.
+    assert caps.intents == set()
 
 
 def test_capabilities_after_loaded_event():
@@ -161,6 +167,31 @@ def test_capabilities_after_loaded_event():
     assert abs(caps.meta["height"] - 1.65) < 1e-6
     # All 14 MIMI2 preset expressions should be in the list.
     assert set(_SAMPLE_LOADED_CAPS["expressions"]) <= set(caps.expressions)
+    # Every mapped intent has its real target in this sample model.
+    assert caps.intents == {
+        "head.yaw", "head.pitch", "head.roll",
+        "body.yaw", "body.pitch", "body.roll",
+        "chest.yaw", "chest.pitch",
+        "shoulders.yaw", "shoulders.pitch",
+        "eyes.x", "eyes.y",
+        "eye.left.open", "eye.right.open",
+        "mouth.open", "mouth.smile",
+        "breath",
+    }
+
+
+def test_capabilities_only_lists_intents_the_model_can_apply():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    caps = dict(_SAMPLE_LOADED_CAPS)
+    caps["humanoidBones"] = ["spine"]
+    caps["expressions"] = ["aa"]
+    caps["hasLookAt"] = False
+    widget.fire_loaded(caps)
+
+    assert renderer.capabilities().intents == {
+        "body.yaw", "body.pitch", "body.roll", "mouth.open",
+    }
 
 
 def test_capabilities_moods_list():
@@ -298,17 +329,122 @@ def test_known_moods_before_load():
     assert "neutral" in moods
 
 
-# ── intents pass-through ──────────────────────────────────────────────────────
+# ── intent mapping ────────────────────────────────────────────────────────────
 
 
 def test_set_intents_forwarded_to_widget():
     renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
     renderer.set_intents({"head.yaw": 5.0}, {"breath": 0.3})
     intent_calls = [c for c in widget.calls if c[0] == "set_intents"]
     assert intent_calls
     kw = intent_calls[-1][2]
     assert kw["additive"] == {"head.yaw": 5.0}
     assert kw["override"] == {"breath": 0.3}
+    pose = kw["pose"]
+    assert pose["bones"]["head"]["y"] == pytest.approx(math.radians(3.25))
+    assert pose["bones"]["neck"]["y"] == pytest.approx(math.radians(1.75))
+    assert pose["bones"]["upperChest"]["x"] == pytest.approx(
+        math.radians(-(0.3 - 0.5) * 3.0)
+    )
+    assert pose["auto_blink"] is True
+
+
+def test_feed_cursor_normalizes_pixels_to_look_at_intents():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    renderer.feed_cursor(400, 0)
+    kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
+    assert kw["override"] == {"eyes.x": 1.0, "eyes.y": 1.0}
+    assert kw["pose"]["look_at"] == {"yaw": 30.0, "pitch": -30.0}
+
+    renderer.feed_cursor(200, 300)
+    kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
+    assert kw["override"] == {"eyes.x": 0.0, "eyes.y": 0.0}
+    assert kw["pose"]["look_at"] == {"yaw": 0.0, "pitch": 0.0}
+
+
+def test_intent_stream_sends_golden_set_intents_command():
+    """Golden: one semantic stream becomes the exact mapped command."""
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    renderer.set_intents(
+        {
+            "head.yaw": 10.0,
+            "head.pitch": -5.0,
+            "head.roll": 4.0,
+            "body.yaw": 2.0,
+            "body.pitch": 3.0,
+            "body.roll": -4.0,
+            "chest.yaw": 3.0,
+            "chest.pitch": -2.0,
+            "shoulders.yaw": 1.0,
+            "shoulders.pitch": 2.0,
+            "eyes.x": 0.5,
+            "eyes.y": -0.25,
+            "eye.left.open": 0.2,
+            "eye.right.open": 0.9,
+            "mouth.open": 0.4,
+            "mouth.smile": -0.5,
+            "breath": 0.8,
+        },
+        {"head.yaw": 20.0, "eyes.x": -0.5},
+    )
+
+    kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
+    assert kw["pose"] == {
+        "bones": {
+            "chest": {
+                "x": pytest.approx(math.radians(1.2)),
+                "y": pytest.approx(math.radians(1.8)),
+                "z": 0.0,
+            },
+            "head": {
+                "x": pytest.approx(math.radians(3.25)),
+                "y": pytest.approx(math.radians(13.0)),
+                "z": pytest.approx(math.radians(-2.6)),
+            },
+            "leftShoulder": {
+                "x": pytest.approx(math.radians(2.0)),
+                "y": pytest.approx(math.radians(1.0)),
+                "z": 0.0,
+            },
+            "neck": {
+                "x": pytest.approx(math.radians(1.75)),
+                "y": pytest.approx(math.radians(7.0)),
+                "z": pytest.approx(math.radians(-1.4)),
+            },
+            "rightShoulder": {
+                "x": pytest.approx(math.radians(2.0)),
+                "y": pytest.approx(math.radians(1.0)),
+                "z": 0.0,
+            },
+            "spine": {
+                "x": pytest.approx(math.radians(-3.0)),
+                "y": pytest.approx(math.radians(2.0)),
+                "z": pytest.approx(math.radians(4.0)),
+            },
+            "upperChest": {
+                "x": pytest.approx(math.radians(-0.1)),
+                "y": pytest.approx(math.radians(1.2)),
+                "z": 0.0,
+            },
+        },
+        "look_at": {"yaw": -15.0, "pitch": 7.5},
+        "expressions": {
+            "blinkLeft": 0.8,
+            "blinkRight": pytest.approx(0.1),
+            "aa": 0.4,
+            "happy": 0.0,
+            "sad": 0.25,
+        },
+        "auto_blink": False,
+    }
 
 
 # ── apply_frame ───────────────────────────────────────────────────────────────
@@ -404,11 +540,10 @@ def test_dispose_calls_widget_dispose():
 )
 def test_vrm_map_has_required_keys():
     data = load_vrm_map(_VRM_MAP_PATH)
-    assert data.get("renderer") == "vrm"
-    intent_map = data.get("intents", {})
+    assert data.raw.get("renderer") == "vrm"
     for key in ("head.yaw", "head.pitch", "eyes.x", "eyes.y",
                 "mouth.open", "eye.left.open", "eye.right.open"):
-        assert key in intent_map, f"vrm.json missing intent: {key}"
+        assert key in data.entries, f"vrm.json missing intent: {key}"
 
 
 @pytest.mark.skipif(
@@ -417,7 +552,7 @@ def test_vrm_map_has_required_keys():
 )
 def test_vrm_map_rest_pose_has_arm_bones():
     data = load_vrm_map(_VRM_MAP_PATH)
-    rest = data.get("rest_pose", {})
+    rest = data.rest_pose
     assert "leftUpperArm" in rest
     assert "rightUpperArm" in rest
 
@@ -428,7 +563,8 @@ def test_vrm_map_rest_pose_has_arm_bones():
 )
 def test_vrm_map_load_vrm_map_fallback_on_missing(tmp_path):
     result = load_vrm_map(tmp_path / "nonexistent.json")
-    assert result == {}
+    assert result.entries == {}
+    assert result.rest_pose == {}
 
 
 # ── factory integration ───────────────────────────────────────────────────────

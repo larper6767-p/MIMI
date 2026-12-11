@@ -76,6 +76,12 @@ section 7.
 | `breath` | 0..1 | |
 | `raw.<Name>` | passthrough | exact param name, no scale/sign/offset |
 
+The "physics-owned on this model" notes are **Live2D** notes from Step 0.
+On VRM, `chest.yaw`, `chest.pitch`, `shoulders.yaw`, and `shoulders.pitch` are
+writable normalized-bone targets (section 12). `face.*`, `eye.*.smile`,
+`mouth.tongue_out`, and `raw.*` remain outside the VRM map, so VRM
+capabilities do not advertise them.
+
 ---
 
 ## 3. Full parameter inventory and final mapping
@@ -485,3 +491,66 @@ pins the two maps together.
   of the intent contract. The VRM renderer should use spring bones + root
   inertia instead. The widget golden test pins the Step 2 additive writes,
   including hard drags beyond the intent ranges.
+
+---
+
+## 12. Step 12 VRM intent signs on MIMI2 (measured)
+
+`tests/test_vrm_intent_signs.py` loads MIMI2 through the real page, sends the
+same `rest_pose` and mapped `set_intents` commands as `VrmRenderer`, waits for
+real animation frames, and reads:
+
+- normalized-bone world positions (`head`, `neck`, `chest`, `upperChest`,
+  `spine`, shoulders, hands),
+- the head forward vector (`head` world quaternion × `(0,0,1)`),
+- the head up vector (`head` world quaternion × `(0,1,0)`),
+- `vrm.lookAt.getLookAtWorldDirection()`,
+- `vrm.expressionManager.getValue()`.
+
+Character axes: **+X is the character's left** (left hand is at +X), **+Y is
+up**, and the model faces +Z.  The test passes at ± values and verifies the
+sign flips; the table is the measured signed component, not a screenshot
+judgement.
+
+| Intent | Probe | + value | measured + | − value | measured − | Map result |
+|---|---|---:|---:|---:|---:|---|
+| `head.yaw` | head forward X | +20° | **+0.342020** | −20° | **−0.342020** | head/neck Y, sign +1, split 0.65/0.35 |
+| `head.pitch` | head forward Y | +20° | **+0.342020** | −20° | **−0.342020** | head/neck X, sign −1, split 0.65/0.35 |
+| `head.roll` | head up X | +20° | **+0.342020** | −20° | **−0.342020** | head/neck Z, sign −1, split 0.65/0.35 |
+| `body.yaw` | head forward X | +8° | **+0.139173** | −8° | **−0.139173** | spine Y, sign +1 |
+| `body.pitch` | head forward Y | +8° | **+0.139173** | −8° | **−0.139173** | spine X, sign −1 |
+| `body.roll` | head up X | +8° | **+0.139173** | −8° | **−0.139173** | spine Z, sign −1 |
+| `chest.yaw` | head forward X | +8° | **+0.139173** | −8° | **−0.139173** | chest/upperChest Y, sign +1, split 0.60/0.40 |
+| `chest.pitch` | head forward Y | +8° | **+0.139173** | −8° | **−0.139173** | chest/upperChest X, sign −1, split 0.60/0.40 |
+| `eyes.x` | lookAt direction X | +0.8 | **+0.406737** | −0.8 | **−0.406737** | lookAt yaw, sign +1, normalized ×30° |
+| `eyes.y` | lookAt direction Y | +0.8 | **+0.406737** | −0.8 | **−0.406737** | lookAt pitch, sign −1, normalized ×30° |
+| `shoulders.yaw` | hand world Z | +10° | left **−0.070590**, right **+0.017938** | −10° | left **+0.017938**, right **−0.070590** | left/rightShoulder Y, sign +1 |
+| `shoulders.pitch` | hand world Z | +10° | both **−0.105351** | −10° | both **+0.052699** | left/rightShoulder X, sign +1 |
+| `breath` | head forward Y | 0.0 | **−0.026177** | 1.0 | **+0.026177** | upperChest X, sign −1, centre 0.5, scale 3° |
+
+Expression and blink measurements:
+
+| Intent | Input | Measured result |
+|---|---|---|
+| `eye.left.open` | `1.0` → `0.2` | `blinkLeft` **0.0 → 0.8** (inverted, clamped) |
+| `eye.right.open` | `1.0` → `0.2` | `blinkRight` **0.0 → 0.8** (inverted, clamped) |
+| `mouth.open` | `0.0` → `0.8` | `aa` **0.0 → 0.8** |
+| `mouth.smile` | `+1.0` | `happy` **1.0**, `sad` **0.0** |
+| `mouth.smile` | `−0.6` | `happy` **0.0**, `sad` **0.3** (negative half-weight) |
+
+The rest-pose + intent composition was checked separately: after `head.yaw =
++20°` the head forward X stayed **+0.342020** through **30** more
+`vrm.update(1/60)` calls (zero drift), and the left hand stayed at
+**y = +0.994805 m**, so the A-pose rest rotations were still applied.
+
+Three-vrm 3.6.1 in this checkout has no `autoBlink` property.  The page still
+sets `expressionManager.autoBlink` (or `vrm.autoBlink.enabled`) when a future
+three-vrm exposes one, and tracks the state as `window.vrmAutoBlinkEnabled`:
+it is **false only while an `eye.*.open` intent is present** and returns to
+**true** on the next pose without blink intents.  That is the hook Step 14's
+blink controller will use.
+
+Capabilities now report only the intersection of the map and the loaded
+model's real targets (bones, expressions, lookAt), not the full map vocabulary.
+Before the `loaded` event the set is empty.  Moods are still raw VRM presets
+until Step 14.

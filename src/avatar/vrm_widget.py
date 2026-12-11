@@ -131,12 +131,15 @@ class VrmWidget(QWebEngineView):
         self,
         additive: Mapping[str, float] | None = None,
         override: Mapping[str, float] | None = None,
+        pose: Mapping[str, Any] | None = None,
     ) -> None:
         payload: dict[str, Any] = {}
         if additive is not None:
             payload["additive"] = dict(additive)
         if override is not None:
             payload["override"] = dict(override)
+        if pose is not None:
+            payload["pose"] = dict(pose)
         self._send(Command.create("set_intents", **payload))
 
     def set_mood(self, mood: str) -> None:

@@ -48,6 +48,12 @@ def test_load_model_round_trips_as_json() -> None:
         ("set_intents", {
             "additive": {"head.yaw": 8.0, "eyes.x": 0.4},
             "override": {"mouth.open": 0.5},
+            "pose": {
+                "bones": {"head": {"x": 0.0, "y": 0.1, "z": 0.0}},
+                "look_at": {"yaw": 0.4, "pitch": 0.0},
+                "expressions": {"aa": 0.5},
+                "auto_blink": False,
+            },
         }),
         ("set_mood", {"mood": "joyful"}),
         ("set_expression", {"name": "happy", "weight": 0.75}),
@@ -141,6 +147,21 @@ def test_expression_weight_is_ratio_limited() -> None:
 def test_intent_maps_must_contain_numbers() -> None:
     with pytest.raises(ProtocolError, match="field 'additive'"):
         Command.create("set_intents", additive={"head.yaw": "eight"})
+
+
+def test_intent_pose_is_validated() -> None:
+    with pytest.raises(ProtocolError, match="unknown pose"):
+        Command.create("set_intents", pose={"bones": {}, "nope": 1})
+    with pytest.raises(ProtocolError, match="unknown axis"):
+        Command.create(
+            "set_intents", pose={"bones": {"head": {"w": 1.0}}}
+        )
+    with pytest.raises(ProtocolError, match="field 'pose'"):
+        Command.create(
+            "set_intents", pose={"bones": {"head": {"x": math.nan}}}
+        )
+    with pytest.raises(ProtocolError, match="field 'pose'"):
+        Command.create("set_intents", pose={"auto_blink": 1})
 
 
 def test_hit_position_must_be_three_numbers() -> None:

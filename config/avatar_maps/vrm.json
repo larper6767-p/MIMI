@@ -1,24 +1,59 @@
 {
-  "_comment": "VRM intent map. Same sign conventions as live2d.json: yaw +=character's left, pitch +=chin up/rotate back, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Bone targets use three-vrm humanoid names. Signs for MIMI2.vrm to be measured in Step 12 with Playwright screenshots; all entries here are correct-direction placeholders. mouth.open -> 'aa' preset, mouth.smile -> 'happy'(+)/'sad'(-). eye.*.open drives blink* inverted (1-value, clamped 0..1). breath is a small upperChest pitch. Step 13 will update this comment with measured signs.",
+  "_comment": "VRM intent map, measured on MIMI2.vrm in Step 12. Semantic conventions are unchanged: yaw +=character's left, pitch +=chin up/rotate back, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Bone targets use normalized three-vrm humanoid names. Signs below were measured numerically (world bone positions, head forward/up vectors, lookAt direction) at +/- values, not guessed. Head yaw/pitch/roll split 65% head + 35% neck; chest splits 60% chest + 40% upperChest. eyes.x/y are normalized -1..1 and scale to +/-30 degrees of lookAt yaw/pitch. mouth.open -> 'aa'; mouth.smile -> 'happy' (+), 'sad' (- at half weight). eye.*.open drives blink* inverted (1 - open, clamped 0..1). breath maps 0..1 around its 0.5 centre to a small upperChest pitch; it is not a signed intent. raw.<Param> intents are not applicable to VRM and are dropped. Python converts measured degree offsets to radians and JS adds them on top of rest_pose every frame before vrm.update(dt).",
   "renderer": "vrm",
   "intents": {
-    "head.yaw":        { "bone": "head",        "axis": "y", "sign":  1.0 },
-    "head.pitch":      { "bone": "head",        "axis": "x", "sign":  1.0 },
-    "head.roll":       { "bone": "head",        "axis": "z", "sign": -1.0 },
-    "body.yaw":        { "bone": "spine",       "axis": "y", "sign":  1.0 },
-    "body.pitch":      { "bone": "spine",       "axis": "x", "sign":  1.0 },
-    "body.roll":       { "bone": "spine",       "axis": "z", "sign": -1.0 },
-    "chest.yaw":       { "bone": "chest",       "axis": "y", "sign":  1.0 },
-    "chest.pitch":     { "bone": "chest",       "axis": "x", "sign":  1.0 },
-    "shoulders.yaw":   { "bone": "upperArm",    "axis": "y", "sign":  1.0, "bilateral": true },
-    "shoulders.pitch": { "bone": "upperArm",    "axis": "z", "sign":  1.0, "bilateral": true },
-    "eyes.x":          { "lookat": "yaw",       "sign":  1.0 },
-    "eyes.y":          { "lookat": "pitch",     "sign":  1.0 },
+    "head.yaw": {
+      "bones": [
+        { "bone": "head", "axis": "y", "sign": 1.0, "weight": 0.65 },
+        { "bone": "neck", "axis": "y", "sign": 1.0, "weight": 0.35 }
+      ]
+    },
+    "head.pitch": {
+      "bones": [
+        { "bone": "head", "axis": "x", "sign": -1.0, "weight": 0.65 },
+        { "bone": "neck", "axis": "x", "sign": -1.0, "weight": 0.35 }
+      ]
+    },
+    "head.roll": {
+      "bones": [
+        { "bone": "head", "axis": "z", "sign": -1.0, "weight": 0.65 },
+        { "bone": "neck", "axis": "z", "sign": -1.0, "weight": 0.35 }
+      ]
+    },
+    "body.yaw":   { "bone": "spine", "axis": "y", "sign": 1.0 },
+    "body.pitch": { "bone": "spine", "axis": "x", "sign": -1.0 },
+    "body.roll":  { "bone": "spine", "axis": "z", "sign": -1.0 },
+    "chest.yaw": {
+      "bones": [
+        { "bone": "chest", "axis": "y", "sign": 1.0, "weight": 0.6 },
+        { "bone": "upperChest", "axis": "y", "sign": 1.0, "weight": 0.4 }
+      ]
+    },
+    "chest.pitch": {
+      "bones": [
+        { "bone": "chest", "axis": "x", "sign": -1.0, "weight": 0.6 },
+        { "bone": "upperChest", "axis": "x", "sign": -1.0, "weight": 0.4 }
+      ]
+    },
+    "shoulders.yaw": {
+      "bones": [
+        { "bone": "leftShoulder", "axis": "y", "sign": 1.0 },
+        { "bone": "rightShoulder", "axis": "y", "sign": 1.0 }
+      ]
+    },
+    "shoulders.pitch": {
+      "bones": [
+        { "bone": "leftShoulder", "axis": "x", "sign": 1.0 },
+        { "bone": "rightShoulder", "axis": "x", "sign": 1.0 }
+      ]
+    },
+    "eyes.x":          { "lookat": "yaw",   "sign":  1.0, "scale": 30.0 },
+    "eyes.y":          { "lookat": "pitch", "sign": -1.0, "scale": 30.0 },
     "eye.left.open":   { "expression": "blinkLeft",  "invert": true },
     "eye.right.open":  { "expression": "blinkRight", "invert": true },
     "mouth.open":      { "expression": "aa",    "sign":  1.0 },
     "mouth.smile":     { "expression_bipolar":  { "pos": "happy", "neg": "sad", "neg_scale": 0.5 } },
-    "breath":          { "bone": "upperChest",  "axis": "x", "sign":  0.3 }
+    "breath":          { "bone": "upperChest", "axis": "x", "sign": -1.0, "center": 0.5, "scale": 3.0 }
   },
   "rest_pose": {
     "_comment": "Applied to normalized bones after model load, then re-applied before every vrm.update() so humanoid.update() cannot overwrite it. Uses anatomical sign conventions. Angles in degrees; Python converts them to radians before the JSON command. Upper arms are lowered from T-pose to a relaxed A-pose: shoulders.pitch (upperArm Z-axis) is rotated down. Character's own left and right are mirrored symmetrically.",

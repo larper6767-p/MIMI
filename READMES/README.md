@@ -120,7 +120,7 @@ moves or resizes the model window.
 │   ├── memory/                JSON + ChromaDB vector-store adapters
 │   ├── emotion/               expressions, mood delivery, sound scripts
 │   ├── vision/                on-demand screen capture
-│   ├── avatar/                renderer protocol, semantic intents, VRM web protocol/widget
+│   ├── avatar/                renderer protocol, semantic intents, VRM map/renderer/protocol/widget
 │   ├── live2d_face.py         Live2D renderer
 │   ├── behavior_state.py      pure internal-state model
 │   └── behavior_director.py   motion/gaze/blink director
