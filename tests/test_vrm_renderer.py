@@ -65,6 +65,7 @@ class FakeVrmWidget:
         self.ready = _Signal(self._ready_cbs)
         self.loaded = _Signal(self._loaded_cbs)
         self.error = _Signal(self._error_cbs)
+        self.model_bounds = _Signal([])
 
     def _record(self, name, *args, **kwargs):
         self.calls.append((name, args, kwargs))
@@ -351,20 +352,46 @@ def test_set_intents_forwarded_to_widget():
     assert pose["auto_blink"] is True
 
 
-def test_feed_cursor_normalizes_pixels_to_look_at_intents():
-    renderer, widget = _make_renderer()
+def test_feed_cursor_blends_into_next_intent_frame():
+    now = [100.0]
+
+    def clock() -> float:
+        return now[0]
+
+    renderer, widget = _make_renderer(
+        clock=clock,
+        behavior_director_enabled=False,
+        idle_enabled=False,
+    )
     widget.fire_ready()
     widget.fire_loaded(_SAMPLE_LOADED_CAPS)
 
     renderer.feed_cursor(400, 0)
+    assert not [c for c in widget.calls if c[0] == "set_intents"]
+
+    for _ in range(30):
+        now[0] += 1.0 / 30.0
+        renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
-    assert kw["override"] == {"eyes.x": 1.0, "eyes.y": 1.0}
-    assert kw["pose"]["look_at"] == {"yaw": 30.0, "pitch": -30.0}
+    assert kw["additive"]["eyes.x"] == pytest.approx(1.0, abs=1e-3)
+    assert kw["additive"]["eyes.y"] == pytest.approx(1.0, abs=1e-3)
+    assert kw["pose"]["look_at"] == {
+        "yaw": pytest.approx(30.0, abs=1e-2),
+        "pitch": pytest.approx(-30.0, abs=1e-2),
+    }
 
     renderer.feed_cursor(200, 300)
+    for _ in range(60):
+        now[0] += 1.0 / 30.0
+        renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
-    assert kw["override"] == {"eyes.x": 0.0, "eyes.y": 0.0}
-    assert kw["pose"]["look_at"] == {"yaw": 0.0, "pitch": 0.0}
+    additive = kw["additive"] or {}
+    assert additive.get("eyes.x", 0.0) == pytest.approx(0.0, abs=1e-3)
+    assert additive.get("eyes.y", 0.0) == pytest.approx(0.0, abs=1e-3)
+    assert kw["pose"]["look_at"] == {
+        "yaw": pytest.approx(0.0, abs=1e-2),
+        "pitch": pytest.approx(0.0, abs=1e-2),
+    }
 
 
 def test_intent_stream_sends_golden_set_intents_command():
@@ -498,12 +525,38 @@ def test_body_disabled_suppresses_apply_body_actions():
     assert not gesture_calls
 
 
-def test_body_enabled_allows_apply_body_actions():
-    renderer, widget = _make_renderer(body_enabled=True)
-    renderer.apply_body_actions([{"kind": "gesture", "name": "nod"}])
-    gesture_calls = [c for c in widget.calls if c[0] == "play_gesture"
-                     and c[1][0] == "nod"]
-    assert gesture_calls
+def test_body_enabled_queues_timed_intent_offsets():
+    now = [100.0]
+
+    def clock() -> float:
+        return now[0]
+
+    renderer, widget = _make_renderer(
+        clock=clock,
+        body_enabled=True,
+        behavior_director_enabled=False,
+        idle_enabled=False,
+    )
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    renderer.apply_body_actions(
+        [
+            {
+                "kind": "gesture",
+                "name": "nod",
+                "intents": {"head.pitch": 6.0},
+                "duration": 0.6,
+            }
+        ]
+    )
+    assert renderer._actions
+    now[0] += 0.2
+    renderer._tick()
+    kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
+    assert kw["additive"]["head.pitch"] == pytest.approx(6.0)
+    # Timed actions are intent offsets, not out-of-band gesture commands.
+    assert not [c for c in widget.calls if c[0] == "play_gesture"
+                and c[1][0] == "nod"]
 
 
 # ── snapshot publisher / body log ─────────────────────────────────────────────

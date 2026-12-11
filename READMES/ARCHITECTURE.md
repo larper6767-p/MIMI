@@ -132,8 +132,8 @@ renderer-specific imports only when a renderer is requested.
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
-| `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info signals |
-| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
+| `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info/model_bounds signals |
+| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, runs the animated intent loop, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
 
 ### Intent layer
 
@@ -259,6 +259,18 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   `Pet` uses the renderer's `widget` property for Qt geometry and mouse
   tracking; those calls are not part of the `AvatarRenderer` protocol.  The
   factory selects `vrm -> live2d -> sprite`.
+- After `loaded`, `VrmRenderer` starts a `QTimer` at the configured FPS.  Each
+  tick composes one frame in this order: behavior director + blink, timed
+  body-action/gesture offsets, lip sync, then eased cursor gaze.  The result
+  is clamped by `VrmMap` and sent as exactly one `set_intents` command.  The
+  director reuses `BehaviorDirector`/`BehaviorState`, blink reuses
+  `BlinkController`, and lip sync reuses `LipSyncTracker`; nothing is
+  duplicated in the VRM path.
+- `hit_test()` uses the model's projected screen-space bounding box.  The page
+  emits `model_bounds` after load/resize and with each `frame_info` heartbeat;
+  `VrmWidget` forwards it as a Qt signal.  This rejects clicks in transparent
+  space without a synchronous WebGL readback.  Bone-accurate hit zones are
+  Step 15.
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.

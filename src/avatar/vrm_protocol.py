@@ -9,7 +9,7 @@ Python -> JS commands:
     set_frame, set_fps, dispose
 
 JS -> Python events:
-    ready, loaded, error, hit, frame_info
+    ready, loaded, error, hit, frame_info, model_bounds
 """
 
 from __future__ import annotations
@@ -262,6 +262,15 @@ _EVENT_SCHEMA: dict[
             "width": _positive_number,
             "height": _positive_number,
         },
+    ),
+    "model_bounds": (
+        {
+            "x": _nonnegative_number,
+            "y": _nonnegative_number,
+            "width": _nonnegative_number,
+            "height": _nonnegative_number,
+        },
+        {},
     ),
 }
 

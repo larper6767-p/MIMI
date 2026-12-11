@@ -83,6 +83,12 @@ def test_all_command_types_validate(kind: str, payload: dict) -> None:
             "width": 600.0,
             "height": 900.0,
         }),
+        ("model_bounds", {
+            "x": 120.0,
+            "y": 40.0,
+            "width": 360.0,
+            "height": 820.0,
+        }),
     ],
 )
 def test_all_event_types_validate(kind: str, payload: dict) -> None:

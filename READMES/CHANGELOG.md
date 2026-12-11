@@ -5,6 +5,40 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 12b: animated VRM intent loop
+
+The VRM path now animates in `run.bat` instead of showing a static pose.
+`VrmRenderer` owns a `QTimer` at the configured FPS; each tick composes one
+intent frame and sends exactly one `set_intents` command.
+
+- Director layer reuses `BehaviorDirector` and the shared `BehaviorState`:
+  liveliness, idle/blink, speaking, mood, and its additive/override intents
+  match the Live2D path.  Blink reuses `BlinkController` to drive
+  `eye.left.open` / `eye.right.open`.
+- Timed body actions reuse the configured look/gesture/wink intents and
+  Live2D's 0.12 s fade envelope; touch gestures route through
+  `BehaviorDirector.touch_gesture()`.
+- Lip sync plays the stored envelope against wall-clock time from
+  `note_speech_start`, honours `lip_sync_offset_ms`, and drives `mouth.open`
+  plus a small mood-coloured `mouth.smile` tint.
+- Cursor gaze is stored and eased into the frame (never sent immediately).
+- `hit_test()` now uses the model's screen-space bounding box, reported by the
+  page as a `model_bounds` event after load/resize and in `frame_info`.
+- Added `tests/test_vrm_animation.py` with a fake clock and widget: one
+  command per tick, idle drift, blinks reaching the eye expressions, the mouth
+  following and closing after its envelope, and a timed nod returning to rest.
+
+Manual `run.bat` check with `"renderer": "vrm"`:
+
+1. She breathes and sways gently, with occasional blinks.
+2. Moving the cursor turns her eyes smoothly toward it.
+3. While speaking, her mouth follows the audio envelope and closes after each
+   sentence; her head gives a small nod at sentence start.
+4. Touch/body-tag reactions (nod, look, wink, touch gestures) move and then
+   return to rest instead of snapping or sticking.
+5. Clicking her body reacts; clicking transparent space around the model does
+   not.
+
 ## 2026-12 - VRM Phase 2, Step 12: intent mapping with measured signs
 
 Semantic intents now drive MIMI2's normalized bones, lookAt, and expressions.
