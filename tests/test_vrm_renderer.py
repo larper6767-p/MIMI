@@ -2,11 +2,8 @@
 
 All tests run against a fake VrmWidget bridge — no browser, no model file, no
 Qt event loop is required.  The ``gui`` mark is applied because VrmWidget
-imports PySide6.
-
-A separate ``test_vrm_renderer_headless_imports`` check verifies that
-``avatar.vrm_renderer`` and ``avatar.vrm_map`` are importable in a bare
-environment (no Qt).
+imports PySide6.  The real numeric arm-position check is the slow Playwright
+test in ``test_vrm_rest_pose_numeric.py``.
 """
 
 from __future__ import annotations
@@ -31,7 +28,11 @@ pytestmark = pytest.mark.gui
 
 pytest.importorskip("PySide6")
 
-from avatar.vrm_renderer import VrmRenderer, load_vrm_map  # noqa: E402
+from avatar.vrm_renderer import (  # noqa: E402
+    VrmRenderer,
+    build_rest_pose_args,
+    load_vrm_map,
+)
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -112,10 +113,10 @@ _SAMPLE_LOADED_CAPS = {
                       "leftLowerArm", "rightLowerArm",
                       "leftHand", "rightHand"],
     "expressions": [
+        # MIMI2 has 14 expressions: VRM 1.0 presets minus lookUp/Down/Left/Right
         "happy", "angry", "sad", "relaxed", "surprised",
         "aa", "ih", "ou", "ee", "oh",
         "blink", "blinkLeft", "blinkRight",
-        "lookUp", "lookDown", "lookLeft", "lookRight",
         "neutral",
     ],
     "hasLookAt": True,
@@ -158,7 +159,7 @@ def test_capabilities_after_loaded_event():
     assert caps.supports_motion_files is False
     assert caps.meta["spring_bone_count"] == 42
     assert abs(caps.meta["height"] - 1.65) < 1e-6
-    # All 18 preset expressions should be in the list.
+    # All 14 MIMI2 preset expressions should be in the list.
     assert set(_SAMPLE_LOADED_CAPS["expressions"]) <= set(caps.expressions)
 
 
@@ -222,6 +223,27 @@ def test_rest_pose_angles_are_radians():
     # 65 degrees in radians is ~1.134; value must not still be 65
     assert abs(left_z) < math.pi  # always < π (180 deg)
     assert abs(left_z) > 0.5      # and meaningfully non-zero
+
+
+@pytest.mark.skipif(
+    not _VRM_MAP_PATH.exists(),
+    reason="config/avatar_maps/vrm.json not present",
+)
+def test_rest_pose_command_matches_shared_builder():
+    """VrmRenderer and the preview/test share one degree-to-radian builder."""
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    gesture_calls = [(c[1][0], c[2].get("args"))
+                     for c in widget.calls if c[0] == "play_gesture"]
+    rest = next(args for name, args in gesture_calls if name == "rest_pose")
+    assert rest["bones"] == build_rest_pose_args(load_vrm_map(_VRM_MAP_PATH))
+
+
+def test_renderer_exposes_widget_for_qt_layout():
+    """Pet needs the real QWidget for setGeometry/x/y/mouse tracking."""
+    renderer, widget = _make_renderer()
+    assert renderer.widget is widget
 
 
 # ── no-op methods ─────────────────────────────────────────────────────────────
@@ -450,19 +472,19 @@ def test_factory_unknown_renderer_returns_none():
 
 @pytest.mark.skipif(not _MIMI2.exists(), reason="MIMI2.vrm not present")
 def test_mimi2_expressions_are_only_presets():
-    """MIMI2 ships only the 18 VRM preset expressions; no custom blush/tears.
+    """MIMI2 ships only 14 VRM preset expressions; no custom blush/tears.
 
     This test documents the finding so Step 13's requires-filtering is
     understood: fx that require blush/tears/etc. will be silently dropped
-    for this model.
+    for this model. The 14 presets are the VRM 1.0 set minus the look*
+    expressions (lookUp/lookDown/lookLeft/lookRight).
     """
-    # The 18 expressions reported by the JS loaded event (from manual check).
+    # The 14 expressions reported by the JS loaded event (from manual check).
     reported_by_js = set(_SAMPLE_LOADED_CAPS["expressions"])
     custom = reported_by_js - {
         "happy", "angry", "sad", "relaxed", "surprised",
         "aa", "ih", "ou", "ee", "oh",
         "blink", "blinkLeft", "blinkRight",
-        "lookUp", "lookDown", "lookLeft", "lookRight",
         "neutral",
     }
     assert custom == set(), (

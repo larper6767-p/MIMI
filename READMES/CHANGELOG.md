@@ -5,6 +5,56 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Steps 11-11c: VrmRenderer and rest-pose verification
+
+Step 11 implements the VRM renderer as an `AvatarRenderer`; Step 11c replaces
+the screenshot-only check with a numeric one and makes the preview use the
+same path as the app.
+
+- Added `src/avatar/vrm_renderer.py`: `VrmRenderer` wraps `VrmWidget`, loads
+  the model after the page is ready, implements every `AvatarRenderer`
+  method, and sends the configured rest pose when the `loaded` event arrives.
+- Added `config/avatar_maps/vrm.json`: intent placeholders plus the rest pose.
+  The upper arms use z **-65/+65 degrees** and the lower arms **-8/+8
+  degrees**; Python converts them to radians for JS.
+- `avatar/factory.py` now builds `vrm -> live2d -> sprite`, and `app.py`
+  selects the renderer from `config/avatar.json`.
+- `web/vrm/avatar.js` applies the rest pose to **normalized** humanoid bones
+  and re-applies it before every `vrm.update(dt)`, so `humanoid.update()` cannot
+  overwrite the base pose.
+- `tools/vrm_preview.py` now constructs `VrmRenderer` instead of using the bare
+  `VrmWidget`, so the preview shows the same rest pose as the app.
+- Fixed the Step 11 app wiring found by the Step 11c manual check: `Pet` now
+  uses `VrmRenderer.widget` for `setGeometry`, `x`/`y`, and mouse tracking.
+  Before this, `run.bat` with `"renderer": "vrm"` crashed with
+  `AttributeError: 'VrmRenderer' object has no attribute 'setMouseTracking'`.
+- Replaced `test_vrm_rest_pose_screenshot.py` with
+  `tests/test_vrm_rest_pose_numeric.py`. It sends the exact `rest_pose`
+  command that `VrmRenderer` sends, waits for 8 animation frames, reads
+  normalized-bone world positions through `getWorldPosition()`, and calls
+  `vrm.update(1/60)` 30 more times. Measured on MIMI2:
+  - leftUpperArm `(+0.107221, +1.437727, -0.026347)`
+  - leftHand `(+0.278227, +0.994805, -0.026326)`
+  - rightUpperArm `(-0.107221, +1.437727, -0.026347)`
+  - rightHand `(-0.278227, +0.994805, -0.026326)`
+  - vertical drop **0.442922 m** on each side; left hand and left upper arm
+    have the same X sign; max drift after 30 updates **0.000e+00 m**.
+- Fixed the stale `rest_pose._comment` ("Applied once") to describe the
+  actual per-frame re-application.
+
+Known issues deliberately deferred to later steps:
+
+- `VrmRenderer.capabilities()` currently advertises every intent in the map,
+  but `web/vrm/avatar.js` ignores `set_intents` until Step 12. Do not treat
+  those intents as live yet; Step 12 must make capabilities match the JS.
+- The capability moods are the raw VRM preset set
+  (`happy/angry/sad/relaxed/surprised/neutral`), not Evelyn's mood vocabulary.
+  Step 14 must map the app's moods onto the VRM presets.
+
+Full gate at the end of Step 11c: **1123 passed, 2 skipped, 1 deselected
+(slow)** in the project venv.  The slow numeric test passed separately:
+**1 passed**, with the numbers above.
+
 ## 2026-12 - VRM Phase 2, Step 10: web renderer skeleton
 
 Step 10 adds a standalone WebEngine/three.js VRM renderer.  It is not wired
@@ -30,7 +80,7 @@ into the companion loop yet; Step 11 will connect it to the avatar protocol.
   closes it.
 - Added the author-owned `characters/MIMI2.vrm` (VRM 1.0, 22.7 MB) for free
   distribution in this open-source repository.  VRM files are not ignored;
-  binary model files are marked `binary` in `.gitattributes`.
+  Step 10b tracks `*.vrm` with Git LFS in `.gitattributes`.
 - No new Python dependency was needed: `PySide6` 6.12.0 already pulls in
   `PySide6_WebEngine` 6.12.0.140, and `PySide6.QtWebEngineWidgets` imports
   successfully in the venv.

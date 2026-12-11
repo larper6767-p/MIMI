@@ -21,7 +21,7 @@
     "breath":          { "bone": "upperChest",  "axis": "x", "sign":  0.3 }
   },
   "rest_pose": {
-    "_comment": "Applied once after model load. Uses anatomical sign conventions. Angles in degrees. Upper arms lowered from T-pose to a relaxed A-pose: shoulders.pitch (upperArm Z-axis) rotated down. Character's own left and right are mirrored symmetrically.",
+    "_comment": "Applied to normalized bones after model load, then re-applied before every vrm.update() so humanoid.update() cannot overwrite it. Uses anatomical sign conventions. Angles in degrees; Python converts them to radians before the JSON command. Upper arms are lowered from T-pose to a relaxed A-pose: shoulders.pitch (upperArm Z-axis) is rotated down. Character's own left and right are mirrored symmetrically.",
     "leftUpperArm":  { "z": -65.0 },
     "rightUpperArm": { "z":  65.0 },
     "leftLowerArm":  { "z":  -8.0 },

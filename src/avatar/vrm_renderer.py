@@ -24,7 +24,7 @@ from avatar.renderer import AvatarRenderer, Capabilities
 from avatar.vrm_widget import VrmWidget
 from core.framing import Frame
 
-__all__ = ["VrmRenderer", "load_vrm_map"]
+__all__ = ["VrmRenderer", "build_rest_pose_args", "load_vrm_map"]
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,35 @@ def load_vrm_map(path: str | Path | None = None) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("[vrm] could not load map %s: %s", p, exc)
     return {}
+
+
+def build_rest_pose_args(
+    map_data: Mapping[str, Any],
+) -> dict[str, dict[str, float]]:
+    """Convert a map's degree-based ``rest_pose`` into radians for JS.
+
+    This is the exact payload that ``VrmRenderer`` sends in the
+    ``play_gesture`` / ``rest_pose`` command.  Keeping it in one place lets
+    the preview and the Playwright test exercise the same values as the app.
+    """
+    rest = map_data.get("rest_pose")
+    if not isinstance(rest, dict):
+        return {}
+    pose: dict[str, dict[str, float]] = {}
+    for bone, axes in rest.items():
+        if not isinstance(bone, str) or bone.startswith("_"):
+            continue
+        if not isinstance(axes, dict):
+            continue
+        converted: dict[str, float] = {}
+        for axis, deg in axes.items():
+            try:
+                converted[str(axis)] = math.radians(float(deg))
+            except (TypeError, ValueError):
+                continue
+        if converted:
+            pose[bone] = converted
+    return pose
 
 
 class VrmRenderer:
@@ -124,12 +153,21 @@ class VrmRenderer:
         logger.error("[vrm] error: %s%s", message, f" — {detail}" if detail else "")
 
     def _build_capabilities(self, raw: dict[str, Any]) -> Capabilities:
-        """Translate the ``loaded`` event payload into ``Capabilities``."""
+        """Translate the ``loaded`` event payload into ``Capabilities``.
+
+        Known Step 11 issue: this reports the map's full intent vocabulary,
+        but ``web/vrm/avatar.js`` ignores ``set_intents`` until Step 12.
+        Step 12 must make this match what JS actually applies.  The mood
+        list is also the raw VRM preset set, not Evelyn's mood vocabulary;
+        Step 14 must map the app's moods onto it.
+        """
         map_intents = set(self._map.get("intents", {}).keys())
-        # Only expose intents the map actually knows about.
+        # Known issue: map vocabulary only; JS does not apply intents until
+        # Step 12.  Do not treat these as live capabilities yet.
         return Capabilities(
             renderer="vrm",
             model_id=self._model_id,
+            # Known issue: raw VRM presets, not Evelyn's moods (Step 14).
             moods=["happy", "angry", "sad", "relaxed", "surprised", "neutral"],
             expressions=self._expressions,
             intents=map_intents,
@@ -151,26 +189,10 @@ class VrmRenderer:
         """Send rest-pose bone rotations to JS after model load.
 
         The rest_pose section of vrm.json uses anatomical names
-        (leftUpperArm, rightUpperArm, …) and degrees.  JS converts to radians.
+        (leftUpperArm, rightUpperArm, …) and degrees.  Python converts them to
+        radians before sending; JS re-applies the pose before every update.
         """
-        rest = self._map.get("rest_pose")
-        if not isinstance(rest, dict):
-            return
-        pose: dict[str, Any] = {}
-        for bone, axes in rest.items():
-            if bone.startswith("_"):
-                continue
-            if not isinstance(axes, dict):
-                continue
-            # Convert each axis value from degrees to radians for three.js.
-            converted = {}
-            for axis, deg in axes.items():
-                try:
-                    converted[axis] = math.radians(float(deg))
-                except (TypeError, ValueError):
-                    continue
-            if converted:
-                pose[bone] = converted
+        pose = build_rest_pose_args(self._map)
         if pose:
             self._widget.play_gesture("rest_pose", args={"bones": pose})
             logger.debug("[vrm] rest pose sent: %d bones", len(pose))

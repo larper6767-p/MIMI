@@ -1,8 +1,8 @@
 """Qt WebEngine host for the VRM web renderer (Phase 2, Step 10).
 
 The widget is intentionally thin: it hosts ``web/vrm``, exposes a QWebChannel
-bridge, and translates the pure-Python protocol into signals.  Avatar intent
-translation and the ``AvatarRenderer`` implementation arrive in Step 11.
+bridge, and translates the pure-Python protocol into signals.  ``VrmRenderer``
+(Step 11) wraps it with the ``AvatarRenderer`` implementation and rest pose.
 """
 
 from __future__ import annotations
