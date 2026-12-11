@@ -158,15 +158,27 @@ native parameter exists in the model and is not physics-owned.
 capabilities:
 
 - moods must be present in `caps.moods`;
+- disabled fx/look/gesture actions are omitted;
 - fx/look/gesture actions must satisfy `action_available()`;
 - `action_requires()` uses an explicit `requires` block when present, otherwise
   derives requirements from the action's intents, native params, or expression;
 - `extract_tags(..., caps=...)` is the parser backstop, so a tag the renderer
   cannot perform is dropped even if it reaches the parser.
 
-Passing `caps=None` keeps the historical prompt byte-for-byte.  The parser
-backstop is deliberately not circular: it checks the action's declared
-requirements against the renderer's reported intents/params/expressions.
+Passing `caps=None` keeps the historical prompt byte-for-byte for an unchanged
+table.  The parser backstop is deliberately not circular: it checks the
+action's declared requirements against the renderer's reported
+intents/params/expressions.
+
+### Reloading body actions
+
+`body_tags.reload_body_actions()` drops the cached `BodyActions` and reloads
+`config/body_actions.json`; `BodyActions.__init__` re-expands exp3 expression
+references.  `PetCompanion.reload_body_actions(caps)` is the app-facing entry
+point: it stores the current or new renderer capabilities, rebuilds the BODY
+prompt, and the next per-reply `StreamingTagParser` uses the new action table
+and capabilities.  "Reload personality" calls it now; the Phase 2 model
+hot-swap will call the same function after loading a renderer.
 
 ### Physics-owned rule
 
