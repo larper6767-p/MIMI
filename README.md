@@ -1,7 +1,9 @@
 # Evelyn
 
+**Model credit:** MIMI2 by BORI, made in VRoid Studio.
+
 Evelyn is a desktop AI companion with voice input, an LLM brain, text-to-speech,
-persistent memory, and a Live2D/sprite pet.
+persistent memory, and a Live2D/VRM/sprite pet.
 
 ## Start here
 
