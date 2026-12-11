@@ -21,6 +21,7 @@ let lastRenderAt = 0;
 let frames = 0;
 let lastInfoAt = performance.now();
 let lastFrameAt = performance.now();
+let restPose = {};
 
 function sendEvent(type, payload = {}) {
   const text = JSON.stringify({ type, ...payload });
@@ -155,6 +156,7 @@ function modelCapabilities(model) {
 
 function disposeModel() {
   if (!vrm) return;
+  restPose = {};
   scene.remove(vrm.scene);
   try {
     VRMUtils.deepDispose(vrm.scene);
@@ -195,6 +197,7 @@ function loadModel(command) {
       }
 
       vrm = loaded;
+      window.vrm = vrm;  // Expose for Playwright tests
       if (vrm.meta && String(vrm.meta.metaVersion) === '0') {
         VRMUtils.rotateVRM0(vrm);
       }
@@ -223,24 +226,48 @@ function loadModel(command) {
   );
 }
 
-// Degree-to-radian helper (values arrive as radians from Python already).
+// Apply rest pose + intent offsets as BASE before vrm.update() each frame.
+// Uses normalized bones (not raw) so humanoid.update() doesn't overwrite.
 function applyRestPose(bones) {
   if (!vrm || !vrm.humanoid) return;
+  restPose = {};
   for (const [boneName, axes] of Object.entries(bones || {})) {
     try {
-      const node = vrm.humanoid.getRawBoneNode(boneName);
-      if (!node) { console.debug('[vrm] rest_pose: bone not found:', boneName); continue; }
-      if (typeof axes.x === 'number') node.rotation.x = axes.x;
-      if (typeof axes.y === 'number') node.rotation.y = axes.y;
-      if (typeof axes.z === 'number') node.rotation.z = axes.z;
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) {
+        console.debug('[vrm] rest_pose: normalized bone not found:', boneName);
+        continue;
+      }
+      const stored = { x: 0, y: 0, z: 0 };
+      if (typeof axes.x === 'number') stored.x = axes.x;
+      if (typeof axes.y === 'number') stored.y = axes.y;
+      if (typeof axes.z === 'number') stored.z = axes.z;
+      restPose[boneName] = stored;
+      node.rotation.x = stored.x;
+      node.rotation.y = stored.y;
+      node.rotation.z = stored.z;
       node.rotation.order = 'XYZ';
-      node.updateMatrixWorld(true);
     } catch (err) {
       console.warn('[vrm] rest_pose bone error:', boneName, err);
     }
   }
-  if (vrm.update) vrm.update(0);
-  console.log('[vrm] rest pose applied to', Object.keys(bones || {}).length, 'bones');
+  console.log('[vrm] rest pose stored:', Object.keys(restPose).length, 'bones');
+}
+
+function applyRestPoseFrame() {
+  if (!vrm || !vrm.humanoid) return;
+  for (const [boneName, axes] of Object.entries(restPose)) {
+    try {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+      node.rotation.x = axes.x;
+      node.rotation.y = axes.y;
+      node.rotation.z = axes.z;
+      node.rotation.order = 'XYZ';
+    } catch (err) {
+      // silent; already warned on first apply
+    }
+  }
 }
 
 function handleGesture(name, args) {
@@ -322,6 +349,7 @@ function animate(now) {
 
   const dt = Math.min((now - lastFrameAt) / 1000.0, 0.1);
   lastFrameAt = now;
+  applyRestPoseFrame();
   if (vrm) vrm.update(dt);
   renderer.render(scene, camera);
 
@@ -343,6 +371,10 @@ function animate(now) {
 window.addEventListener('resize', () => {
   sizeRenderer(window.innerWidth, window.innerHeight);
 });
+
+// Expose for Playwright tests
+window.vrm = null;
+window.handleCommand = handleCommand;
 
 sizeRenderer(window.innerWidth, window.innerHeight);
 if (renderer) requestAnimationFrame(animate);
