@@ -20,10 +20,16 @@ intent frame and sends exactly one `set_intents` command.
   `BehaviorDirector.touch_gesture()`.
 - Lip sync plays the stored envelope against wall-clock time from
   `note_speech_start`, honours `lip_sync_offset_ms`, and drives `mouth.open`
-  plus a small mood-coloured `mouth.smile` tint.
+  plus a small mood-coloured `mouth.smile` tint.  When speaking without an
+  envelope (or with lip sync off), it reproduces Live2D's random flap: a
+  uniform 0.5..0.92 target every 75 ms eased by the 0.30 attack / 0.08 release.
 - Cursor gaze is stored and eased into the frame (never sent immediately).
+  It matches Live2D's `_tick_cursor` scales: head yaw 12°, head pitch 10°,
+  eyes at half of their normalized range.
 - `hit_test()` now uses the model's screen-space bounding box, reported by the
-  page as a `model_bounds` event after load/resize and in `frame_info`.
+  page as a `model_bounds` event after load/resize/rest-pose and in
+  `frame_info`.  Skinned-mesh bounds are recomputed from current bone matrices
+  so the cached bind-pose box cannot make hit-testing stale.
 - Added `tests/test_vrm_animation.py` with a fake clock and widget: one
   command per tick, idle drift, blinks reaching the eye expressions, the mouth
   following and closing after its envelope, and a timed nod returning to rest.

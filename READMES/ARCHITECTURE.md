@@ -265,12 +265,16 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   is clamped by `VrmMap` and sent as exactly one `set_intents` command.  The
   director reuses `BehaviorDirector`/`BehaviorState`, blink reuses
   `BlinkController`, and lip sync reuses `LipSyncTracker`; nothing is
-  duplicated in the VRM path.
+  duplicated in the VRM path.  Cursor gaze uses Live2D's 12°/10° head scales
+  and half-scale eyes.  When speaking without an envelope, the mouth falls back
+  to Live2D's 75 ms random flap with the same attack/release alphas.
 - `hit_test()` uses the model's projected screen-space bounding box.  The page
-  emits `model_bounds` after load/resize and with each `frame_info` heartbeat;
-  `VrmWidget` forwards it as a Qt signal.  This rejects clicks in transparent
-  space without a synchronous WebGL readback.  Bone-accurate hit zones are
-  Step 15.
+  emits `model_bounds` after load/resize/rest-pose and with each `frame_info`
+  heartbeat; `VrmWidget` forwards it as a Qt signal.  The page recomputes each
+  `SkinnedMesh` bounding box from the current skeleton before projecting, so a
+  cached bind-pose box cannot survive a rest-pose or animation change.  This
+  rejects clicks in transparent space without a synchronous WebGL readback.
+  Bone-accurate hit zones are Step 15.
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.

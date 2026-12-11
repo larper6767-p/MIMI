@@ -170,12 +170,37 @@ function modelCapabilities(model) {
   };
 }
 
+function modelWorldBounds() {
+  // SkinnedMesh.geometry.boundingBox is the bind pose, so Box3.setFromObject
+  // would report stale T-pose arms after the rest pose is applied.  Recompute
+  // each skinned mesh from its current bone matrices instead.
+  const box = new THREE.Box3();
+  vrm.scene.updateMatrixWorld(true);
+  vrm.scene.traverse((object) => {
+    if (!object.visible) return;
+    if (object.isSkinnedMesh) {
+      object.skeleton.update();
+      object.computeBoundingBox();
+      if (object.boundingBox && !object.boundingBox.isEmpty()) {
+        box.union(object.boundingBox.clone().applyMatrix4(object.matrixWorld));
+      }
+    } else if (object.isMesh && object.geometry) {
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      if (object.geometry.boundingBox) {
+        box.union(
+          object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld)
+        );
+      }
+    }
+  });
+  return box;
+}
+
 function modelScreenBounds() {
   if (!vrm || !renderer) return null;
-  vrm.scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const box = modelWorldBounds();
   if (box.isEmpty()) return null;
+  camera.updateMatrixWorld(true);
 
   const min = box.min;
   const max = box.max;
@@ -428,6 +453,9 @@ function handleGesture(name, args) {
   switch (name) {
     case 'rest_pose':
       applyRestPose(args.bones || {});
+      // The loaded event is sent before Python applies the rest pose; report
+      // again now so the hit-test box is never the pre-rest-pose one.
+      requestAnimationFrame(reportModelBounds);
       break;
     case 'set_scale':
       // Step 12 will implement camera-based scale.
@@ -542,6 +570,10 @@ window.addEventListener('resize', () => {
 window.vrm = null;
 window.vrmAutoBlinkEnabled = true;
 window.handleCommand = handleCommand;
+// Debug helpers for the Playwright bounds check.
+window.vrmModelWorldBounds = modelWorldBounds;
+window.vrmModelScreenBounds = modelScreenBounds;
+window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
 
 sizeRenderer(window.innerWidth, window.innerHeight);
 if (renderer) requestAnimationFrame(animate);

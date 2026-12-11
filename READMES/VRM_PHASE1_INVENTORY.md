@@ -574,22 +574,39 @@ one frame in this order and sends exactly one `set_intents` command:
 3. **Lip sync** - `LipSyncTracker` indexes the stored envelope at
    `(now - note_speech_start) * 1000 + lip_sync_offset_ms`, and its smoothed
    value drives `mouth.open`.  A small mood-coloured `mouth.smile` tint is
-   applied at the same time.  The mouth closes once the envelope ends.
+   applied at the same time.  The mouth closes once the envelope ends.  While
+   speaking with no envelope (or with lip sync off), the fallback picks a
+   uniform 0.5..0.92 target every 75 ms and eases it with Live2D's 0.30 attack /
+   0.08 release alphas.
 4. **Cursor gaze** - `feed_cursor()` only stores a normalized target; each
-   tick eases it with `1 - exp(-10*dt)` (the Live2D formula) before adding it
-   to the eye intents.
+   tick eases it with `1 - exp(-10*dt)` (the Live2D formula) and adds the same
+   scales as `_tick_cursor`: `head.yaw = x*12`, `head.pitch = y*10`,
+   `eyes.x = x*0.5`, `eyes.y = y*0.5`.
 
 `VrmMap.intents_to_pose()` clamps every semantic value to its documented range
 before translating it, so the composition can never exceed the intent limits.
 
 `hit_test()` uses a screen-space bounding box as the first silhouette step.
-The page projects the `vrm.scene` `Box3` corners through the camera, clamps
-them to the viewport, and sends `model_bounds` after load/resize and in each
-`frame_info` heartbeat.  `VrmWidget` forwards that event, and `VrmRenderer`
-caches it.  Before the first report (or before load) hit-testing stays
-permissive.  This is not bone-accurate: real head/body zones remain Step 15.
+The page recomputes every `SkinnedMesh` bounding box from the current skeleton
+(so a cached bind-pose box cannot survive a rest-pose or animation change),
+unions them in world space, projects the corners through the camera, clamps
+them to the viewport, and sends `model_bounds` after load/resize/rest-pose and
+in each `frame_info` heartbeat.  `VrmWidget` forwards that event, and
+`VrmRenderer` caches it.  Before the first report (or before load) hit-testing
+stays permissive.  This is not bone-accurate: real head/body zones remain
+Step 15.
+
+Measured on MIMI2 at 800x1000: before the rest pose the box is **1.488984 m**
+wide in world space (**530.05 px** on screen).  The SkinnedMesh cache remains
+**1.488984 m** in the same JS task immediately after the rest pose (the stale
+case), then the recomputed box is **0.717767 m** (**255.51 px**) on the next
+animation frame.  The rest pose narrows the T-pose arms from ±0.744 m to
+±0.359 m.
 
 Tests: `tests/test_vrm_animation.py` uses a fake clock and fake widget to
 assert one command per tick, idle drift, blink peaks, mouth tracking and
-closing, a timed nod returning to rest, bounds-based hit-testing, and FPS
-interval changes.  The Live2D golden tests are unchanged.
+closing, mouth-flap fallback, a wink holding one eye closed while the other
+blinks, lip-sync offset timing, a touch gesture reaching the next frame,
+director-off removing drift but keeping blinks, a timed nod returning to rest,
+bounds-based hit-testing, and FPS interval changes.  The Live2D golden tests
+are unchanged.

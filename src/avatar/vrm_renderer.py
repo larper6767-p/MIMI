@@ -39,6 +39,19 @@ _DEFAULT_MODEL = _PROJECT_ROOT / "characters" / "MIMI2.vrm"
 # Live2D's body gestures fade in/out over this many seconds.  Step 12b uses
 # the same envelope for timed look/gesture intent offsets.
 _ACTION_FADE_S = 0.12
+# Live2D's lip-sync fallback when no envelope is available: a new random
+# mouth target every 75 ms, eased with the same attack/release alphas.
+_MOUTH_FLAP_INTERVAL_S = 0.075
+_MOUTH_ATTACK = 0.30
+_MOUTH_RELEASE = 0.08
+_MOUTH_FLAP_MIN = 0.5
+_MOUTH_FLAP_MAX = 0.92
+# Cursor gaze scales copied from Live2D's _tick_cursor.  Head intents are in
+# degrees; eye intents are normalized (-1..1) so half scale is 15 degrees of
+# lookAt at the map's 30-degree full scale.
+_CURSOR_HEAD_YAW_DEG = 12.0
+_CURSOR_HEAD_PITCH_DEG = 10.0
+_CURSOR_EYE_SCALE = 0.5
 # A tiny mood-coloured mouth tint is the only expression lip sync applies.
 # Full mood expressions are still Step 14's job.
 _MOOD_MOUTH_TINT: dict[str, float] = {
@@ -169,6 +182,9 @@ class VrmRenderer:
         self._speaking: bool = False
         self._speech_started_at: float | None = None
         self._mouth_tint: float = 0.0
+        self._mouth_current: float = 0.0
+        self._mouth_target: float = 0.0
+        self._mouth_noise_timer: float = 0.0
 
         # Behavior director / state.  The app supplies its shared BehaviorState;
         # a private state keeps the renderer usable in tests and previews.
@@ -406,24 +422,35 @@ class VrmRenderer:
 
         self._fold_action_intents(additive, override, now)
 
-        mouth = self._mouth_value(now)
+        mouth = self._mouth_value(dt, now)
         if mouth is not None:
             override["mouth.open"] = mouth
-            if abs(self._mouth_tint) > 1e-4:
+            if self._speaking and abs(self._mouth_tint) > 1e-4:
                 override["mouth.smile"] = self._mouth_tint
 
-        if self._has_lookat:
-            ease = 1.0 - math.exp(-10.0 * dt)
-            self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
-            self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
-            if abs(self._cursor_cur_x) > 1e-6:
-                additive["eyes.x"] = (
-                    additive.get("eyes.x", 0.0) + self._cursor_cur_x
-                )
-            if abs(self._cursor_cur_y) > 1e-6:
-                additive["eyes.y"] = (
-                    additive.get("eyes.y", 0.0) + self._cursor_cur_y
-                )
+        # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
+        # pitch at 12/10 degrees, eyes at half scale of their normalized range.
+        ease = 1.0 - math.exp(-10.0 * dt)
+        self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
+        self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
+        if abs(self._cursor_cur_x) > 1e-6:
+            additive["head.yaw"] = (
+                additive.get("head.yaw", 0.0)
+                + self._cursor_cur_x * _CURSOR_HEAD_YAW_DEG
+            )
+            additive["eyes.x"] = (
+                additive.get("eyes.x", 0.0)
+                + self._cursor_cur_x * _CURSOR_EYE_SCALE
+            )
+        if abs(self._cursor_cur_y) > 1e-6:
+            additive["head.pitch"] = (
+                additive.get("head.pitch", 0.0)
+                + self._cursor_cur_y * _CURSOR_HEAD_PITCH_DEG
+            )
+            additive["eyes.y"] = (
+                additive.get("eyes.y", 0.0)
+                + self._cursor_cur_y * _CURSOR_EYE_SCALE
+            )
 
         return additive, override
 
@@ -483,18 +510,49 @@ class VrmRenderer:
                     additive[key] = additive.get(key, 0.0) + float(value) * env
         self._actions = alive
 
-    def _mouth_value(self, now: float) -> float | None:
+    def _mouth_value(self, dt: float, now: float) -> float | None:
+        """Envelope-driven mouth, or Live2D's random flap fallback.
+
+        The fallback runs while speaking whenever lip sync is off or no
+        envelope is installed, so speech is never shown with a closed mouth.
+        When not speaking it releases to zero and then stops emitting.
+        """
         if (
-            not self._speaking
-            or not self._lip_sync_enabled
-            or self._speech_started_at is None
-            or not self._lip.has_envelope
+            self._speaking
+            and self._lip_sync_enabled
+            and self._speech_started_at is not None
+            and self._lip.has_envelope
         ):
+            pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
+            if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
+                value = 0.0
+            else:
+                value = self._lip.value_at(pos_ms)
+            if value is not None:
+                self._mouth_current = value
+                return value
+
+        # Random flap fallback (Live2D _tick_mouth).
+        if self._speaking:
+            self._mouth_noise_timer += dt
+            if self._mouth_noise_timer > _MOUTH_FLAP_INTERVAL_S:
+                self._mouth_noise_timer = 0.0
+                self._mouth_target = self._rng.uniform(
+                    _MOUTH_FLAP_MIN, _MOUTH_FLAP_MAX
+                )
+        else:
+            self._mouth_target = 0.0
+
+        alpha = (
+            _MOUTH_ATTACK
+            if self._mouth_target > self._mouth_current
+            else _MOUTH_RELEASE
+        )
+        self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
+        if not self._speaking and self._mouth_current < 1e-3:
+            self._mouth_current = 0.0
             return None
-        pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
-        if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
-            return 0.0
-        return self._lip.value_at(pos_ms)
+        return self._mouth_current
 
     # ── AvatarRenderer protocol ───────────────────────────────────────────────
 

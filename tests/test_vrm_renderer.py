@@ -373,11 +373,14 @@ def test_feed_cursor_blends_into_next_intent_frame():
         now[0] += 1.0 / 30.0
         renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
-    assert kw["additive"]["eyes.x"] == pytest.approx(1.0, abs=1e-3)
-    assert kw["additive"]["eyes.y"] == pytest.approx(1.0, abs=1e-3)
+    # Live2D scales: head 12/10 degrees, eyes at half of their normalized range.
+    assert kw["additive"]["head.yaw"] == pytest.approx(12.0, abs=1e-2)
+    assert kw["additive"]["head.pitch"] == pytest.approx(10.0, abs=1e-2)
+    assert kw["additive"]["eyes.x"] == pytest.approx(0.5, abs=1e-3)
+    assert kw["additive"]["eyes.y"] == pytest.approx(0.5, abs=1e-3)
     assert kw["pose"]["look_at"] == {
-        "yaw": pytest.approx(30.0, abs=1e-2),
-        "pitch": pytest.approx(-30.0, abs=1e-2),
+        "yaw": pytest.approx(15.0, abs=1e-2),
+        "pitch": pytest.approx(-15.0, abs=1e-2),
     }
 
     renderer.feed_cursor(200, 300)
@@ -386,6 +389,8 @@ def test_feed_cursor_blends_into_next_intent_frame():
         renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
     additive = kw["additive"] or {}
+    assert additive.get("head.yaw", 0.0) == pytest.approx(0.0, abs=1e-2)
+    assert additive.get("head.pitch", 0.0) == pytest.approx(0.0, abs=1e-2)
     assert additive.get("eyes.x", 0.0) == pytest.approx(0.0, abs=1e-3)
     assert additive.get("eyes.y", 0.0) == pytest.approx(0.0, abs=1e-3)
     assert kw["pose"]["look_at"] == {

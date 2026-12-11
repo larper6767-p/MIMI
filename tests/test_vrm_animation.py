@@ -261,6 +261,110 @@ def test_nod_is_a_timed_head_pitch_offset_that_returns_to_rest():
     )
 
 
+def test_wink_holds_one_eye_closed_while_the_other_blinks():
+    renderer, widget, clock = _make_renderer()
+    renderer.apply_body_actions(
+        [
+            {
+                "kind": "wink",
+                "side": "right",
+                "intents": {"eye.right.open": 0.0},
+                "duration": 30.0,
+            }
+        ]
+    )
+
+    right_values: list[float] = []
+    max_left = 0.0
+    for index in range(600):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        expressions = _latest(widget)["pose"]["expressions"]
+        right_values.append(float(expressions["blinkRight"]))
+        max_left = max(max_left, float(expressions["blinkLeft"]))
+        if index < 4:
+            continue
+        assert float(expressions["blinkRight"]) == pytest.approx(1.0)
+
+    assert max_left > 0.5
+    assert min(right_values[4:]) == pytest.approx(1.0)
+
+
+def test_mouth_flap_fallback_when_lip_sync_is_off():
+    renderer, widget, clock = _make_renderer(
+        behavior_director_enabled=False,
+        idle_enabled=False,
+        lip_sync_enabled=False,
+    )
+    renderer.update_art("idle", True)
+    mouth_values: list[float] = []
+    for _ in range(12):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        override = _latest(widget)["override"] or {}
+        mouth_values.append(float(override.get("mouth.open", 0.0)))
+    assert max(mouth_values) > 0.05
+
+
+def test_lip_sync_offset_shifts_mouth_timing():
+    no_offset, widget_a, clock_a = _make_renderer(
+        behavior_director_enabled=False,
+        idle_enabled=False,
+        lip_sync_offset_ms=0.0,
+    )
+    offset, widget_b, clock_b = _make_renderer(
+        behavior_director_enabled=False,
+        idle_enabled=False,
+        lip_sync_offset_ms=100.0,
+    )
+    envelope = [0.0, 0.1, 0.9, 0.1, 0.0]
+    for renderer, clock in ((no_offset, clock_a), (offset, clock_b)):
+        renderer.note_speech_start("hello")
+        renderer.set_mouth_envelope(envelope, 100.0)
+        clock.advance(0.2)
+        renderer._tick()
+
+    mouth_a = float(_latest(widget_a)["override"]["mouth.open"])
+    mouth_b = float(_latest(widget_b)["override"]["mouth.open"])
+    assert mouth_b < mouth_a - 0.2
+
+
+def test_touch_gesture_reaches_the_next_frame():
+    renderer, widget, clock = _make_renderer()
+    renderer.play_touch_gesture("content")
+    clock.advance(1.0 / 30.0)
+    renderer._tick()
+    additive = _latest(widget)["additive"] or {}
+    assert "eye.left.open" in additive
+    assert additive["eye.left.open"] < 1.0
+
+
+def test_director_off_removes_drift_but_keeps_blinks():
+    renderer, widget, clock = _make_renderer()
+    yaws: list[float] = []
+    for _ in range(120):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        yaws.append(float((_latest(widget)["additive"] or {}).get("head.yaw", 0.0)))
+    assert max(abs(value) for value in yaws) > 0.01
+
+    renderer.set_behavior_director(False)
+    still_yaws: list[float] = []
+    max_blink = 0.0
+    for _ in range(900):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        frame = _latest(widget)
+        still_yaws.append(
+            float((frame["additive"] or {}).get("head.yaw", 0.0))
+        )
+        max_blink = max(
+            max_blink, float(frame["pose"]["expressions"]["blinkLeft"])
+        )
+    assert max(abs(value) for value in still_yaws) == pytest.approx(0.0)
+    assert max_blink > 0.5
+
+
 def test_hit_test_uses_reported_model_bounds():
     renderer, widget, _ = _make_renderer()
     assert renderer.hit_test(10, 10) is True  # permissive before first report
