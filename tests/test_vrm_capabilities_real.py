@@ -110,6 +110,10 @@ def test_mimi2_reports_real_capabilities_and_licence() -> None:
     assert caps.meta["spring_bone_count"] == 119
     assert abs(caps.meta["height"] - 1.8413) < 0.01
     assert caps.has_lookat is True
+    assert caps.moods == [
+        "idle", "joyful", "excited", "embarrassed", "sad", "angry",
+        "surprised", "curious", "relaxed", "love", "aroused",
+    ]
     # VRM has no raw writable parameters and no motion3 files.
     assert caps.raw_params == set()
     assert caps.supports_motion_files is False
@@ -139,5 +143,9 @@ def test_mimi2_body_prompt_only_lists_supported_markers() -> None:
         assert name not in lines["effect marker (one of)"]
 
     # Head, neck, eyes, and lookAt are present, so these remain available.
+    assert lines["tone marker (one of)"] == (
+        "idle, joyful, excited, embarrassed, sad, angry, surprised, curious, "
+        "relaxed, love, aroused"
+    )
     assert lines["look marker (one of)"] == "left, right, up, down"
     assert lines["gesture marker (one of)"] == "nod, shake, tilt, wink"

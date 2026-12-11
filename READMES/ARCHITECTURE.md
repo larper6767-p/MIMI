@@ -108,7 +108,7 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, factory, nested config, VRM web protocol, Qt host and renderer |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, factory, nested config, VRM web protocol, Qt host and renderer |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
@@ -129,6 +129,7 @@ renderer-specific imports only when a renderer is requested.
 | `avatar/intents.py` | Semantic intent vocabulary, units, ranges, anatomical signs, and the `raw.<Param>` escape hatch |
 | `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
 | `avatar/vrm_map.py` | Loads `config/avatar_maps/vrm.json` and translates intents to normalized-bone offsets, lookAt yaw/pitch, expression weights, and the auto-blink flag |
+| `avatar/vrm_moods.py` | Loads `config/vrm_moods.json` (Evelyn's mood vocabulary -> VRM presets plus non-eye intents), filters moods by loaded expressions, composes `clamp(mood + intent, 0, 1)`, and eases mood layers with Live2D's `1 - exp(-k*dt)` crossfade |
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
@@ -324,11 +325,19 @@ in this open-source repository for free distribution.  It is stored with Git
 LFS (`*.vrm filter=lfs diff=lfs merge=lfs -text`).  The model path passed to
 the widget is converted to a `file://` URL for the page.
 
-Known issue deferred to a later step:
+Step 14 mood mapping:
 
-- Capability moods are the raw VRM preset set
-  (`happy/angry/sad/relaxed/surprised/neutral`), not Evelyn's moods.  Step 14
-  must map the app's mood vocabulary onto the VRM presets.
+- `config/vrm_moods.json` maps all eleven Evelyn moods (`idle`, `joyful`,
+  `excited`, `embarrassed`, `sad`, `angry`, `surprised`, `curious`, `relaxed`,
+  `love`, `aroused`) to VRM preset weights and optional head/body/chest intents.
+  It never invents a mood name and never uses a custom `Fcl_*` expression.
+- Mood expression and intent layers crossfade independently with Live2D's
+  `alpha = 1 - exp(-4.9*dt)` smoothing.  Each frame composes
+  `final[name] = clamp(mood_weight[name] + intent_weight[name], 0, 1)`, so a
+  mood is not overwritten by lip sync, blink, gestures, or cursor gaze.
+- `Capabilities.moods` is Evelyn's filtered vocabulary, and the VRM BODY prompt
+  lists those moods again.  Editing the mood file and calling
+  `reload_emotions()` updates the weights and capabilities without a restart.
 
 ---
 

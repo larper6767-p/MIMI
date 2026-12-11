@@ -12,10 +12,11 @@ Targets
   value is converted to radians before it leaves Python.  Multiple entries may
   target the same bone (``head.*`` splits between ``head`` and ``neck``).
 * look_at: set the three-vrm ``lookAt`` yaw/pitch in degrees.
-* expression: set a VRM expression weight, clamped to 0..1.  ``invert`` maps an
-  openness intent (1 = open) to a blink weight (1 = closed).
-* expression_bipolar: choose a positive or negative expression.  The shipped
-  map uses ``happy`` for a smile and ``sad`` at partial weight for a frown.
+* expression: contribute a VRM expression weight.
+* expression_bipolar: contribute opposite signed weights to two expressions.
+  The shipped map uses ``happy`` for a smile and ``sad`` at partial weight for a
+  frown, so a negative smile subtracts from a mood's ``happy`` instead of
+  replacing it.
 
 Layering
 --------
@@ -25,6 +26,11 @@ ranges before translation.  Output contains every mapped target bone (zeros for
 bones with no active intent) so the page can replace the previous pose
 wholesale.  Expression targets are only emitted when their intent is active;
 the page clears expression names that disappear from the next pose.
+
+``expression_layer`` is the mood/crossfade layer supplied by the renderer.  The
+final weight per expression is ``clamp(mood + intent, 0, 1)``; the two layers
+never replace each other.  With no mood layer the result is identical to the
+pre-Step-14 absolute expression pose.
 """
 
 from __future__ import annotations
@@ -136,11 +142,26 @@ class BipolarTarget:
     pos_scale: float = 1.0
     neg_scale: float = 0.5
 
-    def weights(self, value: float) -> dict[str, float]:
+    def contributions(self, value: float) -> dict[str, float]:
+        """Signed contributions to both sides of the pair.
+
+        A positive smile adds ``happy`` and subtracts ``sad``; a negative smile
+        subtracts ``happy`` and adds ``sad``.  The final per-expression sum is
+        clamped by the caller, which is what lets a mood's ``happy: 0.8``
+        survive ``mouth.smile = 0`` and shrink under a negative smile.
+        """
         v = float(value)
-        if v >= 0.0:
-            return {self.pos: _clamp01(v * self.pos_scale), self.neg: 0.0}
-        return {self.pos: 0.0, self.neg: _clamp01(-v * self.neg_scale)}
+        return {
+            self.pos: v * self.pos_scale,
+            self.neg: -v * self.neg_scale,
+        }
+
+    def weights(self, value: float) -> dict[str, float]:
+        """Absolute pair weights (kept for the Step 12 map tests/API)."""
+        return {
+            name: _clamp01(weight)
+            for name, weight in self.contributions(value).items()
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,8 +185,14 @@ class VrmIntentEntry:
         allowed_bones: set[str] | None,
         allowed_expressions: set[str] | None,
         has_lookat: bool,
+        expression_contributions: dict[str, float] | None = None,
     ) -> bool:
-        """Fold this entry into *pose*; return whether it drove a blink expr."""
+        """Fold this entry into *pose*; return whether it drove a blink expr.
+
+        Expressions are accumulated as signed contributions.  The caller
+        combines them with the mood layer once, so two intents targeting the
+        same expression add instead of overwriting one another.
+        """
         applied = False
         blink = False
 
@@ -188,15 +215,22 @@ class VrmIntentEntry:
         for target in self.expressions:
             if allowed_expressions is not None and target.name not in allowed_expressions:
                 continue
-            pose.expressions[target.name] = target.weight(value)
+            if expression_contributions is not None:
+                expression_contributions[target.name] = (
+                    expression_contributions.get(target.name, 0.0)
+                    + target.weight(value)
+                )
             applied = True
             blink = blink or target.name.startswith("blink")
 
         if self.bipolar is not None:
-            for name, weight in self.bipolar.weights(value).items():
+            for name, weight in self.bipolar.contributions(value).items():
                 if allowed_expressions is not None and name not in allowed_expressions:
                     continue
-                pose.expressions[name] = weight
+                if expression_contributions is not None:
+                    expression_contributions[name] = (
+                        expression_contributions.get(name, 0.0) + weight
+                    )
                 applied = True
 
         if applied and intent_name in (intents.EYE_LEFT_OPEN, intents.EYE_RIGHT_OPEN):
@@ -335,8 +369,15 @@ class VrmMap:
         humanoid_bones: set[str] | None = None,
         expressions: set[str] | None = None,
         has_lookat: bool = True,
+        expression_layer: Mapping[str, float] | None = None,
     ) -> VrmPose:
-        """Translate an intent stream into one absolute pose payload."""
+        """Translate an intent stream into one absolute pose payload.
+
+        ``expression_layer`` is the crossfaded mood layer.  For every expression
+        name the final weight is ``clamp(mood + signed intent, 0, 1)``; a mood
+        contribution therefore survives a zero intent and is reduced by an
+        opposite-signed intent instead of being overwritten.
+        """
         merged: dict[str, float] = dict(additive or {})
         merged.update(override or {})
 
@@ -350,6 +391,7 @@ class VrmMap:
         if has_lookat and self._uses_lookat:
             pose.look_at = {"yaw": 0.0, "pitch": 0.0}
 
+        expression_contributions: dict[str, float] = {}
         for name, raw_value in merged.items():
             if intents.is_raw(name):
                 logger.debug("dropping raw VRM intent %r", name)
@@ -370,6 +412,16 @@ class VrmMap:
                 allowed_bones,
                 allowed_expressions,
                 has_lookat,
+                expression_contributions,
+            )
+
+        mood_layer = expression_layer or {}
+        for name in sorted(set(mood_layer) | set(expression_contributions)):
+            if allowed_expressions is not None and name not in allowed_expressions:
+                continue
+            pose.expressions[name] = _clamp01(
+                float(mood_layer.get(name, 0.0))
+                + expression_contributions.get(name, 0.0)
             )
 
         return pose

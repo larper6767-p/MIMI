@@ -1,0 +1,50 @@
+{
+  "_comment": "Step 14: Evelyn's mood vocabulary -> MIMI2's real VRM presets. Mood names are the same canonical names as config/live2d_moods.json and config/emotions.yaml. Expressions may use only the VRM preset set (happy/sad/angry/relaxed/surprised/neutral). Optional intents are limited to head/body/chest/shoulder offsets and mouth.smile; no eye, brow, or custom Fcl_* expressions are used. The renderer crossfades both layers with Live2D's k=4.9/s smoothing.",
+  "crossfade_k": 4.9,
+  "moods": {
+    "idle": {
+      "expressions": {},
+      "intents": {}
+    },
+    "joyful": {
+      "expressions": { "happy": 0.8 },
+      "intents": { "head.pitch": 1.0, "body.pitch": 0.5 }
+    },
+    "excited": {
+      "expressions": { "happy": 1.0, "surprised": 0.25 },
+      "intents": { "head.pitch": 2.0, "body.pitch": 1.0 }
+    },
+    "embarrassed": {
+      "expressions": { "happy": 0.35, "relaxed": 0.2 },
+      "intents": { "head.pitch": -1.5, "head.roll": 2.0, "body.yaw": -1.0 }
+    },
+    "sad": {
+      "expressions": { "sad": 0.8, "relaxed": 0.15 },
+      "intents": { "head.pitch": -2.5, "head.roll": 1.0, "body.pitch": -1.0 }
+    },
+    "angry": {
+      "expressions": { "angry": 0.8 },
+      "intents": { "head.pitch": 1.0, "body.pitch": 0.8 }
+    },
+    "surprised": {
+      "expressions": { "surprised": 0.9, "happy": 0.1 },
+      "intents": { "head.pitch": 2.0, "body.pitch": 0.5 }
+    },
+    "curious": {
+      "expressions": { "relaxed": 0.2, "surprised": 0.35, "happy": 0.2 },
+      "intents": { "head.roll": 5.0, "head.yaw": 2.0 }
+    },
+    "relaxed": {
+      "expressions": { "relaxed": 0.8, "happy": 0.2 },
+      "intents": { "head.roll": 1.0, "body.pitch": -0.5 }
+    },
+    "love": {
+      "expressions": { "happy": 0.8, "relaxed": 0.3 },
+      "intents": { "head.roll": 2.5, "head.pitch": 0.5 }
+    },
+    "aroused": {
+      "expressions": { "happy": 0.5, "relaxed": 0.3, "surprised": 0.1 },
+      "intents": { "head.pitch": -0.5, "head.roll": 1.5, "body.pitch": 0.5 }
+    }
+  }
+}

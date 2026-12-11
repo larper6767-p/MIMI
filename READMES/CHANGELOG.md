@@ -5,6 +5,32 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 14: Evelyn moods, crossfade, and intent composition
+
+The VRM renderer now speaks Evelyn's mood vocabulary instead of raw VRM preset
+names, and moods blend with lip sync, blink, gestures, and cursor gaze.
+
+- `config/vrm_moods.json` maps the eleven real Evelyn moods from
+  `config/live2d_moods.json` / `config/emotions.yaml` to VRM presets
+  (`happy`, `sad`, `angry`, `relaxed`, `surprised`, `neutral`) plus optional
+  eye/brow-free head, body, chest, shoulder, and `mouth.smile` intents.  MIMI2
+  has every preset used; no custom `Fcl_*` expression is referenced.
+- `avatar/vrm_moods.py` validates the map, filters moods by the expressions the
+  loaded model really has, composes
+  `final[name] = clamp(mood_weight[name] + intent_weight[name], 0, 1)` per
+  expression, and eases both mood layers with Live2D's `1 - exp(-4.9*dt)`
+  crossfade.  Mood and intent streams never overwrite each other.
+- `avatar/vrm_map.py` now accumulates signed expression contributions.  A
+  positive smile adds `happy` and subtracts `sad`; a negative smile subtracts
+  `happy` and adds `sad`, then the final sum is clamped.  A zero smile leaves a
+  mood's `happy: 0.8` intact, and `sad` can never exceed 1.
+- `Capabilities.moods` is Evelyn's filtered mood list, the VRM BODY prompt lists
+  those moods again, and `reload_emotions()` re-reads the mood file without an
+  app restart.
+- Tests: pure mood-map/composition/crossfade tests, a five-tick command-stream
+  golden, mood-survives-zero-smile, negative-smile, blink-during-mood, reload,
+  prompt, and capability tests.  The Live2D goldens are unchanged.
+
 ## 2026-12 - VRM Phase 2, Step 13: real capabilities, licence meta, and gated actions
 
 The VRM renderer now reports what the actual file can do and the BODY prompt

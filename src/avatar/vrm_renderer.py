@@ -25,6 +25,13 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from avatar.renderer import AvatarRenderer, Capabilities
 from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
+from avatar.vrm_moods import (
+    DEFAULT_MOODS_PATH,
+    MoodSpec,
+    VrmMoodMap,
+    ease_weights,
+    load_vrm_moods,
+)
 from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
 from behavior_state import BehaviorState
@@ -59,22 +66,6 @@ _MOUTH_FLAP_MAX = 0.92
 _CURSOR_HEAD_YAW_DEG = 12.0
 _CURSOR_HEAD_PITCH_DEG = 10.0
 _CURSOR_EYE_SCALE = 0.5
-# A tiny mood-coloured mouth tint is the only expression lip sync applies.
-# Full mood expressions are still Step 14's job.
-_MOOD_MOUTH_TINT: dict[str, float] = {
-    "happy": 0.35,
-    "glad": 0.35,
-    "joyful": 0.35,
-    "excited": 0.35,
-    "love": 0.45,
-    "relaxed": 0.15,
-    "curious": 0.10,
-    "embarrassed": 0.10,
-    "aroused": 0.15,
-    "sad": -0.30,
-    "angry": -0.25,
-    "mad": -0.25,
-}
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:
@@ -131,11 +122,6 @@ def build_rest_pose_args(
     return pose
 
 
-_RAW_VRM_MOODS = [
-    "happy", "angry", "sad", "relaxed", "surprised", "neutral",
-]
-
-
 def _string_list(value: Any) -> list[str]:
     if not isinstance(value, (list, tuple, set)):
         return []
@@ -184,14 +170,18 @@ def capabilities_from_loaded(
     raw: Mapping[str, Any],
     vrm_map: VrmMap,
     model_id: str,
+    mood_map: VrmMoodMap | None = None,
 ) -> Capabilities:
     """Build ``Capabilities`` from the page's real ``loaded`` payload.
 
     ``intents`` is narrowed to map entries whose bone, expression, or lookAt
-    target was actually reported by the loaded VRM.  VRM has no raw writable
-    parameter namespace and no motion-file support, so those sets stay empty
-    and the flag stays false.
+    target was actually reported by the loaded VRM.  ``moods`` is Evelyn's
+    vocabulary from ``config/vrm_moods.json``, filtered to entries whose preset
+    expressions this model really has.  VRM has no raw writable parameter
+    namespace and no motion-file support, so those sets stay empty and the flag
+    stays false.
     """
+    mood_map = mood_map if mood_map is not None else load_vrm_moods()
     humanoid_bones = set(_string_list(raw.get("humanoidBones")))
     expressions = _string_list(raw.get("expressions"))
     has_lookat = bool(raw.get("hasLookAt", False))
@@ -203,8 +193,7 @@ def capabilities_from_loaded(
     return Capabilities(
         renderer="vrm",
         model_id=str(model_id),
-        # Step 14 replaces these raw VRM presets with Evelyn's mood names.
-        moods=list(_RAW_VRM_MOODS),
+        moods=mood_map.available_moods(set(expressions)),
         expressions=expressions,
         intents=live_intents,
         raw_params=set(),
@@ -225,6 +214,8 @@ def capabilities_from_loaded(
             "height": float(raw.get("height", 0.0) or 0.0),
             "license": _license_from_loaded(raw),
             "materials": raw.get("materials", {}),
+            "mood_map": str(mood_map.source or ""),
+            "mood_crossfade_k": mood_map.crossfade_k,
         },
     )
 
@@ -245,6 +236,7 @@ class VrmRenderer:
         fps: int = 30,
         body_enabled: bool = True,
         *,
+        moods_path: str | Path | None = DEFAULT_MOODS_PATH,
         behavior_state: BehaviorState | None = None,
         liveliness: float = 0.7,
         behavior_director_enabled: bool = True,
@@ -269,6 +261,10 @@ class VrmRenderer:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
         self._map = load_vrm_map(map_path)
+        self._moods_path = (
+            Path(moods_path) if moods_path is not None else DEFAULT_MOODS_PATH
+        )
+        self._moods = load_vrm_moods(self._moods_path)
         self._fps = max(1, min(240, int(fps)))
         self._body_enabled = bool(body_enabled)
         self._body_log_enabled = False
@@ -286,13 +282,16 @@ class VrmRenderer:
         # Lightweight animation state.
         self._scale: float = 1.0
         self._offset: tuple[float, float] = (0.0, 0.0)
-        self._current_mood: str = "neutral"
+        self._current_mood: str = "idle"
+        self._mood_expr_current: dict[str, float] = {}
+        self._mood_expr_target: dict[str, float] = {}
+        self._mood_intent_current: dict[str, float] = {}
+        self._mood_intent_target: dict[str, float] = {}
         self._mouth_env: list[float] = []
         self._mouth_frame_ms: float = 0.0
         self._mouth_duration_ms: float = 0.0
         self._speaking: bool = False
         self._speech_started_at: float | None = None
-        self._mouth_tint: float = 0.0
         self._mouth_current: float = 0.0
         self._mouth_target: float = 0.0
         self._mouth_noise_timer: float = 0.0
@@ -355,6 +354,7 @@ class VrmRenderer:
                 bounds_signal.connect(self._on_model_bounds)
             except (AttributeError, TypeError):
                 pass
+        self._set_mood_target("idle", snap=True)
         self._widget.set_fps(self._fps)
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
@@ -528,6 +528,7 @@ class VrmRenderer:
             dt = 1.0 / self._fps
         if self._cursor_follow:
             self._poll_cursor()
+        self._advance_mood(dt)
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -535,10 +536,13 @@ class VrmRenderer:
         """Translate the ``loaded`` event payload into ``Capabilities``.
 
         The heavy lifting lives in ``capabilities_from_loaded`` so the real-file
-        test can exercise the exact same mapping without a Qt widget.  The mood
-        list is still the raw VRM preset set; Step 14 owns Evelyn's vocabulary.
+        test can exercise the exact same mapping without a Qt widget.  Evelyn's
+        mood vocabulary comes from ``config/vrm_moods.json`` and is filtered to
+        the preset expressions this model actually reports.
         """
-        return capabilities_from_loaded(raw, self._map, self._model_id)
+        return capabilities_from_loaded(
+            raw, self._map, self._model_id, self._moods
+        )
 
     def _apply_rest_pose(self) -> None:
         """Send rest-pose bone rotations to JS after model load.
@@ -553,6 +557,29 @@ class VrmRenderer:
             logger.debug("[vrm] rest pose sent: %d bones", len(pose))
 
     # ── one-frame intent composition ──────────────────────────────────────────
+
+    def _set_mood_target(self, mood: str, *, snap: bool = False) -> None:
+        """Resolve *mood* to a configured spec and set both fade targets."""
+        requested = str(mood).strip().lower()
+        spec: MoodSpec = self._moods.target(requested)
+        if spec.name != requested and requested:
+            logger.debug("[vrm] unknown mood %r; using idle", requested)
+        self._current_mood = spec.name
+        self._mood_expr_target = dict(spec.expressions)
+        self._mood_intent_target = dict(spec.intents)
+        if snap:
+            self._mood_expr_current = dict(self._mood_expr_target)
+            self._mood_intent_current = dict(self._mood_intent_target)
+
+    def _advance_mood(self, dt: float) -> None:
+        """Crossfade expression and intent mood layers toward the target."""
+        k = self._moods.crossfade_k
+        self._mood_expr_current = ease_weights(
+            self._mood_expr_current, self._mood_expr_target, dt, k
+        )
+        self._mood_intent_current = ease_weights(
+            self._mood_intent_current, self._mood_intent_target, dt, k
+        )
 
     def _compose_intents(
         self, dt: float, now: float
@@ -601,13 +628,17 @@ class VrmRenderer:
         if right is not None:
             override["eye.right.open"] = right
 
+        # Mood body offsets are a second additive layer: they fade with the
+        # mood and never replace the director, actions, lip sync, or cursor.
+        for name, value in self._mood_intent_current.items():
+            if abs(value) > 1e-6:
+                additive[name] = additive.get(name, 0.0) + value
+
         self._fold_action_intents(additive, override, now)
 
         mouth = self._mouth_value(dt, now)
         if mouth is not None:
             override["mouth.open"] = mouth
-            if self._speaking and abs(self._mouth_tint) > 1e-4:
-                override["mouth.smile"] = self._mouth_tint
 
         # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
         # pitch at 12/10 degrees, eyes at half scale of their normalized range.
@@ -740,11 +771,8 @@ class VrmRenderer:
     def update_art(
         self, mood: str, mouth_open: bool, crossfade: bool = True
     ) -> None:
-        self._current_mood = str(mood)
+        self._set_mood_target(mood, snap=not crossfade)
         self._speaking = bool(mouth_open)
-        self._mouth_tint = _MOOD_MOUTH_TINT.get(
-            self._current_mood.strip().lower(), 0.0
-        )
         self._widget.set_mood(mood)
 
     def apply_frame(
@@ -962,6 +990,8 @@ class VrmRenderer:
 
         The map is measured data; JavaScript only clears stale targets and
         adds the resulting bone offsets to the stored rest pose each frame.
+        Expression weights are composed as ``clamp(mood + intent, 0, 1)`` so
+        mood expressions, lip sync, blink, and gestures coexist.
         """
         add = dict(additive) if additive else {}
         over = dict(override) if override else {}
@@ -971,6 +1001,7 @@ class VrmRenderer:
             humanoid_bones=self._humanoid_bones,
             expressions=set(self._expressions),
             has_lookat=self._has_lookat,
+            expression_layer=self._mood_expr_current,
         )
         self._widget.set_intents(
             additive=add or None,
@@ -1000,16 +1031,17 @@ class VrmRenderer:
     def known_moods(self) -> list[str]:
         if self._loaded_caps is not None:
             return list(self._loaded_caps.moods)
-        return list(_RAW_VRM_MOODS)
+        return self._moods.mood_names()
 
     def capabilities(self) -> Capabilities:
         if self._loaded_caps is not None:
             return self._loaded_caps
-        # Minimal safe result before the model loads.
+        # Minimal safe result before the model loads.  Mood names are known
+        # from config even though no expression can be applied yet.
         return Capabilities(
             renderer="vrm",
             model_id="",
-            moods=list(_RAW_VRM_MOODS),
+            moods=self._moods.mood_names(),
             expressions=[],
             # Nothing is live until a model reports its bones/expressions.
             intents=set(),
@@ -1021,8 +1053,30 @@ class VrmRenderer:
         )
 
     def reload_emotions(self) -> None:
-        # Mood definitions live in vrm_moods.json (Step 14).  No-op until then.
-        pass
+        """Re-read ``vrm_moods.json`` without restarting the app.
+
+        The current mood keeps fading from its present weights to the new
+        target, so an edited preset is picked up on the next tick.  Capabilities
+        are refreshed in place when a model is already loaded.
+        """
+        self._moods = load_vrm_moods(self._moods_path)
+        requested = self._current_mood
+        if self._moods.spec(requested) is None:
+            requested = "idle"
+        self._set_mood_target(requested)
+        if self._loaded_caps is not None:
+            self._loaded_caps.moods = self._moods.available_moods(
+                set(self._expressions)
+            )
+            self._loaded_caps.meta["mood_map"] = str(
+                self._moods.source or ""
+            )
+            self._loaded_caps.meta["mood_crossfade_k"] = self._moods.crossfade_k
+        logger.info(
+            "[vrm] moods reloaded from %s: %s",
+            self._moods_path,
+            ", ".join(self._moods.mood_names()),
+        )
 
     def is_body_enabled(self) -> bool:
         return self._body_enabled

@@ -3162,9 +3162,11 @@ class Pet(QWidget):
         try:
             _companion_ref.config.reload()
             _companion_ref.apply_config()   # Part 3-B: push new values into model+speaker
-            # Feature 3: pick up edits to config/emotions.yaml without a restart.
+            # Feature 3: pick up edits to config/emotions.yaml or
+            # config/vrm_moods.json without a restart.
             if getattr(self, "_use_live2d", False) and getattr(self, "face", None) is not None:
                 self.face.reload_emotions()
+                self._live2d_moods = set(self.face.known_moods())
             # Reload body_actions.json too: drop the cached table, re-expand
             # exp3 refs, rebuild the BODY prompt from the current capabilities,
             # and let the next reply's parser use the new action set.

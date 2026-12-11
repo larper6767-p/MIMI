@@ -215,7 +215,7 @@ def test_mouth_follows_the_stored_envelope_and_closes_after_it():
         behavior_director_enabled=False,
         idle_enabled=False,
     )
-    renderer.update_art("happy", True)
+    renderer.update_art("joyful", True, crossfade=False)
     renderer.note_speech_start("hello there")
     renderer.set_mouth_envelope([0.0, 0.4, 0.8, 1.0, 0.8, 0.4, 0.0], 100.0)
 
@@ -225,7 +225,7 @@ def test_mouth_follows_the_stored_envelope_and_closes_after_it():
     mouth = float(frame["override"]["mouth.open"])
     assert mouth > 0.3
     assert frame["pose"]["expressions"]["aa"] == pytest.approx(mouth)
-    assert frame["pose"]["expressions"]["happy"] == pytest.approx(0.35)
+    assert frame["pose"]["expressions"]["happy"] == pytest.approx(0.8)
 
     # Past the end of the 700 ms envelope the mouth closes instead of sticking.
     clock.advance(0.6)
@@ -233,6 +233,80 @@ def test_mouth_follows_the_stored_envelope_and_closes_after_it():
     frame = _latest(widget)
     assert frame["override"]["mouth.open"] == pytest.approx(0.0)
     assert frame["pose"]["expressions"]["aa"] == pytest.approx(0.0)
+
+
+def _mood_renderer() -> tuple[VrmRenderer, FakeVrmWidget, FakeClock]:
+    return _make_renderer(
+        behavior_director_enabled=False,
+        idle_enabled=False,
+        cursor_follow=False,
+    )
+
+
+def test_joyful_mood_survives_zero_mouth_smile():
+    renderer, widget, _ = _mood_renderer()
+    renderer.update_art("joyful", False, crossfade=False)
+
+    renderer.set_intents({"mouth.smile": 0.0}, {})
+    expressions = _latest(widget)["pose"]["expressions"]
+
+    assert expressions["happy"] == pytest.approx(0.8)
+    assert expressions["sad"] == pytest.approx(0.0)
+
+
+def test_negative_mouth_smile_reduces_happy_and_sad_stays_clamped():
+    renderer, widget, _ = _mood_renderer()
+    renderer.update_art("joyful", False, crossfade=False)
+
+    renderer.set_intents({"mouth.smile": -0.5}, {})
+    expressions = _latest(widget)["pose"]["expressions"]
+
+    assert expressions["happy"] == pytest.approx(0.3)
+    assert expressions["sad"] == pytest.approx(0.25)
+    assert expressions["sad"] <= 1.0
+
+    renderer.update_art("sad", False, crossfade=False)
+    renderer.set_intents({"mouth.smile": -1.0}, {})
+    expressions = _latest(widget)["pose"]["expressions"]
+    assert expressions["sad"] == 1.0
+
+
+def test_blink_still_works_during_a_mood():
+    renderer, widget, _ = _mood_renderer()
+    renderer.update_art("joyful", False, crossfade=False)
+
+    renderer.set_intents({}, {"eye.left.open": 0.0, "eye.right.open": 0.0})
+    pose = _latest(widget)["pose"]
+
+    assert pose["expressions"]["happy"] == pytest.approx(0.8)
+    assert pose["expressions"]["blinkLeft"] == pytest.approx(1.0)
+    assert pose["expressions"]["blinkRight"] == pytest.approx(1.0)
+
+
+def test_mood_change_command_stream_golden():
+    """Golden: idle -> joyful for five 30 fps ticks.
+
+    Values are hard-coded from Live2D's ``1 - exp(-4.9*dt)`` smoothing, not
+    re-derived with the production helper in the assertion.
+    """
+    renderer, widget, clock = _mood_renderer()
+    renderer.update_art("joyful", False)
+
+    happy: list[float] = []
+    head_pitch: list[float] = []
+    for _ in range(5):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        frame = _latest(widget)
+        happy.append(float(frame["pose"]["expressions"]["happy"]))
+        head_pitch.append(float(frame["additive"]["head.pitch"]))
+
+    assert happy == pytest.approx(
+        [0.120554, 0.222941, 0.309899, 0.383753, 0.446478], abs=1e-6
+    )
+    assert head_pitch == pytest.approx(
+        [0.150692, 0.278676, 0.387374, 0.479691, 0.558098], abs=1e-6
+    )
 
 
 def test_nod_is_a_timed_head_pitch_offset_that_returns_to_rest():
