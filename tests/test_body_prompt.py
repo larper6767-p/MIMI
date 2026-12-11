@@ -5,6 +5,7 @@ The no-capabilities path is pinned byte-for-byte to the pre-Step-7 text.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -13,8 +14,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from avatar.renderer import Capabilities  # noqa: E402
+import body_tags  # noqa: E402
 from body_tags import (  # noqa: E402
     StreamingTagParser, action_requires, actions, build_body_prompt,
+    reload_body_actions,
 )
 from fakes import FakeRenderer  # noqa: E402
 
@@ -140,3 +143,93 @@ def test_parser_keeps_available_blush():
     frames = parser.feed("[fx:blush] Hello there. ")
 
     assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
+
+
+def _write_body_actions(path: Path, *, blush: bool) -> None:
+    data = {
+        "moods": {"joyful": {"enabled": True}},
+        "fx": {
+            "blush": {
+                "enabled": blush,
+                "duration": 4.0,
+                "params": {"ParamSwitch2": 1.0},
+            },
+        },
+        "look": {},
+        "gestures": {},
+        "limits": {"max_tags_per_reply": 4, "max_simultaneous_fx": 3},
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_reload_body_actions_drops_disabled_blush_without_restart(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "body_actions.json"
+    monkeypatch.setattr(body_tags, "_DEFAULT_ACTIONS_PATH", path)
+    monkeypatch.setattr(body_tags, "_ACTIONS", None)
+    caps = Capabilities(raw_params={"ParamSwitch2"})
+
+    _write_body_actions(path, blush=True)
+    assert "blush" in _marker_lines(
+        build_body_prompt(actions(), caps)
+    )["effect marker (one of)"]
+    before = StreamingTagParser(caps=caps)
+    assert any(
+        tag.kind == "fx" and tag.name == "blush"
+        for frame in before.feed("[fx:blush] Hello there. ")
+        for tag in frame.tags
+    )
+
+    _write_body_actions(path, blush=False)
+    reloaded = reload_body_actions()
+
+    assert "blush" not in _marker_lines(
+        build_body_prompt(reloaded, caps)
+    )["effect marker (one of)"]
+    parser = StreamingTagParser(caps=caps)
+    frames = parser.feed("[fx:blush] Hello there. ")
+    assert frames
+    assert all(tag.kind != "fx" for frame in frames for tag in frame.tags)
+
+
+def test_reload_body_actions_reexpands_expression_ops(tmp_path, monkeypatch):
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "star.exp3.json").write_text(
+        json.dumps({
+            "Parameters": [
+                {"Id": "ParamSwitch5", "Value": 1.0, "Blend": "Add"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    path = tmp_path / "body_actions.json"
+    path.write_text(json.dumps({
+        "moods": {},
+        "fx": {
+            "star_eyes": {
+                "enabled": True,
+                "duration": 4.0,
+                "expression": "star",
+            },
+        },
+        "look": {},
+        "gestures": {},
+        "limits": {"max_tags_per_reply": 4, "max_simultaneous_fx": 3},
+    }), encoding="utf-8")
+    monkeypatch.setattr(body_tags, "_DEFAULT_ACTIONS_PATH", path)
+    monkeypatch.setattr(body_tags, "_DEFAULT_MODEL_DIR", model_dir)
+    monkeypatch.setattr(body_tags, "_ACTIONS", None)
+
+    first = actions()
+    assert [op["id"] for op in first.fx["star_eyes"]["expression_ops"]] == [
+        "ParamSwitch5"
+    ]
+
+    first.fx["star_eyes"]["expression_ops"] = []
+    reloaded = reload_body_actions()
+
+    assert [op["id"] for op in reloaded.fx["star_eyes"]["expression_ops"]] == [
+        "ParamSwitch5"
+    ]

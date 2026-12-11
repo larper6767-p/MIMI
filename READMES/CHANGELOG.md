@@ -28,6 +28,12 @@ VRM work will implement in Phase 2.  There are no new dependencies.
   a user `avatar.json`.
 - The drag-physics inertia overlay remains Live2D-only; VRM will own its
   spring-bone behaviour in Phase 2.
+- "Reload personality" now reloads `config/body_actions.json` without a
+  restart.  The cached action table is dropped, exp3 expression references are
+  re-expanded, the BODY prompt is rebuilt from the current capabilities, and
+  the next reply's parser uses the new action set.
+  `PetCompanion.reload_body_actions(caps)` is the Phase 2 model-swap entry
+  point.
 
 Intentional visual changes from the intent/action audit:
 
@@ -36,7 +42,7 @@ Intentional visual changes from the intent/action audit:
   intent vocabulary and VRM's `blinkLeft` / `blinkRight`.
 - No other visible Live2D behaviour was intentionally changed.
 
-Full gate at the end of Phase 1: **1058 passed, 2 skipped** in the project venv.
+Full gate at the end of Phase 1: **1060 passed, 2 skipped** in the project venv.
 
 ---
 

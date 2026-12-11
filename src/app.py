@@ -48,7 +48,12 @@ from she import VoiceCompanion
 from core.config import Config
 from core.model import parse_mood_tag, split_sentences
 from core.recording import InterruptMonitor
-from body_tags import StreamingTagParser, actions as body_actions, build_body_prompt
+from body_tags import (
+    StreamingTagParser,
+    actions as body_actions,
+    build_body_prompt,
+    reload_body_actions as reload_body_actions_config,
+)
 
 # Qt-facing building blocks (art, signal bus, widgets, background helpers).
 from gui import art as _ui_art
@@ -518,6 +523,27 @@ class PetCompanion(VoiceCompanion):
         except Exception:
             pass
         return msg
+
+    def reload_body_actions(self, caps=None) -> str:
+        """Reload ``config/body_actions.json`` and rebuild the BODY prompt.
+
+        Called by "Reload personality" and, later, by the Phase 2 model
+        hot-swap.  The cached ``BodyActions`` is dropped and re-read, which
+        re-expands exp3 expression references.  ``caps`` is the new renderer
+        capability set (``None`` keeps the current one).  The BODY prompt is
+        rebuilt from that set, and the next per-reply ``StreamingTagParser``
+        uses the new action table and capabilities; no process restart.
+        """
+        ba = reload_body_actions_config()
+        if caps is not None:
+            self._renderer_caps = caps
+        caps = getattr(self, "_renderer_caps", None)
+        block = build_body_prompt(ba, caps)
+        logger.info(
+            "[body] reloaded actions: %d fx, %d look, %d gesture",
+            len(ba.fx), len(ba.look), len(ba.gestures),
+        )
+        return block
 
     def start_turn(self):
         """Called by hotkey / face click — begins a voice turn."""
@@ -2993,6 +3019,18 @@ class Pet(QWidget):
             # Feature 3: pick up edits to config/emotions.yaml without a restart.
             if getattr(self, "_use_live2d", False) and getattr(self, "face", None) is not None:
                 self.face.reload_emotions()
+            # Reload body_actions.json too: drop the cached table, re-expand
+            # exp3 refs, rebuild the BODY prompt from the current capabilities,
+            # and let the next reply's parser use the new action set.
+            caps = None
+            face = getattr(self, "face", None)
+            caps_getter = getattr(face, "capabilities", None)
+            if callable(caps_getter):
+                try:
+                    caps = caps_getter()
+                except Exception as e:
+                    logger.warning("[body] capability refresh failed: %s", e)
+            _companion_ref.reload_body_actions(caps)
             self.on_status("Personality reloaded!", False)
         except Exception as e:
             self.on_status(f"Reload failed: {e}", False)

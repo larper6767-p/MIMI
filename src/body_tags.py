@@ -273,6 +273,20 @@ def actions() -> BodyActions:
     return load_actions()
 
 
+def reload_body_actions() -> BodyActions:
+    """Drop the cached action table and reload ``config/body_actions.json``.
+
+    This is the config-level entry point for picking up edits without a
+    restart.  ``BodyActions.__init__`` re-expands any expression references,
+    so the returned object is also the new cache entry.  The caller rebuilds
+    its BODY prompt and passes its current renderer capabilities to the next
+    ``StreamingTagParser``; ``PetCompanion.reload_body_actions()`` does both.
+    """
+    global _ACTIONS
+    _ACTIONS = None
+    return load_actions()
+
+
 def resolve_mood(name: str) -> Optional[str]:
     """Global helper: resolve a mood token to its canonical real name."""
     return actions().resolve_mood(name)
@@ -286,8 +300,9 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     Include this ONLY when a renderer with body control is active (the caller
     decides).  The vocabulary (moods, fx, look, gestures) and the per-reply
     limit all come from body_actions.json so the prompt and the parser can
-    never drift apart.  When ``caps`` is supplied, drop actions that renderer
-    cannot perform; ``caps=None`` keeps the exact legacy prompt.
+    never drift apart.  Disabled actions are omitted.  When ``caps`` is
+    supplied, drop actions that renderer cannot perform; ``caps=None`` keeps
+    the exact legacy prompt for an unchanged table.
 
     Phrasing deliberately avoids the word ``tag`` (it is an internal mechanism):
     the model is told to put a short direction marker at the start of a sentence
@@ -295,9 +310,15 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     """
     ba = ba or actions()
     mood_names = ba.mood_names()
-    fx_names = list(ba.fx.keys())
-    look_names = list(ba.look.keys())
-    gesture_names = list(ba.gestures.keys())
+    fx_names = [
+        name for name, cfg in ba.fx.items() if cfg.get("enabled", True)
+    ]
+    look_names = [
+        name for name, cfg in ba.look.items() if cfg.get("enabled", True)
+    ]
+    gesture_names = [
+        name for name, cfg in ba.gestures.items() if cfg.get("enabled", True)
+    ]
     if caps is not None:
         mood_names = [m for m in mood_names if m in caps.moods]
         fx_names = [
