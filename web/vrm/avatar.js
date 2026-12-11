@@ -5,7 +5,9 @@
  * and speaks the JSON protocol over QWebChannel.  Step 12 maps semantic
  * intents to normalized-bone/lookAt/expression offsets in Python; this file
  * applies that absolute pose on top of the configured rest pose every frame,
- * before vrm.update(dt).  Mood/gesture mapping still arrives in later steps.
+ * before vrm.update(dt).  Step 12b animates that stream at the configured FPS
+ * and reports the projected model bounds for Python hit-testing.  Mood/gesture
+ * mapping still arrives in later steps.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -168,6 +170,54 @@ function modelCapabilities(model) {
   };
 }
 
+function modelScreenBounds() {
+  if (!vrm || !renderer) return null;
+  vrm.scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  if (box.isEmpty()) return null;
+
+  const min = box.min;
+  const max = box.max;
+  const corners = [];
+  for (const x of [min.x, max.x]) {
+    for (const y of [min.y, max.y]) {
+      for (const z of [min.z, max.z]) {
+        corners.push(new THREE.Vector3(x, y, z));
+      }
+    }
+  }
+
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const corner of corners) {
+    corner.project(camera);
+    const px = (corner.x * 0.5 + 0.5) * width;
+    const py = (-corner.y * 0.5 + 0.5) * height;
+    x0 = Math.min(x0, px);
+    y0 = Math.min(y0, py);
+    x1 = Math.max(x1, px);
+    y1 = Math.max(y1, py);
+  }
+
+  // Clamp to the page viewport; hit_test works in widget-local pixels.
+  x0 = Math.max(0, Math.min(width, x0));
+  y0 = Math.max(0, Math.min(height, y0));
+  x1 = Math.max(0, Math.min(width, x1));
+  y1 = Math.max(0, Math.min(height, y1));
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function reportModelBounds() {
+  const bounds = modelScreenBounds();
+  if (bounds) sendEvent('model_bounds', bounds);
+}
+
 function applyAutoBlink(enabled) {
   autoBlinkEnabled = Boolean(enabled);
   window.vrmAutoBlinkEnabled = autoBlinkEnabled;
@@ -288,6 +338,7 @@ function loadModel(command) {
       scene.add(vrm.scene);
       frameModel(vrm);
       sendEvent('loaded', { capabilities: modelCapabilities(vrm) });
+      requestAnimationFrame(reportModelBounds);
     },
     (event) => {
       if (event && event.total) {
@@ -440,6 +491,7 @@ function handleCommand(raw) {
       break;
     case 'set_frame':
       sizeRenderer(command.width, command.height);
+      requestAnimationFrame(reportModelBounds);
       break;
     case 'set_fps':
       targetFps = Math.max(1, Math.min(240, command.fps));
@@ -475,6 +527,7 @@ function animate(now) {
       width: window.innerWidth,
       height: window.innerHeight,
     });
+    reportModelBounds();
     frames = 0;
     lastInfoAt = now;
   }
@@ -482,6 +535,7 @@ function animate(now) {
 
 window.addEventListener('resize', () => {
   sizeRenderer(window.innerWidth, window.innerHeight);
+  requestAnimationFrame(reportModelBounds);
 });
 
 // Expose for Playwright tests

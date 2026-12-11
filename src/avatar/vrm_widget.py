@@ -63,6 +63,7 @@ class VrmWidget(QWebEngineView):
     error = Signal(str, str)
     hit = Signal(str, dict)
     frame_info = Signal(dict)
+    model_bounds = Signal(dict)
     protocol_error = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -227,6 +228,8 @@ class VrmWidget(QWebEngineView):
             self.hit.emit(str(event.payload["bone"]), dict(event.payload))
         elif event.kind == "frame_info":
             self.frame_info.emit(dict(event.payload))
+        elif event.kind == "model_bounds":
+            self.model_bounds.emit(dict(event.payload))
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()

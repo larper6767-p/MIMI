@@ -547,10 +547,49 @@ Three-vrm 3.6.1 in this checkout has no `autoBlink` property.  The page still
 sets `expressionManager.autoBlink` (or `vrm.autoBlink.enabled`) when a future
 three-vrm exposes one, and tracks the state as `window.vrmAutoBlinkEnabled`:
 it is **false only while an `eye.*.open` intent is present** and returns to
-**true** on the next pose without blink intents.  That is the hook Step 14's
-blink controller will use.
+**true** on the next pose without blink intents.  Step 12b's blink layer now
+supplies those intents every tick.
 
 Capabilities now report only the intersection of the map and the loaded
 model's real targets (bones, expressions, lookAt), not the full map vocabulary.
 Before the `loaded` event the set is empty.  Moods are still raw VRM presets
 until Step 14.
+
+## 13. Step 12b animation loop and hit-test bounds
+
+`VrmRenderer` owns a `QTimer` at the configured FPS.  On each tick it builds
+one frame in this order and sends exactly one `set_intents` command:
+
+1. **Director + blink** - `BehaviorDirector.update(dt, BehaviorState)` supplies
+   additive head/body/eye drift, the breath override, and blink openness.
+   Liveliness, idle, speaking, mood, and the motion budget come from the same
+   config/state as Live2D.  `BlinkController` drives `eye.left.open` /
+   `eye.right.open`, which the map inverts onto `blinkLeft` / `blinkRight`.
+2. **Timed body actions** - look/gesture/wink intents from
+   `body_actions.json` are applied with Live2D's 0.12 s fade envelope
+   (`min(1, elapsed/0.12, remaining/0.12)`) and their configured duration
+   (clamped to at least 0.2 s).  A wink suppresses that eye's blink and sets
+   its openness to 0 for the wink duration.  Touch gestures call
+   `BehaviorDirector.touch_gesture()`.
+3. **Lip sync** - `LipSyncTracker` indexes the stored envelope at
+   `(now - note_speech_start) * 1000 + lip_sync_offset_ms`, and its smoothed
+   value drives `mouth.open`.  A small mood-coloured `mouth.smile` tint is
+   applied at the same time.  The mouth closes once the envelope ends.
+4. **Cursor gaze** - `feed_cursor()` only stores a normalized target; each
+   tick eases it with `1 - exp(-10*dt)` (the Live2D formula) before adding it
+   to the eye intents.
+
+`VrmMap.intents_to_pose()` clamps every semantic value to its documented range
+before translating it, so the composition can never exceed the intent limits.
+
+`hit_test()` uses a screen-space bounding box as the first silhouette step.
+The page projects the `vrm.scene` `Box3` corners through the camera, clamps
+them to the viewport, and sends `model_bounds` after load/resize and in each
+`frame_info` heartbeat.  `VrmWidget` forwards that event, and `VrmRenderer`
+caches it.  Before the first report (or before load) hit-testing stays
+permissive.  This is not bone-accurate: real head/body zones remain Step 15.
+
+Tests: `tests/test_vrm_animation.py` uses a fake clock and fake widget to
+assert one command per tick, idle drift, blink peaks, mouth tracking and
+closing, a timed nod returning to rest, bounds-based hit-testing, and FPS
+interval changes.  The Live2D golden tests are unchanged.
