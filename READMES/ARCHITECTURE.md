@@ -108,7 +108,7 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py` | Renderer protocol, semantic intents, Live2D translation, factory, nested config, VRM web protocol and Qt host |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, factory, nested config, VRM web protocol, Qt host and renderer |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
@@ -118,21 +118,22 @@ and to drive the Live2D viewer.
 
 The avatar layer is the boundary between the conversation/behaviour code and
 the concrete renderer.  Its pure-Python modules (`renderer`, `intents`,
-`live2d_map`, `factory`, `config`, and `vrm_protocol`) do not import Qt,
-OpenGL, or the live2d runtime.  `vrm_widget` and `vrm_renderer` are the Qt/Web
-adapters; only GUI code imports them.  The factory performs renderer-specific
-imports only when a renderer is requested.
+`live2d_map`, `vrm_map`, `factory`, `config`, and `vrm_protocol`) do not import
+Qt, OpenGL, or the live2d runtime.  `vrm_widget` and `vrm_renderer` are the
+Qt/Web adapters; only GUI code imports them.  The factory performs
+renderer-specific imports only when a renderer is requested.
 
 | Module | Responsibility |
 |---|---|
 | `avatar/renderer.py` | `AvatarRenderer` protocol (rendering, interaction, speech, body actions, motion) and the `Capabilities` dataclass |
 | `avatar/intents.py` | Semantic intent vocabulary, units, ranges, anatomical signs, and the `raw.<Param>` escape hatch |
 | `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
+| `avatar/vrm_map.py` | Loads `config/avatar_maps/vrm.json` and translates intents to normalized-bone offsets, lookAt yaw/pitch, expression weights, and the auto-blink flag |
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
-| `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation and tests |
+| `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
 | `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info signals |
-| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
+| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
 
 ### Intent layer
 
@@ -247,14 +248,24 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   and JavaScript.  Commands are `load_model`, `set_intents`, `set_mood`,
   `set_expression`, `play_gesture`, `set_frame`, `set_fps`, and `dispose`;
   events are `ready`, `loaded`, `error`, `hit`, and `frame_info`.
+- `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
+  reads `vrm.json`, clamps semantic values, and emits one absolute pose
+  payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
+  degrees, expression weights, and the auto-blink permission flag.
 - `src/avatar/vrm_renderer.py` implements `AvatarRenderer` over the widget.
   It loads the model when the page is ready, sends the `vrm.json` rest pose
-  on the `loaded` event, and exposes capabilities plus documented no-ops for
-  unsupported motion methods.  `Pet` uses the renderer's `widget` property for
-  Qt geometry and mouse tracking; those calls are not part of the
-  `AvatarRenderer` protocol.  The factory selects `vrm -> live2d -> sprite`.
-- `config/avatar_maps/vrm.json` holds the intent placeholders and the rest
+  on the `loaded` event, maps `set_intents(additive, override)` through
+  `VrmMap`, and exposes only capabilities whose real model targets exist.
+  `Pet` uses the renderer's `widget` property for Qt geometry and mouse
+  tracking; those calls are not part of the `AvatarRenderer` protocol.  The
+  factory selects `vrm -> live2d -> sprite`.
+- `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
+  Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.
+- `web/vrm/avatar.js` applies the mapped pose on top of the stored rest pose
+  every frame, before `vrm.update(dt)`.  Bone offsets are additive; lookAt and
+  intent-owned expressions are absolute for that frame.  Auto-blink is
+  disabled only while `eye.*.open` intents are present.
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 
@@ -269,11 +280,8 @@ in this open-source repository for free distribution.  It is stored with Git
 LFS (`*.vrm filter=lfs diff=lfs merge=lfs -text`).  The model path passed to
 the widget is converted to a `file://` URL for the page.
 
-Known Step 11 issues, deferred to later steps:
+Known issue deferred to a later step:
 
-- `VrmRenderer.capabilities()` advertises every intent in the map, but
-  `web/vrm/avatar.js` ignores `set_intents` until Step 12.  Step 12 must make
-  capabilities match what JS actually applies.
 - Capability moods are the raw VRM preset set
   (`happy/angry/sad/relaxed/surprised/neutral`), not Evelyn's moods.  Step 14
   must map the app's mood vocabulary onto the VRM presets.

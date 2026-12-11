@@ -112,6 +112,56 @@ def _number_map(value: Any) -> dict[str, float]:
     return {key: _number(item) for key, item in data.items()}
 
 
+def _bool(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("must be a boolean")
+    return value
+
+
+def _bone_offsets(value: Any) -> dict[str, dict[str, float]]:
+    data = _mapping(value)
+    out: dict[str, dict[str, float]] = {}
+    for bone, axes in data.items():
+        if not isinstance(bone, str) or not bone.strip():
+            raise ValueError("bone names must be non-empty strings")
+        axis_data = _mapping(axes)
+        unknown = set(axis_data) - {"x", "y", "z"}
+        if unknown:
+            raise ValueError(
+                f"bone {bone!r} has unknown axis/axes: {', '.join(sorted(unknown))}"
+            )
+        out[bone] = {axis: _number(axis_data[axis]) for axis in ("x", "y", "z") if axis in axis_data}
+    return out
+
+
+def _look_at(value: Any) -> dict[str, float]:
+    data = _mapping(value)
+    unknown = set(data) - {"yaw", "pitch"}
+    if unknown:
+        raise ValueError(f"unknown look_at field(s): {', '.join(sorted(unknown))}")
+    return {name: _number(data[name]) for name in ("yaw", "pitch") if name in data}
+
+
+def _pose(value: Any) -> dict[str, Any]:
+    data = _mapping(value)
+    unknown = set(data) - {"bones", "look_at", "expressions", "auto_blink"}
+    if unknown:
+        raise ValueError(f"unknown pose field(s): {', '.join(sorted(unknown))}")
+    out: dict[str, Any] = {}
+    if "bones" in data:
+        out["bones"] = _bone_offsets(data["bones"])
+    if "look_at" in data:
+        out["look_at"] = _look_at(data["look_at"])
+    if "expressions" in data:
+        out["expressions"] = {
+            name: _ratio(weight)
+            for name, weight in _mapping(data["expressions"]).items()
+        }
+    if "auto_blink" in data:
+        out["auto_blink"] = _bool(data["auto_blink"])
+    return out
+
+
 def _number_list(value: Any) -> list[float]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
         raise ValueError("must be an array of numbers")
@@ -153,7 +203,11 @@ _COMMAND_SCHEMA: dict[
     ),
     "set_intents": (
         {},
-        {"additive": _number_map, "override": _number_map},
+        {
+            "additive": _number_map,
+            "override": _number_map,
+            "pose": _pose,
+        },
     ),
     "set_mood": (
         {"mood": _string},
