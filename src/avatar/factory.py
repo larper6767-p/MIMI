@@ -1,9 +1,10 @@
-"""Renderer factory for the avatar layer (Phase 1).
+"""Renderer factory for the avatar layer (Phase 1/2).
 
-The app asks for a renderer by config name.  Live2D is the only renderer
-implemented today; a ``vrm`` request logs that it is not implemented yet and
-falls back to Live2D.  Any failure returns ``None`` so the app keeps its sprite
-fallback.
+The app asks for a renderer by config name.  Fallback order:
+  vrm → live2d → sprite (None).
+
+A failed build logs a reason and continues to the next option.  Any caller
+that gets ``None`` back must use the sprite path.
 
 This module stays importable without Qt, OpenGL, or the Live2D runtime:
 renderer-specific imports happen inside the functions.
@@ -29,6 +30,7 @@ __all__ = [
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_MODEL = Path("characters") / "marin" / "live2d" / "简.model3.json"
+_DEFAULT_VRM_MODEL = Path("characters") / "MIMI2.vrm"
 
 
 def _load_live2d() -> type[Any] | None:
@@ -163,10 +165,58 @@ _LIVE2D_BUILDER: Callable[
 ] = _build_live2d
 
 
+def _build_vrm(
+    cfg: Mapping[str, Any], parent: Any
+) -> AvatarRenderer | None:
+    """Construct and return the VRM renderer, or ``None`` on failure."""
+    try:
+        from avatar.vrm_renderer import VrmRenderer
+        from avatar.vrm_widget import VrmWidget
+    except Exception as exc:
+        logger.warning("VRM renderer unavailable: %s", exc)
+        return None
+
+    root = Path(cfg.get("root", _PROJECT_ROOT))
+    common = cfg.get("common") or {}
+    model = cfg.get("model")
+    if model:
+        model_path = Path(model)
+        if not model_path.is_absolute():
+            model_path = root / model_path
+    else:
+        model_path = root / _DEFAULT_VRM_MODEL
+
+    map_path = cfg.get("vrm_map_path", None)
+    fps = int(common.get("fps", 30))
+    body_enabled = bool(common.get("body_control", True))
+
+    try:
+        widget = VrmWidget(parent=parent)
+        renderer = VrmRenderer(
+            widget=widget,
+            model_path=model_path,
+            map_path=map_path,
+            fps=fps,
+            body_enabled=body_enabled,
+        )
+    except Exception:
+        logger.exception("VRM renderer init failed; falling back to Live2D")
+        return None
+
+    publisher = cfg.get("snapshot_publisher")
+    if publisher is not None:
+        _optional_call(renderer, "set_snapshot_publisher", publisher)
+    _optional_call(renderer, "set_body_log_enabled",
+                   bool(common.get("body_log", False)))
+    return renderer
+
+
 def create_renderer(
     cfg: Mapping[str, Any] | None, parent: Any
 ) -> AvatarRenderer | None:
     """Create the configured avatar renderer, or ``None`` for sprites.
+
+    Fallback order: vrm → live2d → sprite (None).
 
     ``cfg`` is the loaded avatar config mapping (``config/avatar.json``, or the
     in-memory legacy ``live2d.json`` fallback) plus the runtime values the
@@ -179,13 +229,20 @@ def create_renderer(
 
     if requested == "sprite":
         return None
+
     if requested == "vrm":
-        logger.info("VRM renderer not implemented yet; falling back to Live2D")
+        result = _build_vrm(cfg, parent)
+        if result is not None:
+            return result
+        logger.info("VRM renderer failed; falling back to Live2D")
         requested = "live2d"
-    if requested != "live2d":
-        logger.warning(
-            "Unknown renderer %r; falling back to sprites", requested
-        )
+
+    if requested == "live2d":
+        result = _LIVE2D_BUILDER(cfg, parent)
+        if result is not None:
+            return result
+        logger.info("Live2D renderer failed; falling back to sprites")
         return None
 
-    return _LIVE2D_BUILDER(cfg, parent)
+    logger.warning("Unknown renderer %r; falling back to sprites", requested)
+    return None

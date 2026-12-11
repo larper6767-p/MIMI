@@ -223,6 +223,50 @@ function loadModel(command) {
   );
 }
 
+// Degree-to-radian helper (values arrive as radians from Python already).
+function applyRestPose(bones) {
+  if (!vrm || !vrm.humanoid) return;
+  for (const [boneName, axes] of Object.entries(bones || {})) {
+    try {
+      const node = vrm.humanoid.getRawBoneNode(boneName);
+      if (!node) { console.debug('[vrm] rest_pose: bone not found:', boneName); continue; }
+      if (typeof axes.x === 'number') node.rotation.x = axes.x;
+      if (typeof axes.y === 'number') node.rotation.y = axes.y;
+      if (typeof axes.z === 'number') node.rotation.z = axes.z;
+      node.rotation.order = 'XYZ';
+      node.updateMatrixWorld(true);
+    } catch (err) {
+      console.warn('[vrm] rest_pose bone error:', boneName, err);
+    }
+  }
+  if (vrm.update) vrm.update(0);
+  console.log('[vrm] rest pose applied to', Object.keys(bones || {}).length, 'bones');
+}
+
+function handleGesture(name, args) {
+  switch (name) {
+    case 'rest_pose':
+      applyRestPose(args.bones || {});
+      break;
+    case 'set_scale':
+      // Step 12 will implement camera-based scale.
+      console.debug('[vrm] set_scale', args.scale);
+      break;
+    case 'set_offset':
+      console.debug('[vrm] set_offset', args.x, args.y);
+      break;
+    case 'set_idle':
+      console.debug('[vrm] set_idle', args.enabled);
+      break;
+    case 'touch':
+    case 'look':
+      console.debug('[vrm] gesture', name, args);
+      break;
+    default:
+      console.debug('[vrm] gesture', name, args);
+  }
+}
+
 function handleCommand(raw) {
   let command;
   try {
@@ -253,7 +297,7 @@ function handleCommand(raw) {
       }
       break;
     case 'play_gesture':
-      console.debug('[vrm] gesture', command.name, command.args || {});
+      handleGesture(command.name, command.args || {});
       break;
     case 'set_frame':
       sizeRenderer(command.width, command.height);

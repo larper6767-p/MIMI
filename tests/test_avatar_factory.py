@@ -44,8 +44,16 @@ def test_missing_live2d_runtime_returns_none(monkeypatch):
     assert factory.create_renderer({"renderer": "live2d"}, None) is None
 
 
-def test_vrm_falls_back_to_live2d(monkeypatch, caplog):
+def test_vrm_falls_back_to_live2d_when_build_fails(monkeypatch, caplog):
+    """When _build_vrm returns None, factory falls through to Live2D.
+
+    Step 11 implements the VRM renderer.  This test now patches _build_vrm to
+    return None to simulate any VRM init failure (missing QApplication, missing
+    model, etc.) and verifies the Live2D fallback still works.  The old
+    "not implemented yet" log no longer exists.
+    """
     fake = FakeRenderer()
+    monkeypatch.setattr(factory, "_build_vrm", lambda cfg, parent: None)
     monkeypatch.setattr(
         factory, "_LIVE2D_BUILDER", lambda cfg, parent: fake
     )
@@ -54,7 +62,7 @@ def test_vrm_falls_back_to_live2d(monkeypatch, caplog):
         renderer = factory.create_renderer({"renderer": "vrm"}, None)
 
     assert renderer is fake
-    assert "not implemented yet" in caplog.text
+    assert "falling back" in caplog.text.lower()
 
 
 def test_unknown_renderer_name_returns_none(caplog):
