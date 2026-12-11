@@ -62,7 +62,8 @@ Owns process startup:
 1. Redirects `stdout`/`stderr` when running under `pythonw`.
 2. Installs `sys.excepthook` / `threading.excepthook` crash handlers.
 3. Parses CLI arguments (`--config-dir`, `--hotkey`, `--art`, `--size`).
-4. Loads `config/live2d.json`, `vision.yaml`, and `text_input.yaml`.
+4. Loads `config/avatar.json` (template: `avatar.example.json`; legacy
+   `live2d.json` fallback), `vision.yaml`, and `text_input.yaml`.
 5. Probes for the Live2D runtime and falls back to sprites if unavailable.
 6. Builds the `PetCompanion` controller and the `Pet` widget.
 7. Wires the Qt signal bus, tray menu, global hotkeys, timers, and wake word.

@@ -10,8 +10,8 @@ zips it.  Run from the project root:
     .venv\\Scripts\\python tools/build_release.py --with-model
 
 The characters/ tree (Live2D model) is excluded by default because its license
-must be checked first.  Without it the app ships with live2d.json set to
-"face_renderer": "sprites" and shows a clear "model missing" note.
+must be checked first.  Without it the app ships with a fresh avatar.json using
+the nested ``"renderer": "sprite"`` value and shows a clear "model missing" note.
 """
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 STAGE = DIST / "Evelyn"
 ZIP_PATH = DIST / "Evelyn.zip"
+
+sys.path.insert(0, str(ROOT / "src"))
+from avatar.config import default_avatar_config, write_avatar_config  # noqa: E402
 
 # ── Whitelist of relpaths to always copy ─────────────────────────────────────
 # src/ and config/ are walked with their own rules below; this list covers the
@@ -51,7 +54,7 @@ DIRS_WITH_FILES = ["src", "config", "tools"]
 # per-directory exclusion rules (relative names, applied recursively)
 EXCLUDE_DIRS = {"__pycache__", "episodes", "archive", "logs", ".pytest_cache", ".git"}
 EXCLUDE_FILES = {
-    ".env", "memory.json", "relationship.json", "pet_state.json",
+    ".env", "avatar.json", "memory.json", "relationship.json", "pet_state.json",
     "threads_state.json", "websearch_cache.json", "personality.local.json",
     "debug_out.txt", "diagnose_out.txt", "probe_out.txt",
 }
@@ -222,13 +225,13 @@ def build(with_model: bool) -> None:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, dest)
 
-    # If no model, force sprite mode so the app starts cleanly + note file.
-    live2d_cfg = STAGE / "config" / "live2d.json"
-    if live2d_cfg.exists() and not with_model:
-        data = json.loads(live2d_cfg.read_text(encoding="utf-8"))
-        data["face_renderer"] = "sprites"
-        live2d_cfg.write_text(json.dumps(data, indent=2, ensure_ascii=False),
-                              encoding="utf-8")
+    # If no model, write a fresh sprite-mode avatar.json so the app starts
+    # cleanly.  The user's own config/avatar.json is never copied (see
+    # EXCLUDE_FILES); live2d.json stays untouched as the legacy fallback.
+    if not with_model:
+        fresh = default_avatar_config()
+        fresh["renderer"] = "sprite"
+        write_avatar_config(STAGE / "config", fresh)
         (STAGE / "MODEL_NOT_INCLUDED.txt").write_text(
             "This build ships without the Live2D model files (license pending).\n"
             "The app runs in sprite (image) mode.  See READMES/README_FIRST.md.\n",

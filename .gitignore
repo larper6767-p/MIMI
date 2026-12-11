@@ -17,6 +17,7 @@ config/relationship.json
 config/pet_state.json
 config/threads_state.json
 config/websearch_cache.json
+config/avatar.json
 
 # Runtime state directory (Phase 2): all mutable user/runtime data.
 state/

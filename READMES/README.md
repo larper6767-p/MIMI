@@ -152,7 +152,7 @@ Feature behavior lives in separate, feature-owned files:
 |---|---|
 | `config/aliveness.yaml` | Turn shape, listening, narration, self-notes, opinions |
 | `config/memory.yaml` | Vector memory, collection, embedding, `top_k` |
-| `config/live2d.json` | Renderer, face size/frame, body control, motion budget |
+| `config/avatar.json` | Renderer, face size/frame, body control, motion budget (created on first save; `avatar.example.json` is the template; legacy `live2d.json` is read-only fallback) |
 | `state/` | Runtime state: memory, episodes, relationship, pet geometry, caches |
 | `config/behavior_state.json` | Behavior-state tuning |
 | `config/body_actions.json` | Mood/body-action vocabulary |
@@ -278,7 +278,7 @@ checklist for anything that needs a real window, microphone, or speakers.
 | App will not start | Run `diagnose.bat`, inspect `diagnose_out.txt` and `logs/` |
 | Memory seems inconsistent | Run `tools/memory_doctor.py`; back up before restoring |
 | TTS fails | The reply stays in the bubble with a one-time voice-unavailable note |
-| No Live2D model | The sprite fallback is intentional; check `face_renderer` in `config/live2d.json` |
+| No Live2D model | The sprite fallback is intentional; check `renderer` in `config/avatar.json` |
 
 ---
 

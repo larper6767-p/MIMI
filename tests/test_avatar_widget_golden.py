@@ -27,10 +27,13 @@ pytest.importorskip("PySide6")
 import live2d_face  # noqa: E402
 from widget_golden_scenario import (  # noqa: E402
     LEGACY_PARAMS, RecordingModel, load_model_json, load_param_ids,
-    run_scenario,
+    run_action_scenario, run_scenario,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "widget_step2_golden.json"
+ACTION_FIXTURE = (
+    Path(__file__).parent / "fixtures" / "widget_step7c_golden.json"
+)
 
 
 def _call_map(calls) -> dict[str, float]:
@@ -69,6 +72,42 @@ def test_widget_calls_match_step_2_fixture():
     assert {"ParamFaceAngleX", "ParamChestAngleX"} <= drag_params
     assert max(abs(value) for value in body_offsets) > 10.0
 
+    assert len(actual["frames"]) == len(recorded["frames"])
+    for expected, got in zip(recorded["frames"], actual["frames"]):
+        assert got["index"] == expected["index"]
+        assert _call_map(got["set_calls"]) == pytest.approx(
+            _call_map(expected["set_calls"]), abs=1e-6
+        ), expected["index"]
+        assert _call_map(got["add_calls"]) == pytest.approx(
+            _call_map(expected["add_calls"]), abs=1e-6
+        ), expected["index"]
+
+
+def test_action_calls_match_step_7c_fixture():
+    recorded = json.loads(ACTION_FIXTURE.read_text(encoding="utf-8"))
+    model = RecordingModel(load_param_ids(ROOT))
+    actual = run_action_scenario(
+        live2d_face,
+        model,
+        load_model_json(ROOT),
+        frame_count=recorded["frame_count"],
+    )
+
+    eye_y = []
+    left_eye_closed = False
+    for frame in recorded["frames"]:
+        for param, value in frame["set_calls"]:
+            if param == "ParamEyeBallY":
+                eye_y.append(value)
+            if param == "ParamEyeLOpen" and abs(value) < 0.01:
+                left_eye_closed = True
+    assert any(value > 0.01 for value in eye_y)      # look:up
+    assert any(value < -0.01 for value in eye_y)     # look:down
+    assert left_eye_closed                          # wink:left
+
+    assert _call_map(actual["init_set_calls"]) == pytest.approx(
+        _call_map(recorded["init_set_calls"]), abs=1e-6
+    )
     assert len(actual["frames"]) == len(recorded["frames"])
     for expected, got in zip(recorded["frames"], actual["frames"]):
         assert got["index"] == expected["index"]

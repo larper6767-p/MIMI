@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 pytest.importorskip("PySide6")
 
 from avatar import live2d_map  # noqa: E402
+from body_tags import actions, build_body_prompt  # noqa: E402
 import live2d_face  # noqa: E402
 from live2d_face import Live2DWidget, _BASELINE, _SAFE_PARAMS  # noqa: E402
 
@@ -156,6 +157,48 @@ def test_capabilities_report_loaded_model(tmp_path):
         assert intent_name not in caps.intents
     assert caps.meta["map_source"] == "builtin"
     assert caps.meta["expression_files"] == {"a.exp3.json": "alpha"}
+
+
+def _real_model_dir() -> Path:
+    return next((ROOT / "characters" / "marin" / "live2d")
+                .glob("*.model3.json")).parent
+
+
+def _real_param_ids(model_dir: Path) -> list[str]:
+    path = next(model_dir.glob("*.cdi3.json"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    return [
+        entry["Id"] for entry in data.get("Parameters", [])
+        if isinstance(entry, dict) and entry.get("Id")
+    ]
+
+
+def test_real_marin_capabilities_keep_the_whole_body_prompt():
+    """The real marin files must not filter one BODY tag out of the prompt.
+
+    This mirrors ``Live2DWidget.capabilities()`` exactly (cdi3 parameter IDs,
+    physics3 outputs minus the legacy safe params, registered expressions,
+    live2d_moods) without constructing or updating a live2d-py model.
+    """
+    model_dir = _real_model_dir()
+    model_json = next(model_dir.glob("*.model3.json"))
+
+    widget = Live2DWidget.__new__(Live2DWidget)
+    widget._model = RecordingModel(_real_param_ids(model_dir))
+    widget._avatar_map = live2d_map.default_map()
+    widget._model_json = str(model_json)
+    widget._model_dir = model_dir
+    widget._moods_path = ROOT / "config" / "live2d_moods.json"
+    widget._emotions_path = ROOT / "config" / "emotions.yaml"
+    widget._physics_owned_params = widget._load_physics_outputs()
+    widget._emotions = live2d_face.load_emotions_config(widget._emotions_path)
+    widget._load_mood_map()
+
+    caps = widget.capabilities()
+
+    assert caps.moods
+    assert caps.intents
+    assert build_body_prompt(actions(), caps) == build_body_prompt(actions())
 
 
 def test_capabilities_without_a_loaded_model_are_safe():

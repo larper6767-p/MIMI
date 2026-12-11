@@ -66,6 +66,9 @@ except ImportError as e:
 
 from behavior_state import BehaviorState
 from behavior_director import MotionBudget
+from avatar.config import (
+    avatar_config_path, load_avatar_config, write_avatar_config,
+)
 
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtWidgets import (
@@ -76,7 +79,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QKeyEvent, QWheelEvent, QMouseEvent, QPainter, QPen, QColor
 
 # Feature 13 touch-reaction zones + Feature 15 model frame
-# (config/touch_reactions.json / config/live2d.json).  Optional — the preview
+# (config/touch_reactions.json / config/avatar.json).  Optional — the preview
 # still works without the modules (only plain pan/zoom then).
 try:
     from core.touch import (                                 # noqa: E402
@@ -90,7 +93,8 @@ except Exception as _touch_err:                              # pragma: no cover
     print(f"[Preview] core.touch unavailable, zones editor disabled: {_touch_err}")
 
 # ── Config paths ──────────────────────────────────────────────────────────────
-LIVE2D_JSON  = ROOT / "config" / "live2d.json"
+CONFIG_DIR   = ROOT / "config"
+AVATAR_JSON  = avatar_config_path(CONFIG_DIR)
 PET_STATE    = ROOT / "config" / "pet_state.json"
 TOUCH_JSON   = ROOT / "config" / "touch_reactions.json"
 MOODS_JSON   = ROOT / "config" / "live2d_moods.json"
@@ -106,34 +110,8 @@ def _load_moods() -> list[str]:
 
 
 def _load_live2d_cfg() -> dict:
-    defaults = {"face": {"scale": 2.2, "offset_x": 0.0, "offset_y": 0.35},
-                "body_control": True, "wink_swap": False,
-                "look_invert_x": False,
-                "behavior_director": True, "liveliness": 0.7,
-                "lean_param": "ParamBodyAngleY0", "lean_sign": 1.0,
-                "breath_pause_enabled": True,
-                "breath_pause_every": [40.0, 90.0], "breath_pause_hold": [1.0, 1.5],
-                "motion_budget": {"max_head_angle": 8.0, "max_eye_offset": 0.5,
-                                  "max_body_drift": 2.0}}
-    try:
-        raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
-        defaults["face_renderer"] = raw.get("face_renderer", "sprites")
-        defaults["face"].update(raw.get("face", {}))
-        defaults["body_control"] = bool(raw.get("body_control", True))
-        defaults["wink_swap"] = bool(raw.get("wink_swap", False))
-        defaults["look_invert_x"] = bool(raw.get("look_invert_x", False))
-        defaults["behavior_director"] = bool(raw.get("behavior_director", True))
-        defaults["liveliness"] = float(raw.get("liveliness", 0.7))
-        defaults["lean_param"] = raw.get("lean_param", defaults["lean_param"])
-        defaults["lean_sign"] = float(raw.get("lean_sign", defaults["lean_sign"]))
-        defaults["breath_pause_enabled"] = bool(raw.get("breath_pause_enabled", True))
-        defaults["breath_pause_every"] = raw.get("breath_pause_every", defaults["breath_pause_every"])
-        defaults["breath_pause_hold"] = raw.get("breath_pause_hold", defaults["breath_pause_hold"])
-        if isinstance(raw.get("motion_budget"), dict):
-            defaults["motion_budget"].update(raw["motion_budget"])
-    except Exception:
-        pass
-    return defaults
+    """The normalized avatar config (nested common/live2d/vrm sections)."""
+    return load_avatar_config(CONFIG_DIR)
 
 
 class DraggableCanvas(QWidget):
@@ -440,10 +418,11 @@ class PreviewWindow(QMainWindow):
         self._speaking = False
 
         cfg = _load_live2d_cfg()
-        face = cfg["face"]
-        self._scale    = float(face.get("scale",    2.2))
-        self._offset_x = float(face.get("offset_x", 0.0))
-        self._offset_y = float(face.get("offset_y", 0.35))
+        common = cfg["common"]
+        live2d = cfg["live2d"]
+        self._scale    = float(live2d.get("scale",    2.2))
+        self._offset_x = float(live2d.get("offset_x", 0.0))
+        self._offset_y = float(live2d.get("offset_y", 0.35))
 
         # ── Live2D widget + draggable canvas wrapper ──────────────────────────
         try:
@@ -456,17 +435,17 @@ class PreviewWindow(QMainWindow):
             max_fx = int(getattr(self._body_actions, "max_simultaneous_fx", 3))
         # Phase 2b: a shared BehaviorState + behavior director so the preview can
         # verify that a sad / low-arousal / low-engagement state moves less.
-        mb = cfg.get("motion_budget", {}) or {}
+        mb = common.get("motion_budget", {}) or {}
         self.behavior_state = BehaviorState()
-        self._liveliness = float(cfg.get("liveliness", 0.7))
-        self._lean_sign = float(cfg.get("lean_sign", 1.0))
+        self._liveliness = float(common.get("liveliness", 0.7))
+        self._lean_sign = float(live2d.get("lean_sign", 1.0))
         self._live2d = Live2DWidget(
             MODEL_JSON, MOODS_JSON, parent=None,
-            body_enabled=bool(cfg.get("body_control", True)),
-            wink_swap=bool(cfg.get("wink_swap", False)),
-            look_invert_x=bool(cfg.get("look_invert_x", False)),
+            body_enabled=bool(common.get("body_control", True)),
+            wink_swap=bool(live2d.get("wink_swap", False)),
+            look_invert_x=bool(live2d.get("look_invert_x", False)),
             max_simultaneous_fx=max_fx,
-            behavior_director_enabled=bool(cfg.get("behavior_director", True)),
+            behavior_director_enabled=bool(common.get("behavior_director", True)),
             behavior_state=self.behavior_state,
             motion_budget=MotionBudget(
                 max_head_angle=float(mb.get("max_head_angle", 8.0)),
@@ -474,11 +453,11 @@ class PreviewWindow(QMainWindow):
                 max_body_drift=float(mb.get("max_body_drift", 2.0)),
             ),
             liveliness=self._liveliness,
-            lean_param=cfg.get("lean_param", "ParamBodyAngleY0"),
-            lean_sign=float(cfg.get("lean_sign", 1.0)),
-            breath_pause_enabled=bool(cfg.get("breath_pause_enabled", True)),
-            breath_pause_every=tuple(cfg.get("breath_pause_every", [40.0, 90.0])),
-            breath_pause_hold=tuple(cfg.get("breath_pause_hold", [1.0, 1.5])),
+            lean_param=live2d.get("lean_param", "ParamBodyAngleY0"),
+            lean_sign=float(live2d.get("lean_sign", 1.0)),
+            breath_pause_enabled=bool(common.get("breath_pause_enabled", True)),
+            breath_pause_every=tuple(common.get("breath_pause_every", [40.0, 90.0])),
+            breath_pause_hold=tuple(common.get("breath_pause_hold", [1.0, 1.5])),
         )
         self._live2d.setMinimumSize(450, 450)
         self._live2d.set_model_scale(self._scale)
@@ -573,7 +552,7 @@ class PreviewWindow(QMainWindow):
         reset_btn.clicked.connect(self._reset_framing)
         framing_inner.addWidget(reset_btn)
 
-        save_btn = QPushButton("💾 Save to live2d.json  [Ctrl+S]")
+        save_btn = QPushButton("💾 Save to avatar.json  [Ctrl+S]")
         save_btn.clicked.connect(self._save_framing)
         framing_inner.addWidget(save_btn)
 
@@ -639,7 +618,7 @@ class PreviewWindow(QMainWindow):
         frame_row = QHBoxLayout()
         frame_save_btn = QPushButton("Save frame")
         frame_save_btn.clicked.connect(self._save_frame)
-        frame_save_btn.setToolTip("Writes the frame to config/live2d.json")
+        frame_save_btn.setToolTip("Writes the frame to config/avatar.json")
         frame_row.addWidget(frame_save_btn)
         frame_reset_btn = QPushButton("Reset")
         frame_reset_btn.clicked.connect(self._reset_frame)
@@ -731,11 +710,11 @@ class PreviewWindow(QMainWindow):
         self._lean_combo = QComboBox()
         self._lean_combo.addItems(["ParamBodyAngleY0", "ParamChestAngleY",
                                    "ParamBodyAngleX0", "ParamBodyAngleZ0"])
-        cur_lean = cfg.get("lean_param", "ParamBodyAngleY0")
+        cur_lean = live2d.get("lean_param", "ParamBodyAngleY0")
         self._lean_combo.setCurrentText(cur_lean if self._lean_combo.findText(cur_lean) >= 0 else "ParamBodyAngleY0")
         self._lean_combo.currentTextChanged.connect(self._on_lean_param)
         lean_inner.addWidget(self._lean_combo)
-        flip_btn = QPushButton(f"Lean sign  (now {'+' if cfg.get('lean_sign', 1.0) >= 0 else '-'}1)")
+        flip_btn = QPushButton(f"Lean sign  (now {'+' if live2d.get('lean_sign', 1.0) >= 0 else '-'}1)")
         flip_btn.clicked.connect(self._flip_lean_sign)
         lean_inner.addWidget(flip_btn)
         self._flip_lean_btn = flip_btn
@@ -1050,8 +1029,8 @@ class PreviewWindow(QMainWindow):
     # ── Feature 15: the model frame editor ───────────────────────────────────
 
     def _load_frame(self):
-        """The frame from config/live2d.json, or the one the runtime shows."""
-        frame = Frame.from_dict(_load_live2d_cfg()["face"].get("frame"))
+        """The frame from config/avatar.json, or the one the runtime shows."""
+        frame = Frame.from_dict(_load_live2d_cfg()["live2d"].get("frame"))
         if frame is None:
             frame = self._live2d.visible_frame(float(self._live2d.width()),
                                                float(self._live2d.height()))
@@ -1135,29 +1114,28 @@ class PreviewWindow(QMainWindow):
             f"frame: x={f.x:.2f} y={f.y:.2f} w={f.w:.2f} h={f.h:.2f}")
 
     def _save_frame(self) -> None:
-        """Write the frame into config/live2d.json (everything else kept)."""
+        """Write the frame into config/avatar.json (everything else kept)."""
         if self._frame is None:
             return
         try:
-            raw: dict = {}
-            if LIVE2D_JSON.exists():
-                raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
-            face = raw.get("face") if isinstance(raw.get("face"), dict) else {}
-            face["frame"] = self._frame.as_dict()
-            raw["face"] = face
-            LIVE2D_JSON.write_text(
-                json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+            raw = load_avatar_config(CONFIG_DIR)
+            live2d = raw.get("live2d")
+            if not isinstance(live2d, dict):
+                live2d = {}
+            live2d["frame"] = self._frame.as_dict()
+            raw["live2d"] = live2d
+            write_avatar_config(CONFIG_DIR, raw)
             self._status_bar.showMessage(
-                "Model frame saved to config/live2d.json", 5000)
+                "Model frame saved to config/avatar.json", 5000)
         except Exception as e:
             self._status_bar.showMessage(f"Frame save failed: {e}", 5000)
 
     def _reset_frame(self) -> None:
         """Back to the default framing (the legacy scale/offset)."""
-        face = _load_live2d_cfg()["face"]
-        self._live2d.set_model_scale(float(face.get("scale", 2.2)))
-        self._live2d.set_model_offset(float(face.get("offset_x", 0.0)),
-                                      float(face.get("offset_y", 0.35)))
+        live2d = _load_live2d_cfg()["live2d"]
+        self._live2d.set_model_scale(float(live2d.get("scale", 2.2)))
+        self._live2d.set_model_offset(float(live2d.get("offset_x", 0.0)),
+                                      float(live2d.get("offset_y", 0.35)))
         frame = self._live2d.visible_frame(float(self._live2d.width()),
                                            float(self._live2d.height()))
         if frame is not None:
@@ -1233,7 +1211,7 @@ class PreviewWindow(QMainWindow):
         if self._frame_mode:
             self._reset_frame()
             return
-        cfg = _load_live2d_cfg()["face"]
+        cfg = _load_live2d_cfg()["live2d"]
         self._scale    = float(cfg.get("scale",    2.2))
         self._offset_x = float(cfg.get("offset_x", 0.0))
         self._offset_y = float(cfg.get("offset_y", 0.35))
@@ -1243,7 +1221,7 @@ class PreviewWindow(QMainWindow):
         self._update_status()
 
     def _save_framing(self) -> None:
-        """Persist the framing back into config/live2d.json.
+        """Persist the framing back into config/avatar.json.
 
         In frame mode the FRAME is what the pet uses, so that is what gets
         saved; otherwise the legacy scale/offsets."""
@@ -1251,15 +1229,12 @@ class PreviewWindow(QMainWindow):
             self._save_frame()
             return
         try:
-            raw: dict = {}
-            if LIVE2D_JSON.exists():
-                raw = json.loads(LIVE2D_JSON.read_text(encoding="utf-8"))
-            face = raw.setdefault("face", {})
-            face["scale"]    = round(self._scale,    3)
-            face["offset_x"] = round(self._offset_x, 3)
-            face["offset_y"] = round(self._offset_y, 3)
-            LIVE2D_JSON.write_text(json.dumps(raw, indent=2, ensure_ascii=False),
-                                   encoding="utf-8")
+            raw = load_avatar_config(CONFIG_DIR)
+            live2d = raw.setdefault("live2d", {})
+            live2d["scale"]    = round(self._scale,    3)
+            live2d["offset_x"] = round(self._offset_x, 3)
+            live2d["offset_y"] = round(self._offset_y, 3)
+            write_avatar_config(CONFIG_DIR, raw)
             self._status_bar.showMessage(
                 f"Saved → scale={self._scale:.3f}  offset_x={self._offset_x:.3f}  "
                 f"offset_y={self._offset_y:.3f}", 4000

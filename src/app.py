@@ -136,6 +136,10 @@ logger = logging.getLogger(__name__)  # noqa: E402
 # The probe lives in avatar.factory so app.py never imports the Live2D widget
 # module itself.  The factory stays lazy: a missing Live2D runtime returns None
 # and Pet keeps its sprite fallback.
+from avatar.config import (
+    avatar_config_path, legacy_live2d_config_path, load_avatar_config,
+    write_avatar_config,
+)
 from avatar.factory import (
     configure_opengl_format, create_renderer, live2d_available,
 )
@@ -154,79 +158,29 @@ ap.add_argument("--state-dir", default=None)
 ap.add_argument("--hotkey", default="f9")
 ap.add_argument("--art", default=None)
 ap.add_argument("--size", type=int, default=None,
-                help="Override starting face size (pixels, default from config/live2d.json or 400)")
+                help="Override starting face size (pixels, default from avatar config or 400)")
 args = ap.parse_args()
 
-# ── Live2D config (size + framing) ────────────────────────────────────────────
-LIVE2D_CFG_FILE = ROOT / "config" / "live2d.json"
+# ── Avatar config (size + framing) ────────────────────────────────────────────
+CONFIG_DIR = ROOT / "config"
 STATE_FILE      = ROOT / "state" / "pet_state.json"
 ART_DIR         = ROOT / "characters" / "marin"           # overridden in main()
 
-def _load_live2d_cfg() -> dict:
-    defaults = {
-        "face_renderer": "sprites",
-        "face": {
-            "size": 400, "size_min": 200, "size_max": 900,
-            "scale": 2.2, "offset_x": 0.0, "offset_y": 0.35, "fps": 30,
-        },
-        "invert_eye_x": False,
-        "invert_head_x": False,
-        "invert_head_y": False,
-        "idle_loop": True,
-        "body_control": True,
-        "body_log": False,
-        "state_in_prompt": False,
-        "wink_swap": False,
-        "look_invert_x": False,
-        "behavior_director": True,
-        "liveliness": 0.7,
-        "lean_param": "ParamBodyAngleY0",
-        "lean_sign": 1.0,
-        "breath_pause_enabled": True,
-        "breath_pause_every": [40.0, 90.0],
-        "breath_pause_hold": [1.0, 1.5],
-        "lip_sync_enabled": True,
-        "lip_sync_offset_ms": 0.0,
-        "motion_budget": {"max_head_angle": 8.0, "max_eye_offset": 0.5,
-                          "max_body_drift": 2.0},
-    }
-    try:
-        raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
-        face = raw.get("face", {})
-        defaults["face_renderer"] = raw.get("face_renderer", defaults["face_renderer"])
-        for k, v in face.items():
-            defaults["face"][k] = v
-        for k in ("invert_eye_x", "invert_head_x", "invert_head_y", "idle_loop",
-                  "body_control", "body_log", "state_in_prompt", "wink_swap", "look_invert_x",
-                  "behavior_director", "liveliness", "breath_pause_enabled",
-                  "lip_sync_enabled"):
-            if k in raw:
-                defaults[k] = bool(raw[k]) if k not in ("liveliness",) else float(raw[k])
-        defaults["lean_param"] = raw.get("lean_param", defaults["lean_param"])
-        defaults["lean_sign"] = float(raw.get("lean_sign", defaults["lean_sign"]))
-        defaults["breath_pause_every"] = raw.get("breath_pause_every", defaults["breath_pause_every"])
-        defaults["breath_pause_hold"] = raw.get("breath_pause_hold", defaults["breath_pause_hold"])
-        defaults["lip_sync_offset_ms"] = float(raw.get("lip_sync_offset_ms", defaults["lip_sync_offset_ms"]))
-        if isinstance(raw.get("motion_budget"), dict):
-            defaults["motion_budget"] = {
-                **defaults["motion_budget"], **raw["motion_budget"]}
-    except Exception:
-        pass
-    return defaults
-
-_live2d_cfg = _load_live2d_cfg()
-_FACE_RENDERER = _live2d_cfg["face_renderer"]   # "live2d" | "vrm" | "sprites"
+_live2d_cfg = load_avatar_config(CONFIG_DIR)
+_CFG_COMMON = _live2d_cfg["common"]
+_CFG_LIVE2D = _live2d_cfg["live2d"]
+_FACE_RENDERER = _live2d_cfg["renderer"]   # "live2d" | "vrm" | "sprite"
 
 
 def _live2d_active() -> bool:
     """Whether the configured face renderer resolves to Live2D."""
     return _LIVE2D_AVAILABLE and _FACE_RENDERER in ("live2d", "vrm")
 
-# Body-control features (config/live2d.json).  body_control gates whether the
+# Body-control features (config/avatar.json, legacy live2d.json fallback).
 # streaming reply is parsed into sentences with tags; body_log logs every
 # received/executed body action to logs/evelyn.log.
-_BODY_CONTROL = bool(_live2d_cfg.get("body_control", True))
-_BODY_LOG = bool(_live2d_cfg.get("body_log", False))
+_BODY_CONTROL = bool(_CFG_COMMON["body_control"])
+_BODY_LOG = bool(_CFG_COMMON["body_log"])
 
 # Phase 4b: running body-control statistics, logged as [body] lines.
 _BODY_STATS = BodyStats()
@@ -235,21 +189,21 @@ _BODY_STATS = BodyStats()
 # short "Right now you feel …" line is appended to the very end of the system
 # message, derived only from her own feeling (never the user's behaviour).
 # Default OFF — opt-in.
-_STATE_IN_PROMPT = bool(_live2d_cfg.get("state_in_prompt", False))
+_STATE_IN_PROMPT = bool(_CFG_COMMON["state_in_prompt"])
 
 # Tuning for the body-control L/R mapping (used in Phase 1c to map screen-side
 # to model params on the Live2D model).  Left/right = the screen side as the
 # viewer sees it; invert the X axis to compensate for models whose forward is
 # flipped, and swap the wink eye params if the character's sides are reversed.
-_WINK_SWAP = bool(_live2d_cfg.get("wink_swap", False))
-_LOOK_INVERT_X = bool(_live2d_cfg.get("look_invert_x", False))
+_WINK_SWAP = bool(_CFG_LIVE2D["wink_swap"])
+_LOOK_INVERT_X = bool(_CFG_LIVE2D["look_invert_x"])
 
 # Phase 2b: behavior-director switch (fall back to the old idle behaviour when
 # off) and the motion budget (config numbers, subtle by default).  liveliness is
 # a plain 0..1 scalar; presets/menu come in 2e.
-_BEHAVIOR_DIRECTOR = bool(_live2d_cfg.get("behavior_director", True))
-_LIVELINESS = float(_live2d_cfg.get("liveliness", 0.7))
-_MOTION_BUDGET_CFG = _live2d_cfg.get("motion_budget", {}) or {}
+_BEHAVIOR_DIRECTOR = bool(_CFG_COMMON["behavior_director"])
+_LIVELINESS = float(_CFG_COMMON["liveliness"])
+_MOTION_BUDGET_CFG = _CFG_COMMON.get("motion_budget", {}) or {}
 
 # ── Feature 4: on-demand screen vision (config/vision.yaml) ───────────────────
 # Opt-in.  The hotkey captures one frame into memory; it is attached to the next
@@ -294,16 +248,16 @@ _TEXT_INPUT_CFG = _load_text_input_cfg()
 
 # Phase 2c: which body param the lean uses + direction (config value; the preview
 # tool lets you try the alternatives visually) and the optional breath pauses.
-_LEAN_PARAM = _live2d_cfg.get("lean_param", "ParamBodyAngleY0")
-_LEAN_SIGN = float(_live2d_cfg.get("lean_sign", 1.0))
-_BREATH_PAUSE_ENABLED = bool(_live2d_cfg.get("breath_pause_enabled", True))
-_BREATH_PAUSE_EVERY = _live2d_cfg.get("breath_pause_every", [40.0, 90.0])
-_BREATH_PAUSE_HOLD = _live2d_cfg.get("breath_pause_hold", [1.0, 1.5])
+_LEAN_PARAM = _CFG_LIVE2D.get("lean_param", "ParamBodyAngleY0")
+_LEAN_SIGN = float(_CFG_LIVE2D.get("lean_sign", 1.0))
+_BREATH_PAUSE_ENABLED = bool(_CFG_COMMON.get("breath_pause_enabled", True))
+_BREATH_PAUSE_EVERY = _CFG_COMMON.get("breath_pause_every", [40.0, 90.0])
+_BREATH_PAUSE_HOLD = _CFG_COMMON.get("breath_pause_hold", [1.0, 1.5])
 
 # Phase 4a: real lip sync.  lip_sync_enabled gates envelope decoding; the offset
 # tunes audio-vs-mouth timing (positive = mouth lags audio) in milliseconds.
-_LIP_SYNC_ENABLED = bool(_live2d_cfg.get("lip_sync_enabled", True))
-_LIP_SYNC_OFFSET_MS = float(_live2d_cfg.get("lip_sync_offset_ms", 0.0))
+_LIP_SYNC_ENABLED = bool(_CFG_COMMON.get("lip_sync_enabled", True))
+_LIP_SYNC_OFFSET_MS = float(_CFG_COMMON.get("lip_sync_offset_ms", 0.0))
 
 RELATIONSHIP_FILE = ROOT / "state" / "relationship.json"
 
@@ -395,7 +349,7 @@ def _resolve_initial_size() -> int:
             return s
     except Exception:
         pass
-    return int(_live2d_cfg["face"].get("size", 400))
+    return int(_CFG_COMMON.get("size", 400))
 
 _INITIAL_SIZE = _resolve_initial_size()
 
@@ -1161,19 +1115,18 @@ class Pet(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
 
         # ── Dynamic size state (replaces module-level constants) ──────────────
-        _cfg_face = _live2d_cfg.get("face", {})
         self.face_size    = _INITIAL_SIZE
-        self.face_size_min = int(_cfg_face.get("size_min", 200))
-        self.face_size_max = int(_cfg_face.get("size_max", 900))
+        self.face_size_min = int(_CFG_COMMON.get("size_min", 200))
+        self.face_size_max = int(_CFG_COMMON.get("size_max", 900))
 
         # Model framing (Live2D scale/offset, also saved to state)
-        self._model_scale    = float(_cfg_face.get("scale", 2.2))
-        self._model_offset_x = float(_cfg_face.get("offset_x", 0.0))
-        self._model_offset_y = float(_cfg_face.get("offset_y", 0.35))
+        self._model_scale    = float(_CFG_LIVE2D.get("scale", 2.2))
+        self._model_offset_x = float(_CFG_LIVE2D.get("offset_x", 0.0))
+        self._model_offset_y = float(_CFG_LIVE2D.get("offset_y", 0.35))
 
         # Persisted idle-loop override.  Loaded from pet_state.json FIRST so it
         # wins over the config default (config cannot re-clobber a user toggle).
-        self._idle_enabled = self._load_idle_override(default=bool(_live2d_cfg.get("idle_loop", True)))
+        self._idle_enabled = self._load_idle_override(default=bool(_CFG_COMMON.get("idle_loop", True)))
 
         # Phase 2e: persisted liveliness (0..1) + behavior-director on/off.  Both
         # are user overrides that survive restarts and the config cannot re-clobber.
@@ -1240,24 +1193,30 @@ class Pet(QWidget):
         self._publish_state_snapshot = _publish_state_snapshot
         renderer_cfg = {
             **_live2d_cfg,
+            "common": {
+                **_CFG_COMMON,
+                "body_control": _BODY_CONTROL,
+                "body_log": _BODY_LOG,
+                "behavior_director": self._behavior_director_user,
+                "motion_budget": _MOTION_BUDGET_CFG,
+                "liveliness": self._liveliness,
+                "breath_pause_enabled": _BREATH_PAUSE_ENABLED,
+                "breath_pause_every": _BREATH_PAUSE_EVERY,
+                "breath_pause_hold": _BREATH_PAUSE_HOLD,
+                "lip_sync_enabled": _LIP_SYNC_ENABLED,
+                "lip_sync_offset_ms": _LIP_SYNC_OFFSET_MS,
+            },
+            "live2d": {
+                **_CFG_LIVE2D,
+                "wink_swap": _WINK_SWAP,
+                "look_invert_x": _LOOK_INVERT_X,
+                "lean_param": _LEAN_PARAM,
+                "lean_sign": _LEAN_SIGN,
+            },
             "root": ROOT,
-            "body_control": _BODY_CONTROL,
-            "body_log": _BODY_LOG,
             "idle_enabled": self._idle_enabled,
-            "wink_swap": _WINK_SWAP,
-            "look_invert_x": _LOOK_INVERT_X,
             "max_simultaneous_fx": body_actions().max_simultaneous_fx,
-            "behavior_director_enabled": self._behavior_director_user,
             "behavior_state": self.behavior_state,
-            "motion_budget": _MOTION_BUDGET_CFG,
-            "liveliness": self._liveliness,
-            "lean_param": _LEAN_PARAM,
-            "lean_sign": _LEAN_SIGN,
-            "breath_pause_enabled": _BREATH_PAUSE_ENABLED,
-            "breath_pause_every": _BREATH_PAUSE_EVERY,
-            "breath_pause_hold": _BREATH_PAUSE_HOLD,
-            "lip_sync_enabled": _LIP_SYNC_ENABLED,
-            "lip_sync_offset_ms": _LIP_SYNC_OFFSET_MS,
             "snapshot_publisher": self._publish_state_snapshot,
             "model_scale": self._model_scale,
             "model_offset": (self._model_offset_x, self._model_offset_y),
@@ -1358,7 +1317,7 @@ class Pet(QWidget):
         self._apply_layout(initial=True)
 
         # Feature 15: adopt the model frame now that the square has its size
-        # (the frame is configured in config/live2d.json; on the first run it
+        # (the frame is configured in config/avatar.json; on the first run it
         # is derived from the legacy scale/offset and then saved back).
         self._init_frame()
         # the frame's aspect decides the model's HEIGHT -> re-layout with it
@@ -1596,7 +1555,7 @@ class Pet(QWidget):
         """Read the persisted idle-loop override from pet_state.json.
 
         This is a user override that survives restarts and is NOT overwritten
-        by config/live2d.json."""
+        by config/avatar.json (with a legacy live2d.json fallback)."""
         try:
             s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             return bool(s.get("idle_enabled", default))
@@ -2189,31 +2148,46 @@ class Pet(QWidget):
         except Exception:
             return False
 
+    def _avatar_config_mtime(self) -> float:
+        """Newest mtime of avatar.json or the legacy live2d.json (0 if none)."""
+        latest = 0.0
+        for path in (
+            avatar_config_path(CONFIG_DIR),
+            legacy_live2d_config_path(CONFIG_DIR),
+        ):
+            try:
+                latest = max(latest, path.stat().st_mtime)
+            except OSError:
+                pass
+        return latest
+
     def _check_frame_config(self) -> None:
-        """Adopt a frame that the frame editor wrote to config/live2d.json.
+        """Adopt a frame that the frame editor wrote to config/avatar.json.
 
         The editor is a separate process, so the running pet watches the
         config (its own 140 ms tick) and re-frames + re-layouts when the
         frame changed - that is how a new aspect (a taller window) shows up
         immediately, without a restart.  The file is only parsed when its
-        mtime changed."""
+        mtime changed.  Before the first write only live2d.json exists; the
+        watcher reads it through the same normalizer and picks up avatar.json
+        as soon as it appears."""
         if not (self._use_live2d and self.face is not None):
             return
         try:
-            mtime = LIVE2D_CFG_FILE.stat().st_mtime
-        except OSError:
+            mtime = self._avatar_config_mtime()
+        except Exception:
             return
-        if mtime == getattr(self, "_frame_cfg_mtime", None):
+        if mtime <= 0.0 or mtime == getattr(self, "_frame_cfg_mtime", None):
             return
         self._frame_cfg_mtime = mtime
         try:
-            raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
+            raw = load_avatar_config(CONFIG_DIR)
         except Exception:
             return
-        face = raw.get("face") if isinstance(raw, dict) else None
-        if not isinstance(face, dict):
+        live2d = raw.get("live2d") if isinstance(raw, dict) else None
+        if not isinstance(live2d, dict):
             return
-        new = Frame.from_dict(face.get("frame"))
+        new = Frame.from_dict(live2d.get("frame"))
         cur = self._frame
         if new is None or cur is None:
             return
@@ -2483,7 +2457,7 @@ class Pet(QWidget):
             self.face.apply_frame(self._frame, float(self._face_size),
                                     float(self._face_height_px))
             return
-        frame = Frame.from_dict(_live2d_cfg.get("face", {}).get("frame"))
+        frame = Frame.from_dict(_CFG_LIVE2D.get("frame"))
         if frame is None:
             # First run (or a config without a frame): read the frame the
             # runtime is currently showing, then persist it as the new truth.
@@ -2541,7 +2515,7 @@ class Pet(QWidget):
                 self._save_frame_debounced()
 
     def _save_frame_debounced(self) -> None:
-        """Persist the frame into config/live2d.json (debounced)."""
+        """Persist the frame into config/avatar.json (debounced)."""
         if self._frame is None:
             return
         timer = getattr(self, "_frame_save_timer", None)
@@ -2552,20 +2526,19 @@ class Pet(QWidget):
         timer.start()
 
     def _save_frame_now(self) -> None:
-        """Write the frame into config/live2d.json, keeping every other key."""
+        """Write the frame into config/avatar.json, keeping every other key."""
         if self._frame is None:
             return
         try:
-            raw = {}
-            if LIVE2D_CFG_FILE.exists():
-                raw = json.loads(LIVE2D_CFG_FILE.read_text(encoding="utf-8"))
-            face = raw.get("face") if isinstance(raw.get("face"), dict) else {}
-            face["frame"] = self._frame.as_dict()
+            raw = load_avatar_config(CONFIG_DIR)
+            live2d = raw.get("live2d")
+            if not isinstance(live2d, dict):
+                live2d = {}
+            live2d["frame"] = self._frame.as_dict()
             # NOTE: the legacy scale/offset are deliberately NOT overwritten -
             # they stay the "default framing" that "Reset model frame" restores.
-            raw["face"] = face
-            LIVE2D_CFG_FILE.write_text(
-                json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+            raw["live2d"] = live2d
+            write_avatar_config(CONFIG_DIR, raw)
             if _BODY_LOG:
                 logger.info("[frame] saved: %s", self._frame.as_dict())
         except Exception as e:
@@ -2848,7 +2821,7 @@ class Pet(QWidget):
 
         # ── Scene1 gag animation ──────────────────────────────────────────────
         if self._use_live2d and "scene1" in self.face.motion_names():
-            loops = int(_live2d_cfg.get("scene1_loops", 1))
+            loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
             if self.face.motion_is_playing():
                 menu.addAction("⏹  Stop animation", self.face.stop_motion)
             else:
@@ -2986,10 +2959,9 @@ class Pet(QWidget):
         """Reset the framing.  Feature 15: the display is driven by the model
         FRAME, so the legacy scale/offset are reset first and the frame is
         re-derived from them."""
-        cfg_face = _live2d_cfg.get("face", {})
-        self._model_scale    = float(cfg_face.get("scale",    2.2))
-        self._model_offset_x = float(cfg_face.get("offset_x", 0.0))
-        self._model_offset_y = float(cfg_face.get("offset_y", 0.35))
+        self._model_scale    = float(_CFG_LIVE2D.get("scale",    2.2))
+        self._model_offset_x = float(_CFG_LIVE2D.get("offset_x", 0.0))
+        self._model_offset_y = float(_CFG_LIVE2D.get("offset_y", 0.35))
         if self._use_live2d and self.face is not None:
             self.face.set_model_scale(self._model_scale)
             self.face.set_model_offset(self._model_offset_x,
@@ -2999,13 +2971,12 @@ class Pet(QWidget):
 
     def _reset_frame(self) -> None:
         """Feature 15: reset the model frame to the configured default
-        framing (the legacy scale/offset in config/live2d.json)."""
-        cfg_face = _live2d_cfg.get("face", {})
+        framing (the legacy scale/offset in the avatar config)."""
         if not (self._use_live2d and self.face is not None):
             return
-        self.face.set_model_scale(float(cfg_face.get("scale", 2.2)))
-        self.face.set_model_offset(float(cfg_face.get("offset_x", 0.0)),
-                                   float(cfg_face.get("offset_y", 0.35)))
+        self.face.set_model_scale(float(_CFG_LIVE2D.get("scale", 2.2)))
+        self.face.set_model_offset(float(_CFG_LIVE2D.get("offset_x", 0.0)),
+                                   float(_CFG_LIVE2D.get("offset_y", 0.35)))
         frame = self.face.visible_frame(float(self._face_size),
                                               float(self._face_height_px))
         if frame is not None:
@@ -3219,8 +3190,8 @@ def main():
             pet.on_status(f"Text input hotkey '{_text_hk}' unavailable: {e}", False)
 
     # Scene1 animation hotkey (configurable, default ctrl+shift+s)
-    _scene1_hk = _live2d_cfg.get("scene1_hotkey", "")
-    _scene1_loops = int(_live2d_cfg.get("scene1_loops", 1))
+    _scene1_hk = _CFG_LIVE2D.get("scene1_hotkey", "")
+    _scene1_loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
     if _scene1_hk and pet._use_live2d:
         try:
             def _play_scene1():

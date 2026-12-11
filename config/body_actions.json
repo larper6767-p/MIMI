@@ -36,7 +36,7 @@
     "left":  { "enabled": true, "duration": 0.8, "params": { "ParamAngleX": 8.0, "ParamEyeBallX": 0.4 } },
     "right": { "enabled": true, "duration": 0.8, "params": { "ParamAngleX": -8.0, "ParamEyeBallX": -0.4 } },
     "up":    { "enabled": true, "duration": 0.8, "params": { "ParamAngleY": 6.0, "ParamEyeBallY": 0.3 } },
-    "down":  { "enabled": true, "duration": 0.8, "params": { "ParamAngleY": -6.0, "ParamEyeBallY": 0.3 } }
+    "down":  { "enabled": true, "duration": 0.8, "params": { "ParamAngleY": -6.0, "ParamEyeBallY": -0.3 } }
   },
   "gestures": {
     "nod":   { "enabled": true, "duration": 0.6, "params": { "ParamAngleY": 6.0 } },
