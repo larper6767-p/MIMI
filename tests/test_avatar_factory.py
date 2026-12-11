@@ -62,7 +62,7 @@ def test_unknown_renderer_name_returns_none(caplog):
         renderer = factory.create_renderer({"renderer": "hologram"}, None)
 
     assert renderer is None
-    assert "Unknown face_renderer" in caplog.text
+    assert "Unknown renderer" in caplog.text
 
 
 def test_sprite_renderer_returns_none():

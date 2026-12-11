@@ -10,8 +10,8 @@ zips it.  Run from the project root:
     .venv\\Scripts\\python tools/build_release.py --with-model
 
 The characters/ tree (Live2D model) is excluded by default because its license
-must be checked first.  Without it the app ships with avatar.json set to
-"face_renderer": "sprites" and shows a clear "model missing" note.
+must be checked first.  Without it the app ships with a fresh avatar.json using
+the nested ``"renderer": "sprite"`` value and shows a clear "model missing" note.
 """
 from __future__ import annotations
 

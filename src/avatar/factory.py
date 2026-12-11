@@ -184,7 +184,7 @@ def create_renderer(
         requested = "live2d"
     if requested != "live2d":
         logger.warning(
-            "Unknown face_renderer %r; falling back to sprites", requested
+            "Unknown renderer %r; falling back to sprites", requested
         )
         return None
 
