@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QTimer, Qt
+from PySide6.QtGui import QCursor, QGuiApplication
 
 from avatar.renderer import AvatarRenderer, Capabilities
+from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
 from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
@@ -39,6 +41,19 @@ _DEFAULT_MODEL = _PROJECT_ROOT / "characters" / "MIMI2.vrm"
 # Live2D's body gestures fade in/out over this many seconds.  Step 12b uses
 # the same envelope for timed look/gesture intent offsets.
 _ACTION_FADE_S = 0.12
+# Live2D's lip-sync fallback when no envelope is available: a new random
+# mouth target every 75 ms, eased with the same attack/release alphas.
+_MOUTH_FLAP_INTERVAL_S = 0.075
+_MOUTH_ATTACK = 0.30
+_MOUTH_RELEASE = 0.08
+_MOUTH_FLAP_MIN = 0.5
+_MOUTH_FLAP_MAX = 0.92
+# Cursor gaze scales copied from Live2D's _tick_cursor.  Head intents are in
+# degrees; eye intents are normalized (-1..1) so half scale is 15 degrees of
+# lookAt at the map's 30-degree full scale.
+_CURSOR_HEAD_YAW_DEG = 12.0
+_CURSOR_HEAD_PITCH_DEG = 10.0
+_CURSOR_EYE_SCALE = 0.5
 # A tiny mood-coloured mouth tint is the only expression lip sync applies.
 # Full mood expressions are still Step 14's job.
 _MOOD_MOUTH_TINT: dict[str, float] = {
@@ -141,6 +156,12 @@ class VrmRenderer:
         clock: Callable[[], float] = time.monotonic,
         rng: random.Random | None = None,
         start_timer: bool = True,
+        cursor_follow: bool = True,
+        cursor_provider: Callable[[], Any] | None = None,
+        view_yaw: float = DEFAULT_YAW,
+        view_pitch: float = DEFAULT_PITCH,
+        view_zoom: float = DEFAULT_ZOOM,
+        view_fov: float = DEFAULT_FOV,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -169,6 +190,9 @@ class VrmRenderer:
         self._speaking: bool = False
         self._speech_started_at: float | None = None
         self._mouth_tint: float = 0.0
+        self._mouth_current: float = 0.0
+        self._mouth_target: float = 0.0
+        self._mouth_noise_timer: float = 0.0
 
         # Behavior director / state.  The app supplies its shared BehaviorState;
         # a private state keeps the renderer usable in tests and previews.
@@ -202,6 +226,12 @@ class VrmRenderer:
         self._cursor_y: float = 0.0
         self._cursor_cur_x: float = 0.0
         self._cursor_cur_y: float = 0.0
+        self._cursor_follow = bool(cursor_follow)
+        self._cursor_provider = cursor_provider or QCursor.pos
+
+        # Orbit camera view, shared with the app/tray through VrmView.
+        self._view = VrmView(view_yaw, view_pitch, view_zoom).clamped()
+        self._view_fov = float(view_fov)
 
         # Timed body actions (look / gesture / wink) in semantic intents.
         self._actions: list[dict[str, Any]] = []
@@ -241,13 +271,16 @@ class VrmRenderer:
         self._expressions = [str(name) for name in raw_caps.get("expressions", [])]
         self._has_lookat = bool(raw_caps.get("hasLookAt", False))
         self._loaded_caps = self._build_capabilities(raw_caps)
+        materials = raw_caps.get("materials")
         logger.info(
-            "[vrm] loaded: id=%s expressions=%d has_lookat=%s",
+            "[vrm] loaded: id=%s expressions=%d has_lookat=%s materials=%r",
             Path(self._model_id).name,
             len(self._expressions),
             self._has_lookat,
+            materials if isinstance(materials, Mapping) else {},
         )
         self._apply_rest_pose()
+        self._send_view()
         self._last_tick_at = self._clock()
         self._start_timer()
 
@@ -269,6 +302,70 @@ class VrmRenderer:
             self._model_bounds = None
             return
         self._model_bounds = (x, y, width, height)
+
+    def _send_view(self) -> None:
+        view = self._view.clamped()
+        self._view = view
+        try:
+            self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            self._widget.play_gesture("camera", args={"fov": self._view_fov})
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    def set_view(
+        self, yaw: float, pitch: float, zoom: float
+    ) -> None:
+        """Set the orbit view and forward it to the page."""
+        self._view = VrmView(yaw, pitch, zoom).clamped()
+        try:
+            self._widget.set_view(
+                self._view.yaw, self._view.pitch, self._view.zoom
+            )
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    @property
+    def view(self) -> VrmView:
+        return self._view
+
+    def _poll_cursor(self) -> None:
+        """Follow the global cursor even when the web view gets no mouse events."""
+        try:
+            global_pos = self._cursor_provider()
+        except Exception:
+            return
+        if global_pos is None:
+            return
+        try:
+            local = self._widget.mapFromGlobal(global_pos)
+        except (AttributeError, TypeError):
+            # The widget cannot report its screen position (e.g. a headless
+            # fake); leave the last explicit feed_cursor target alone.
+            return
+        try:
+            width = float(self._widget.width())
+            height = float(self._widget.height())
+        except (AttributeError, TypeError, ValueError):
+            return
+        if width <= 0.0 or height <= 0.0:
+            return
+
+        half_w = width / 2.0
+        half_h = height / 2.0
+        try:
+            screen = QGuiApplication.screenAt(global_pos)
+            if screen is None:
+                screen = self._widget.screen()
+            geometry = screen.availableGeometry()
+            half_w = max(float(geometry.width()) / 2.0, 1.0)
+            half_h = max(float(geometry.height()) / 2.0, 1.0)
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+        x = _clamp((float(local.x()) - width / 2.0) / half_w, -1.0, 1.0)
+        y = _clamp((height / 2.0 - float(local.y())) / half_h, -1.0, 1.0)
+        self._cursor_x = x
+        self._cursor_y = y
 
     # ── animation timer ───────────────────────────────────────────────────────
 
@@ -309,6 +406,8 @@ class VrmRenderer:
         dt = _clamp(now - last, 0.0, 0.1)
         if dt <= 0.0:
             dt = 1.0 / self._fps
+        if self._cursor_follow:
+            self._poll_cursor()
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -344,6 +443,7 @@ class VrmRenderer:
                 "humanoid_bones": list(raw.get("humanoidBones", [])),
                 "spring_bone_count": int(raw.get("springBoneCount", 0)),
                 "height": float(raw.get("height", 0.0)),
+                "materials": raw.get("materials", {}),
             },
         )
 
@@ -391,7 +491,11 @@ class VrmRenderer:
         self._director.set_liveliness(
             self._liveliness if (apply_motion and self._idle_enabled) else 0.0
         )
-        frame = self._director.update(dt, state)
+        frame = self._director.update(
+            dt,
+            state,
+            idle_gain=self._map.idle_gain if self._idle_enabled else None,
+        )
         if apply_motion:
             additive.update(frame.additive)
             override.update(frame.override)
@@ -406,24 +510,35 @@ class VrmRenderer:
 
         self._fold_action_intents(additive, override, now)
 
-        mouth = self._mouth_value(now)
+        mouth = self._mouth_value(dt, now)
         if mouth is not None:
             override["mouth.open"] = mouth
-            if abs(self._mouth_tint) > 1e-4:
+            if self._speaking and abs(self._mouth_tint) > 1e-4:
                 override["mouth.smile"] = self._mouth_tint
 
-        if self._has_lookat:
-            ease = 1.0 - math.exp(-10.0 * dt)
-            self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
-            self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
-            if abs(self._cursor_cur_x) > 1e-6:
-                additive["eyes.x"] = (
-                    additive.get("eyes.x", 0.0) + self._cursor_cur_x
-                )
-            if abs(self._cursor_cur_y) > 1e-6:
-                additive["eyes.y"] = (
-                    additive.get("eyes.y", 0.0) + self._cursor_cur_y
-                )
+        # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
+        # pitch at 12/10 degrees, eyes at half scale of their normalized range.
+        ease = 1.0 - math.exp(-10.0 * dt)
+        self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
+        self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
+        if abs(self._cursor_cur_x) > 1e-6:
+            additive["head.yaw"] = (
+                additive.get("head.yaw", 0.0)
+                + self._cursor_cur_x * _CURSOR_HEAD_YAW_DEG
+            )
+            additive["eyes.x"] = (
+                additive.get("eyes.x", 0.0)
+                + self._cursor_cur_x * _CURSOR_EYE_SCALE
+            )
+        if abs(self._cursor_cur_y) > 1e-6:
+            additive["head.pitch"] = (
+                additive.get("head.pitch", 0.0)
+                + self._cursor_cur_y * _CURSOR_HEAD_PITCH_DEG
+            )
+            additive["eyes.y"] = (
+                additive.get("eyes.y", 0.0)
+                + self._cursor_cur_y * _CURSOR_EYE_SCALE
+            )
 
         return additive, override
 
@@ -483,18 +598,49 @@ class VrmRenderer:
                     additive[key] = additive.get(key, 0.0) + float(value) * env
         self._actions = alive
 
-    def _mouth_value(self, now: float) -> float | None:
+    def _mouth_value(self, dt: float, now: float) -> float | None:
+        """Envelope-driven mouth, or Live2D's random flap fallback.
+
+        The fallback runs while speaking whenever lip sync is off or no
+        envelope is installed, so speech is never shown with a closed mouth.
+        When not speaking it releases to zero and then stops emitting.
+        """
         if (
-            not self._speaking
-            or not self._lip_sync_enabled
-            or self._speech_started_at is None
-            or not self._lip.has_envelope
+            self._speaking
+            and self._lip_sync_enabled
+            and self._speech_started_at is not None
+            and self._lip.has_envelope
         ):
+            pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
+            if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
+                value = 0.0
+            else:
+                value = self._lip.value_at(pos_ms)
+            if value is not None:
+                self._mouth_current = value
+                return value
+
+        # Random flap fallback (Live2D _tick_mouth).
+        if self._speaking:
+            self._mouth_noise_timer += dt
+            if self._mouth_noise_timer > _MOUTH_FLAP_INTERVAL_S:
+                self._mouth_noise_timer = 0.0
+                self._mouth_target = self._rng.uniform(
+                    _MOUTH_FLAP_MIN, _MOUTH_FLAP_MAX
+                )
+        else:
+            self._mouth_target = 0.0
+
+        alpha = (
+            _MOUTH_ATTACK
+            if self._mouth_target > self._mouth_current
+            else _MOUTH_RELEASE
+        )
+        self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
+        if not self._speaking and self._mouth_current < 1e-3:
+            self._mouth_current = 0.0
             return None
-        pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
-        if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
-            return 0.0
-        return self._lip.value_at(pos_ms)
+        return self._mouth_current
 
     # ── AvatarRenderer protocol ───────────────────────────────────────────────
 

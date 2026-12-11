@@ -245,6 +245,58 @@ def test_resolve_body_actions_uses_renderer_neutral_intents():
     assert "params" not in acts[1]
 
 
+def test_vrm_alt_drag_emits_set_view_and_clamps(monkeypatch, tmp_path):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    monkeypatch.setattr(APP, "STATE_FILE", tmp_path / "pet_state.json")
+    pet = APP.Pet(on_click=lambda: None)
+    views = []
+
+    def fake_set_view(yaw, pitch, zoom):
+        views.append((yaw, pitch, zoom))
+
+    # Keep the real QWidget face (so Qt teardown stays safe) but give it the
+    # VRM-only method the orbit branch checks for.
+    pet.face.set_view = fake_set_view
+    pet._vrm_view = APP.VrmView(0.0, 0.0, 1.0)
+
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(10, 10),
+        QPointF(100, 100),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.AltModifier,
+    )
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(50, 50),
+        QPointF(1100, 1100),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.AltModifier,
+    )
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        QPointF(50, 50),
+        QPointF(1100, 1100),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.AltModifier,
+    )
+    pet.mousePressEvent(press)
+    pet.mouseMoveEvent(move)
+
+    assert views
+    yaw, pitch, zoom = views[-1]
+    assert pitch == 50.0
+    assert -180.0 <= yaw < 180.0
+    assert zoom == 1.0
+
+    pet.mouseReleaseEvent(release)
+
+
 def test_gui_building_blocks_are_reexported():
     """app.py keeps its public imports stable while gui/ owns the widgets."""
     from gui import bus as gui_bus

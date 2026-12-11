@@ -370,12 +370,17 @@ class BehaviorDirector:
     def set_liveliness(self, value: float) -> None:
         self.liveliness = _clamp(value, 0.0, 1.0)
 
-    def update(self, dt: float, state) -> DirectorFrame:
+    def update(self, dt: float, state, idle_gain=None) -> DirectorFrame:
         """Produce a frame of write intents for ``dt`` seconds.
 
         ``state`` is a BehaviorState instance exposing: blink_rate(),
         sway_amplitude(), sway_speed(), breathing_depth(), fidget_rate(),
         gaze(), state_factor(), listening/speaking.
+
+        ``idle_gain`` optionally scales only the continuous idle components
+        (head, body, breath) before event layers such as nods and touch
+        gestures are folded in.  Renderers use it to tune idle visibility
+        without amplifying gestures.  ``None`` preserves the original output.
         """
         if dt <= 0.0:
             return DirectorFrame()
@@ -432,6 +437,18 @@ class BehaviorDirector:
         body_x = self._w["body_x"] * self._budget.max_body_drift * motion
         body_z = self._w["body_z"] * self._budget.max_body_drift * 0.6 * motion
 
+        # Renderer-specific idle gain: scale only the continuous drift here,
+        # before nod/lean/touch events are added below.
+        gains = idle_gain or {}
+        head_gain = float(gains.get("head", 1.0))
+        body_gain = float(gains.get("body", 1.0))
+        breath_gain = float(gains.get("breath", 1.0))
+        head_x *= head_gain
+        head_y *= head_gain
+        head_z *= head_gain
+        body_x *= body_gain
+        body_z *= body_gain
+
         # 2d ── breathing override with an occasional pause ─────────────────────
         breath_hold = False
         if self._bp_enabled:
@@ -465,6 +482,7 @@ class BehaviorDirector:
             sigh_val = self._sigh_peak * math.sin(math.pi * p)
             if p >= 1.0:
                 self._sigh_peak = 0.0
+        breath_val = 0.5 + (breath_val - 0.5) * breath_gain
         if not breath_hold:
             breath_val = _clamp(breath_val + sigh_val * motion, 0.0, 1.0)
 

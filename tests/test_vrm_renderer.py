@@ -85,6 +85,8 @@ class FakeVrmWidget:
         self._record("play_gesture", name, args=args)
     def set_frame(self, width, height, x=None, y=None):
         self._record("set_frame", width, height, x=x, y=y)
+    def set_view(self, yaw, pitch, zoom):
+        self._record("set_view", yaw, pitch, zoom)
     def dispose(self): self._record("dispose")
 
     def fire_ready(self):
@@ -373,11 +375,14 @@ def test_feed_cursor_blends_into_next_intent_frame():
         now[0] += 1.0 / 30.0
         renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
-    assert kw["additive"]["eyes.x"] == pytest.approx(1.0, abs=1e-3)
-    assert kw["additive"]["eyes.y"] == pytest.approx(1.0, abs=1e-3)
+    # Live2D scales: head 12/10 degrees, eyes at half of their normalized range.
+    assert kw["additive"]["head.yaw"] == pytest.approx(12.0, abs=1e-2)
+    assert kw["additive"]["head.pitch"] == pytest.approx(10.0, abs=1e-2)
+    assert kw["additive"]["eyes.x"] == pytest.approx(0.5, abs=1e-3)
+    assert kw["additive"]["eyes.y"] == pytest.approx(0.5, abs=1e-3)
     assert kw["pose"]["look_at"] == {
-        "yaw": pytest.approx(30.0, abs=1e-2),
-        "pitch": pytest.approx(-30.0, abs=1e-2),
+        "yaw": pytest.approx(15.0, abs=1e-2),
+        "pitch": pytest.approx(-15.0, abs=1e-2),
     }
 
     renderer.feed_cursor(200, 300)
@@ -386,6 +391,8 @@ def test_feed_cursor_blends_into_next_intent_frame():
         renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
     additive = kw["additive"] or {}
+    assert additive.get("head.yaw", 0.0) == pytest.approx(0.0, abs=1e-2)
+    assert additive.get("head.pitch", 0.0) == pytest.approx(0.0, abs=1e-2)
     assert additive.get("eyes.x", 0.0) == pytest.approx(0.0, abs=1e-3)
     assert additive.get("eyes.y", 0.0) == pytest.approx(0.0, abs=1e-3)
     assert kw["pose"]["look_at"] == {
@@ -523,6 +530,17 @@ def test_body_disabled_suppresses_apply_body_actions():
     gesture_calls = [c for c in widget.calls if c[0] == "play_gesture"
                      and c[1][0] == "nod"]
     assert not gesture_calls
+
+
+def test_set_view_clamps_and_forwards_to_widget():
+    renderer, widget = _make_renderer()
+    renderer.set_view(400.0, -100.0, 99.0)
+    calls = [c for c in widget.calls if c[0] == "set_view"]
+    assert calls
+    yaw, pitch, zoom = calls[-1][1]
+    assert yaw == pytest.approx(40.0)
+    assert pitch == pytest.approx(-35.0)
+    assert zoom == pytest.approx(2.2)
 
 
 def test_body_enabled_queues_timed_intent_offsets():

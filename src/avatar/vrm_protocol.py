@@ -6,7 +6,7 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, set_intents, set_mood, set_expression, play_gesture,
-    set_frame, set_fps, dispose
+    set_frame, set_fps, set_view, dispose
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds
@@ -227,6 +227,10 @@ _COMMAND_SCHEMA: dict[
     ),
     "set_fps": (
         {"fps": _int_in_range(1, 240)},
+        {},
+    ),
+    "set_view": (
+        {"yaw": _number, "pitch": _number, "zoom": _number},
         {},
     ),
     "dispose": (

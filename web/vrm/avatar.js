@@ -76,7 +76,12 @@ window.addEventListener('unhandledrejection', (event) => {
 const scene = new THREE.Scene();
 scene.background = null;
 
-const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
+// Orbit view: yaw 0 = front, positive yaw moves the camera toward her left.
+const viewState = { yaw: 11, pitch: 3, zoom: 1 };
+const modelCenter = new THREE.Vector3(0, 1.0, 0);
+let baseDistance = 2.6;
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
 camera.position.set(0, 1.35, 2.6);
 camera.lookAt(0, 1.0, 0);
 
@@ -95,13 +100,19 @@ try {
   reportError('WebGL is unavailable; cannot render the VRM.', err.message || String(err));
 }
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2.2));
-const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
-keyLight.position.set(1.5, 3.0, 2.5);
+// Lower ambient so MToon's toon ramp and shading are visible; the key light
+// comes from the upper-left-front (viewer's left = -X) and a rim light
+// separates her from the transparent background.
+scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 0.9));
+const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
+keyLight.position.set(-2.2, 3.5, 3.0);
 scene.add(keyLight);
-const fillLight = new THREE.DirectionalLight(0xffffff, 0.7);
-fillLight.position.set(-2.0, 1.5, -1.0);
+const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+fillLight.position.set(2.0, 1.2, 1.0);
 scene.add(fillLight);
+const rimLight = new THREE.DirectionalLight(0xffffff, 1.4);
+rimLight.position.set(1.5, 2.2, -3.0);
+scene.add(rimLight);
 
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -115,8 +126,7 @@ function sizeRenderer(width, height) {
 }
 
 function frameModel(model) {
-  model.scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model.scene);
+  const box = modelWorldBounds(model);
   if (box.isEmpty()) {
     reportError('The loaded model has no visible bounds.');
     return;
@@ -124,17 +134,67 @@ function frameModel(model) {
 
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
+  modelCenter.copy(center);
   const fov = THREE.MathUtils.degToRad(camera.fov);
+  // Account for depth as well as width: at a 3/4 view the silhouette uses
+  // both X and Z extents.
+  const span = Math.max(size.x, size.z);
   const fitHeight = (size.y * 0.56) / Math.tan(fov / 2);
-  const fitWidth = (size.x * 0.58) /
+  const fitWidth = (span * 0.58) /
     (Math.tan(fov / 2) * Math.max(camera.aspect, 0.01));
-  const distance = Math.max(fitHeight, fitWidth, 1.0) * 1.35;
+  baseDistance = Math.max(fitHeight, fitWidth, 1.0) * 1.35;
+  applyView();
+}
 
-  camera.position.set(center.x, center.y, center.z + distance);
-  camera.lookAt(center.x, center.y, center.z);
+function applyView() {
+  const yaw = THREE.MathUtils.degToRad(viewState.yaw);
+  const pitch = THREE.MathUtils.degToRad(viewState.pitch);
+  const cosPitch = Math.cos(pitch);
+  const direction = new THREE.Vector3(
+    Math.sin(yaw) * cosPitch,
+    Math.sin(pitch),
+    Math.cos(yaw) * cosPitch,
+  );
+  const distance = baseDistance * viewState.zoom;
+  camera.position.copy(modelCenter).addScaledVector(direction, distance);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(modelCenter);
   camera.near = Math.max(distance / 100.0, 0.01);
   camera.far = Math.max(distance * 10.0, 10.0);
   camera.updateProjectionMatrix();
+}
+
+function setView(yaw, pitch, zoom) {
+  const wrap = (value) => ((value + 180) % 360 + 360) % 360 - 180;
+  const nextYaw = Number(yaw);
+  const nextPitch = Number(pitch);
+  const nextZoom = Number(zoom);
+  if (Number.isFinite(nextYaw)) viewState.yaw = wrap(nextYaw);
+  if (Number.isFinite(nextPitch)) {
+    viewState.pitch = Math.max(-35, Math.min(50, nextPitch));
+  }
+  if (Number.isFinite(nextZoom)) {
+    viewState.zoom = Math.max(0.45, Math.min(2.2, nextZoom));
+  }
+  if (vrm) applyView();
+}
+
+function materialSummary(model) {
+  let mtoon = 0;
+  const other = new Set();
+  model.scene.traverse((object) => {
+    if (!object.isMesh || !object.material) return;
+    const materials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+    for (const material of materials) {
+      if (material && material.isMToonMaterial) mtoon += 1;
+      else if (material) other.add(String(material.type || 'unknown'));
+    }
+  });
+  const summary = { mtoon, other: [...other].sort() };
+  console.log('[vrm] materials:', JSON.stringify(summary));
+  return summary;
 }
 
 function modelCapabilities(model) {
@@ -167,15 +227,42 @@ function modelCapabilities(model) {
     hasLookAt: Boolean(model.lookAt),
     springBoneCount,
     height,
+    materials: materialSummary(model),
   };
+}
+
+function modelWorldBounds(model = vrm) {
+  // SkinnedMesh.geometry.boundingBox is the bind pose, so Box3.setFromObject
+  // would report stale T-pose arms after the rest pose is applied.  Recompute
+  // each skinned mesh from its current bone matrices instead.
+  const box = new THREE.Box3();
+  if (!model || !model.scene) return box;
+  model.scene.updateMatrixWorld(true);
+  model.scene.traverse((object) => {
+    if (!object.visible) return;
+    if (object.isSkinnedMesh) {
+      object.skeleton.update();
+      object.computeBoundingBox();
+      if (object.boundingBox && !object.boundingBox.isEmpty()) {
+        box.union(object.boundingBox.clone().applyMatrix4(object.matrixWorld));
+      }
+    } else if (object.isMesh && object.geometry) {
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      if (object.geometry.boundingBox) {
+        box.union(
+          object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld)
+        );
+      }
+    }
+  });
+  return box;
 }
 
 function modelScreenBounds() {
   if (!vrm || !renderer) return null;
-  vrm.scene.updateMatrixWorld(true);
-  camera.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const box = modelWorldBounds();
   if (box.isEmpty()) return null;
+  camera.updateMatrixWorld(true);
 
   const min = box.min;
   const max = box.max;
@@ -428,6 +515,18 @@ function handleGesture(name, args) {
   switch (name) {
     case 'rest_pose':
       applyRestPose(args.bones || {});
+      // The loaded event and first framing run on the T-pose box.  Re-frame
+      // from the fresh rest-pose bounds, then report the new hit-test box.
+      if (vrm) frameModel(vrm);
+      requestAnimationFrame(reportModelBounds);
+      break;
+    case 'camera':
+      if (args && Number.isFinite(Number(args.fov))) {
+        camera.fov = Math.max(20, Math.min(70, Number(args.fov)));
+        camera.updateProjectionMatrix();
+        if (vrm) frameModel(vrm);
+        requestAnimationFrame(reportModelBounds);
+      }
       break;
     case 'set_scale':
       // Step 12 will implement camera-based scale.
@@ -496,6 +595,10 @@ function handleCommand(raw) {
     case 'set_fps':
       targetFps = Math.max(1, Math.min(240, command.fps));
       break;
+    case 'set_view':
+      setView(command.yaw, command.pitch, command.zoom);
+      requestAnimationFrame(reportModelBounds);
+      break;
     case 'dispose':
       disposeModel();
       break;
@@ -542,6 +645,12 @@ window.addEventListener('resize', () => {
 window.vrm = null;
 window.vrmAutoBlinkEnabled = true;
 window.handleCommand = handleCommand;
+// Debug helpers for the Playwright bounds check.
+window.vrmModelWorldBounds = modelWorldBounds;
+window.vrmModelScreenBounds = modelScreenBounds;
+window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
+window.vrmSetView = setView;
+window.vrmViewState = viewState;
 
 sizeRenderer(window.innerWidth, window.innerHeight);
 if (renderer) requestAnimationFrame(animate);

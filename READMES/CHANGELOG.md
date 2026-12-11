@@ -5,6 +5,34 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 12c: input, idle gain, 3D look, and view orbit
+
+The VRM path in `run.bat` now receives mouse input, has visible idle motion,
+uses a lit 3/4 camera, and can be orbited/zoomed.
+
+- `VrmWidget`, its focus proxy, and its child widgets set
+  `WA_TransparentForMouseEvents`, so `Pet` gets hover, clicks, drags, and touch
+  zones exactly as it does with Live2D.
+- `VrmRenderer` polls the global cursor each tick (`common.cursor_follow`,
+  default true; injectable provider for tests), maps it into widget space, and
+  feeds the existing eased gaze path. Cursor gaze now moves the head as well as
+  the eyes with Live2D's 12°/10° head and 0.5 eye scales.
+- `vrm.json` has per-group `idle_gain` (head 60, body 6, chest 6, breath 20).
+  Measured over 30 s at liveliness 0.7 with the real `BehaviorState` defaults:
+  head bone peak **0.027° -> 1.639°**, neck **0.015° -> 0.883°**, spine
+  **0.145° -> 0.867°**, upperChest breath **0.038° -> 0.755°**.
+- The camera re-frames from the fresh rest-pose bounds instead of the T-pose
+  box. Lighting lowers hemisphere ambient from 2.2 to 0.9, strengthens the
+  upper-left-front key, and adds a rim/back light. The loaded event reports all
+  **21 MIMI2 materials as MToon** (0 other types).
+- The default camera is a 3/4 view (yaw 11°, pitch 3°) with FOV 38°, all
+  configurable in `avatar.json` under `vrm.camera`.
+- Added the `set_view {yaw,pitch,zoom}` command. Alt/Shift-drag orbits, the
+  wheel zooms, and the tray has a View submenu (Front/Left/Back/Right/Reset)
+  plus a Turntable toggle. The last view is persisted in `pet_state.json`.
+- Added slow screenshot coverage for yaw 0/90/180/270; the five saved views are
+  in `READMES/step12c_views/`.
+
 ## 2026-12 - VRM Phase 2, Step 12b: animated VRM intent loop
 
 The VRM path now animates in `run.bat` instead of showing a static pose.
@@ -20,10 +48,16 @@ intent frame and sends exactly one `set_intents` command.
   `BehaviorDirector.touch_gesture()`.
 - Lip sync plays the stored envelope against wall-clock time from
   `note_speech_start`, honours `lip_sync_offset_ms`, and drives `mouth.open`
-  plus a small mood-coloured `mouth.smile` tint.
+  plus a small mood-coloured `mouth.smile` tint.  When speaking without an
+  envelope (or with lip sync off), it reproduces Live2D's random flap: a
+  uniform 0.5..0.92 target every 75 ms eased by the 0.30 attack / 0.08 release.
 - Cursor gaze is stored and eased into the frame (never sent immediately).
+  It matches Live2D's `_tick_cursor` scales: head yaw 12°, head pitch 10°,
+  eyes at half of their normalized range.
 - `hit_test()` now uses the model's screen-space bounding box, reported by the
-  page as a `model_bounds` event after load/resize and in `frame_info`.
+  page as a `model_bounds` event after load/resize/rest-pose and in
+  `frame_info`.  Skinned-mesh bounds are recomputed from current bone matrices
+  so the cached bind-pose box cannot make hit-testing stale.
 - Added `tests/test_vrm_animation.py` with a fake clock and widget: one
   command per tick, idle drift, blinks reaching the eye expressions, the mouth
   following and closing after its envelope, and a timed nod returning to rest.
