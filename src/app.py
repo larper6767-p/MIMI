@@ -425,6 +425,7 @@ class PetCompanion(VoiceCompanion):
         self._state_getter: Optional[Callable[[], Optional[object]]] = None
         # Capability-aware prompt filtering; wired from main() after Pet exists.
         self._renderer_caps = None
+        self._renderer_caps_getter: Optional[Callable[[], object]] = None
         # Phase 3d: state-aware proactive messages.  The chooser picks a tone
         # pool from her feeling snapshot; the scheduler enforces the approved
         # limits (minimum interval, daily cap, quiet hours, do-not-disturb).
@@ -481,13 +482,32 @@ class PetCompanion(VoiceCompanion):
                 "this state, about being ignored, or about how long the user "
                 "was away unless they bring it up.")
 
+    def _current_renderer_caps(self):
+        """Return the freshest renderer capabilities available.
+
+        The VRM model loads asynchronously, so the capability snapshot taken at
+        startup is empty.  ``_renderer_caps_getter`` lets every prompt/parser
+        refresh from the live renderer without changing the public
+        ``AvatarRenderer`` contract.
+        """
+        getter = getattr(self, "_renderer_caps_getter", None)
+        if callable(getter):
+            try:
+                caps = getter()
+            except Exception:
+                caps = None
+            if caps is not None:
+                self._renderer_caps = caps
+                return caps
+        return getattr(self, "_renderer_caps", None)
+
     def system_message(self, query: Optional[str] = None) -> Dict[str, str]:
         msg = super().system_message(query=query)
         # BODY section is only injected when the Live2D renderer is actually
         # enabled (so a sprite/user, or a headless run, never gets it).
         if _live2d_active() and _BODY_CONTROL:
             block = build_body_prompt(
-                body_actions(), getattr(self, "_renderer_caps", None)
+                body_actions(), self._current_renderer_caps()
             )
             if block:
                 msg["content"] += block
@@ -548,9 +568,10 @@ class PetCompanion(VoiceCompanion):
         uses the new action table and capabilities; no process restart.
         """
         ba = reload_body_actions_config()
-        if caps is not None:
+        if caps is None:
+            caps = self._current_renderer_caps()
+        else:
             self._renderer_caps = caps
-        caps = getattr(self, "_renderer_caps", None)
         block = build_body_prompt(ba, caps)
         logger.info(
             "[body] reloaded actions: %d fx, %d look, %d gesture",
@@ -880,7 +901,7 @@ class PetCompanion(VoiceCompanion):
         from emotion.mood_delivery import (DeliveryState, decorate_speech,
                                            get_config as _delivery_cfg)
         parser = StreamingTagParser(
-            caps=getattr(self, "_renderer_caps", None)
+            caps=self._current_renderer_caps()
         )
         full_parts: List[str] = []
         reply_mood = None          # first mood seen = reply default (like legacy)
@@ -3246,6 +3267,7 @@ def main():
     pet = Pet(on_click=companion.start_turn)
     caps_getter = getattr(pet.face, "capabilities", None)
     if callable(caps_getter):
+        companion._renderer_caps_getter = caps_getter
         companion._renderer_caps = caps_getter()
 
     # Phase 3b: give the companion read-only access to Pet's immutable per-tick

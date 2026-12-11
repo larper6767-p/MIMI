@@ -31,7 +31,12 @@ from behavior_state import BehaviorState
 from core.framing import Frame
 from lipsync import LipSyncTracker
 
-__all__ = ["VrmRenderer", "build_rest_pose_args", "load_vrm_map"]
+__all__ = [
+    "VrmRenderer",
+    "build_rest_pose_args",
+    "capabilities_from_loaded",
+    "load_vrm_map",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +129,104 @@ def build_rest_pose_args(
         if converted:
             pose[bone] = converted
     return pose
+
+
+_RAW_VRM_MOODS = [
+    "happy", "angry", "sad", "relaxed", "surprised", "neutral",
+]
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    return [str(item) for item in value]
+
+
+def _license_from_loaded(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalise the JS ``license`` block (and tolerate older payloads)."""
+    candidate = raw.get("license")
+    data: Mapping[str, Any] = candidate if isinstance(candidate, Mapping) else {}
+    authors = _string_list(data.get("authors"))
+    author = str(data.get("author", "") or "")
+    if not authors and author:
+        authors = [name.strip() for name in author.split(",") if name.strip()]
+    if not author and authors:
+        author = ", ".join(authors)
+    violent = bool(
+        data.get(
+            "violent",
+            data.get("allowExcessivelyViolentUsage", False),
+        )
+    )
+    sexual = bool(
+        data.get(
+            "sexual",
+            data.get("allowExcessivelySexualUsage", False),
+        )
+    )
+    return {
+        "author": author,
+        "authors": authors,
+        "commercialUsage": str(data.get("commercialUsage", "") or ""),
+        "allowRedistribution": bool(data.get("allowRedistribution", False)),
+        "modification": str(data.get("modification", "") or ""),
+        "creditNotation": str(data.get("creditNotation", "") or ""),
+        "violent": violent,
+        "sexual": sexual,
+        "allowExcessivelyViolentUsage": violent,
+        "allowExcessivelySexualUsage": sexual,
+        "avatarPermission": str(data.get("avatarPermission", "") or ""),
+        "licenseUrl": str(data.get("licenseUrl", "") or ""),
+    }
+
+
+def capabilities_from_loaded(
+    raw: Mapping[str, Any],
+    vrm_map: VrmMap,
+    model_id: str,
+) -> Capabilities:
+    """Build ``Capabilities`` from the page's real ``loaded`` payload.
+
+    ``intents`` is narrowed to map entries whose bone, expression, or lookAt
+    target was actually reported by the loaded VRM.  VRM has no raw writable
+    parameter namespace and no motion-file support, so those sets stay empty
+    and the flag stays false.
+    """
+    humanoid_bones = set(_string_list(raw.get("humanoidBones")))
+    expressions = _string_list(raw.get("expressions"))
+    has_lookat = bool(raw.get("hasLookAt", False))
+    live_intents = vrm_map.available_intents(
+        humanoid_bones=humanoid_bones,
+        expressions=set(expressions),
+        has_lookat=has_lookat,
+    )
+    return Capabilities(
+        renderer="vrm",
+        model_id=str(model_id),
+        # Step 14 replaces these raw VRM presets with Evelyn's mood names.
+        moods=list(_RAW_VRM_MOODS),
+        expressions=expressions,
+        intents=live_intents,
+        raw_params=set(),
+        gestures=set(),
+        fx=set(),
+        has_lookat=has_lookat,
+        supports_motion_files=False,
+        meta={
+            "vrm_version": str(
+                raw.get("vrmVersion") or raw.get("metaVersion") or ""
+            ),
+            "title": str(raw.get("title", "") or ""),
+            "humanoid_bones": sorted(humanoid_bones),
+            "expressions": expressions,
+            "preset_expressions": _string_list(raw.get("presetExpressions")),
+            "custom_expressions": _string_list(raw.get("customExpressions")),
+            "spring_bone_count": int(raw.get("springBoneCount", 0) or 0),
+            "height": float(raw.get("height", 0.0) or 0.0),
+            "license": _license_from_loaded(raw),
+            "materials": raw.get("materials", {}),
+        },
+    )
 
 
 class VrmRenderer:
@@ -272,12 +375,29 @@ class VrmRenderer:
         self._has_lookat = bool(raw_caps.get("hasLookAt", False))
         self._loaded_caps = self._build_capabilities(raw_caps)
         materials = raw_caps.get("materials")
+        license_info = _license_from_loaded(raw_caps)
         logger.info(
-            "[vrm] loaded: id=%s expressions=%d has_lookat=%s materials=%r",
+            "[vrm] loaded: id=%s vrm=%s expressions=%d has_lookat=%s "
+            "materials=%r",
             Path(self._model_id).name,
+            self._loaded_caps.meta.get("vrm_version", ""),
             len(self._expressions),
             self._has_lookat,
             materials if isinstance(materials, Mapping) else {},
+        )
+        logger.info(
+            "[vrm] licence: author=%r commercialUsage=%r "
+            "allowRedistribution=%s modification=%r creditNotation=%r "
+            "violent=%s sexual=%s avatarPermission=%r licenseUrl=%r",
+            license_info["author"],
+            license_info["commercialUsage"],
+            license_info["allowRedistribution"],
+            license_info["modification"],
+            license_info["creditNotation"],
+            license_info["violent"],
+            license_info["sexual"],
+            license_info["avatarPermission"],
+            license_info["licenseUrl"],
         )
         self._apply_rest_pose()
         self._send_view()
@@ -414,38 +534,11 @@ class VrmRenderer:
     def _build_capabilities(self, raw: dict[str, Any]) -> Capabilities:
         """Translate the ``loaded`` event payload into ``Capabilities``.
 
-        ``intents`` contains only map entries whose VRM target (bone,
-        expression, or lookAt) actually exists in this model and that
-        ``web/vrm/avatar.js`` applies each frame.  The mood list is still the
-        raw VRM preset set, not Evelyn's mood vocabulary; Step 14 must map the
-        app's moods onto it.
+        The heavy lifting lives in ``capabilities_from_loaded`` so the real-file
+        test can exercise the exact same mapping without a Qt widget.  The mood
+        list is still the raw VRM preset set; Step 14 owns Evelyn's vocabulary.
         """
-        live_intents = self._map.available_intents(
-            humanoid_bones=self._humanoid_bones,
-            expressions=set(self._expressions),
-            has_lookat=self._has_lookat,
-        )
-        return Capabilities(
-            renderer="vrm",
-            model_id=self._model_id,
-            # Known issue: raw VRM presets, not Evelyn's moods (Step 14).
-            moods=["happy", "angry", "sad", "relaxed", "surprised", "neutral"],
-            expressions=self._expressions,
-            intents=live_intents,
-            raw_params=set(),
-            gestures=set(),
-            fx=set(),
-            has_lookat=self._has_lookat,
-            supports_motion_files=False,
-            meta={
-                "vrm_version": str(raw.get("metaVersion", "")),
-                "title": str(raw.get("title", "")),
-                "humanoid_bones": list(raw.get("humanoidBones", [])),
-                "spring_bone_count": int(raw.get("springBoneCount", 0)),
-                "height": float(raw.get("height", 0.0)),
-                "materials": raw.get("materials", {}),
-            },
-        )
+        return capabilities_from_loaded(raw, self._map, self._model_id)
 
     def _apply_rest_pose(self) -> None:
         """Send rest-pose bone rotations to JS after model load.
@@ -907,7 +1000,7 @@ class VrmRenderer:
     def known_moods(self) -> list[str]:
         if self._loaded_caps is not None:
             return list(self._loaded_caps.moods)
-        return ["happy", "angry", "sad", "relaxed", "surprised", "neutral"]
+        return list(_RAW_VRM_MOODS)
 
     def capabilities(self) -> Capabilities:
         if self._loaded_caps is not None:
@@ -916,7 +1009,7 @@ class VrmRenderer:
         return Capabilities(
             renderer="vrm",
             model_id="",
-            moods=["happy", "angry", "sad", "relaxed", "surprised", "neutral"],
+            moods=list(_RAW_VRM_MOODS),
             expressions=[],
             # Nothing is live until a model reports its bones/expressions.
             intents=set(),

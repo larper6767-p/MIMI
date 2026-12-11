@@ -501,7 +501,9 @@ def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
     """Return ``(intents, expression_any)`` for one action config.
 
     An explicit ``requires`` wins.  Otherwise derive from the entry's own
-    intents/params; an ``expression`` entry requires that expression.
+    intents/params; an ``expression`` entry requires that expression.  The two
+    lists are renderer alternatives (native intents vs named expressions), as
+    described in :func:`action_available`.
     """
     explicit = cfg.get("requires")
     if isinstance(explicit, dict):
@@ -526,19 +528,31 @@ def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
 
 
 def action_available(cfg: Optional[Dict], caps) -> bool:
-    """Whether an action's intents/expression requirements are met."""
+    """Whether an action's requirements are met by this renderer.
+
+    ``intents`` are the action's native targets (semantic intents such as
+    ``head.yaw``, or Live2D ``raw.<Param>`` names).  ``expression_any`` lists
+    equivalent model expressions (Live2D expression keys and/or VRM expression
+    names such as ``Fcl_ALL_Blush``).  The two are alternatives, not a
+    conjunction: a Live2D model may expose blush as ``ParamSwitch2`` or as the
+    registered ``blush`` expression, while a VRM model exposes it only as an
+    expression.  An action with no requirements at all stays available for
+    backwards compatibility.
+    """
     if cfg is None:
         return False
     if caps is None:
         return True
     intents, expression_any = action_requires(cfg)
-    if any(not _intent_available(name, caps) for name in intents):
-        return False
-    if expression_any and not any(
+    if not intents and not expression_any:
+        return True
+    if intents and all(_intent_available(name, caps) for name in intents):
+        return True
+    if expression_any and any(
         _expression_available(name, caps) for name in expression_any
     ):
-        return False
-    return True
+        return True
+    return False
 
 
 def _tag_action_cfg(ba: BodyActions, tag: Tag) -> Optional[Dict]:

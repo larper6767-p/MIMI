@@ -5,6 +5,42 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 13: real capabilities, licence meta, and gated actions
+
+The VRM renderer now reports what the actual file can do and the BODY prompt
+only offers markers that model can perform.
+
+- The `loaded` payload from `web/vrm/avatar.js` now includes `vrmVersion`,
+  `humanoidBones`, every expression name (presets plus custom, with
+  `presetExpressions` / `customExpressions` split out), `hasLookAt`,
+  `springBoneCount`, model height, materials, and a `license` block.  The
+  licence block carries author(s), commercial usage, redistribution,
+  modification, credit notation, and violent/sexual flags.  Both the page and
+  `VrmRenderer` log it on load; the UI bubble is Step 15.
+- `capabilities_from_loaded()` builds `Capabilities` from that payload.  It
+  narrows `intents` to map entries whose bone, expression, or lookAt target
+  exists, leaves `raw_params` empty (VRM has no writable raw namespace), and
+  keeps `supports_motion_files` false.
+- `config/body_actions.json` now declares `requires.expression_any` aliases for
+  every fx action, including VRM names such as `Fcl_ALL_Blush`,
+  `Fcl_ALL_Tears`, `Fcl_ALL_StarEyes`, and `Fcl_ALL_WhiteEyes`, while keeping
+  the Live2D `raw.ParamSwitch*` / expression paths.  Intent and expression
+  requirements are alternatives, so Live2D and VRM each use their native
+  mechanism.
+- The app refreshes capabilities from the live renderer before every prompt and
+  parser construction, so the asynchronously loaded VRM model is not stuck with
+  the empty startup snapshot.
+- Real MIMI2 audit: 14 preset expressions, no custom `Fcl_*` expressions,
+  1.84 m tall, 119 spring bones, lookAt present, 21 MToon materials.  Licence:
+  author BORI, `personalNonProfit`, redistribution false, modification
+  prohibited, credit required, violent false, sexual true.  Its BODY prompt
+  therefore lists no fx effects, but keeps look left/right/up/down and gestures
+  nod/shake/tilt/wink.
+- Tests: a slow Playwright real-file test loads `MIMI2.vrm`, checks the licence
+  meta and gated prompt, and skips with a reason when the model or browser is
+  absent.  Unit coverage pins the VRM expression aliases, the intent/expression
+  alternative, licence logging, and live capability refresh.
+
 ## 2026-12 - VRM Phase 2, Step 12c: input, idle gain, 3D look, and view orbit
 
 The VRM path in `run.bat` now receives mouse input, has visible idle motion,

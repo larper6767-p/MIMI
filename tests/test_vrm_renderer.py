@@ -10,6 +10,7 @@ slow Playwright tests in ``test_vrm_rest_pose_numeric.py`` and
 from __future__ import annotations
 
 import json
+import logging
 import math
 import subprocess
 import sys
@@ -32,6 +33,7 @@ pytest.importorskip("PySide6")
 from avatar.vrm_renderer import (  # noqa: E402
     VrmRenderer,
     build_rest_pose_args,
+    capabilities_from_loaded,
     load_vrm_map,
 )
 
@@ -131,6 +133,18 @@ _SAMPLE_LOADED_CAPS = {
     "hasLookAt": True,
     "springBoneCount": 42,
     "height": 1.65,
+    "license": {
+        "author": "BORI",
+        "authors": ["BORI"],
+        "commercialUsage": "personalNonProfit",
+        "allowRedistribution": False,
+        "modification": "prohibited",
+        "creditNotation": "required",
+        "violent": False,
+        "sexual": True,
+        "avatarPermission": "onlySeparatelyLicensedPerson",
+        "licenseUrl": "https://vrm.dev/licenses/1.0/",
+    },
 }
 
 
@@ -168,6 +182,18 @@ def test_capabilities_after_loaded_event():
     assert caps.supports_motion_files is False
     assert caps.meta["spring_bone_count"] == 42
     assert abs(caps.meta["height"] - 1.65) < 1e-6
+    assert caps.meta["vrm_version"] == "1"
+    license_info = caps.meta["license"]
+    assert license_info["author"] == "BORI"
+    assert license_info["commercialUsage"] == "personalNonProfit"
+    assert license_info["allowRedistribution"] is False
+    assert license_info["modification"] == "prohibited"
+    assert license_info["creditNotation"] == "required"
+    assert license_info["violent"] is False
+    assert license_info["sexual"] is True
+    # VRM has no raw parameter namespace and no motion-file support.
+    assert caps.raw_params == set()
+    assert caps.supports_motion_files is False
     # All 14 MIMI2 preset expressions should be in the list.
     assert set(_SAMPLE_LOADED_CAPS["expressions"]) <= set(caps.expressions)
     # Every mapped intent has its real target in this sample model.
@@ -195,6 +221,37 @@ def test_capabilities_only_lists_intents_the_model_can_apply():
     assert renderer.capabilities().intents == {
         "body.yaw", "body.pitch", "body.roll", "mouth.open",
     }
+
+
+def test_loaded_logs_licence_meta(caplog):
+    renderer, widget = _make_renderer()  # noqa: F841 - keeps the widget alive
+    widget.fire_ready()
+    with caplog.at_level(logging.INFO, logger="avatar.vrm_renderer"):
+        widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    assert "[vrm] licence:" in caplog.text
+    assert "author='BORI'" in caplog.text
+    assert "commercialUsage='personalNonProfit'" in caplog.text
+    assert "allowRedistribution=False" in caplog.text
+    assert "modification='prohibited'" in caplog.text
+    assert "creditNotation='required'" in caplog.text
+    assert "violent=False" in caplog.text
+    assert "sexual=True" in caplog.text
+
+
+def test_capabilities_split_preset_and_custom_expressions():
+    payload = dict(_SAMPLE_LOADED_CAPS)
+    payload["expressions"] = ["happy", "Fcl_ALL_Blush"]
+    payload["presetExpressions"] = ["happy"]
+    payload["customExpressions"] = ["Fcl_ALL_Blush"]
+
+    caps = capabilities_from_loaded(
+        payload, load_vrm_map(_VRM_MAP_PATH), "model.vrm"
+    )
+
+    assert caps.expressions == ["happy", "Fcl_ALL_Blush"]
+    assert caps.meta["preset_expressions"] == ["happy"]
+    assert caps.meta["custom_expressions"] == ["Fcl_ALL_Blush"]
 
 
 def test_capabilities_moods_list():
