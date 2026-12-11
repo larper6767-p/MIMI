@@ -5,6 +5,43 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 10: web renderer skeleton
+
+Step 10 adds a standalone WebEngine/three.js VRM renderer.  It is not wired
+into the companion loop yet; Step 11 will connect it to the avatar protocol.
+
+- Vendored three.js **0.186.0** and `@pixiv/three-vrm` **3.6.1** in
+  `web/vendor/` with their MIT `LICENSE` files and exact SHA-256 hashes in
+  `web/vendor/VERSIONS.md`.  three-vrm 3.6.1 declares its peer dependency as
+  `three >=0.137` and is developed against three 0.186.0.  There is no CDN.
+- Added `web/vrm/index.html` and `web/vrm/avatar.js`: a transparent canvas,
+  camera, lights, `GLTFLoader` plus `VRMLoaderPlugin`, automatic framing, and
+  a render loop that calls `vrm.update(dt)`.
+- Added `src/avatar/vrm_protocol.py`: a pure-Python JSON command/event schema
+  with strict validation and no Qt import.  Commands: `load_model`,
+  `set_intents`, `set_mood`, `set_expression`, `play_gesture`, `set_frame`,
+  `set_fps`, `dispose`.  Events: `ready`, `loaded`, `error`, `hit`,
+  `frame_info`.
+- Added `src/avatar/vrm_widget.py`: a transparent `QWebEngineView` with a
+  `QWebChannel` bridge.  It enables local-file access, keeps remote URLs
+  disabled, and emits Qt signals for the protocol events.
+- Added `tools/vrm_preview.py`: a frameless, always-on-top transparent preview
+  window.  Run `python tools/vrm_preview.py C:\path\to\model.vrm`; Escape
+  closes it.
+- Added the author-owned `characters/MIMI2.vrm` (VRM 1.0, 22.7 MB) for free
+  distribution in this open-source repository.  VRM files are not ignored;
+  binary model files are marked `binary` in `.gitattributes`.
+- No new Python dependency was needed: `PySide6` 6.12.0 already pulls in
+  `PySide6_WebEngine` 6.12.0.140, and `PySide6.QtWebEngineWidgets` imports
+  successfully in the venv.
+- Added `tests/test_vrm_protocol.py` (26 tests) covering every command and
+  event type, round trips, unknown fields/types, range checks, non-finite
+  numbers, and import purity.
+
+Full gate at the end of Step 10: **1086 passed, 2 skipped** in the project venv.
+
+---
+
 ## 2026-12 - VRM Phase 1: renderer-agnostic avatar layer
 
 Phase 1 keeps the existing Live2D look and adds the renderer boundary that the

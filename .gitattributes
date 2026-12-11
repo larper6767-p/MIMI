@@ -12,7 +12,15 @@
 *.json text eol=crlf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+*.js text eol=crlf
+*.html text eol=crlf
+*.vrm binary
 
 # The historical changelog contains a legacy UTF-16 fragment (NUL bytes).
 # Mark it binary so a small edit does not renormalize the whole file.
-READMES/CHANGELOG.md -text
+READMES/CHANGELOG.md -text whitespace=cr-at-eol
+
+# Vendored upstream modules must keep their exact npm bytes; VERSIONS.md
+# records their SHA-256 hashes.
+web/vendor/three/** -text -whitespace
+web/vendor/three-vrm/** -text -whitespace

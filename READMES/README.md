@@ -120,9 +120,11 @@ moves or resizes the model window.
 │   ├── memory/                JSON + ChromaDB vector-store adapters
 │   ├── emotion/               expressions, mood delivery, sound scripts
 │   ├── vision/                on-demand screen capture
+│   ├── avatar/                renderer protocol, semantic intents, VRM web protocol/widget
 │   ├── live2d_face.py         Live2D renderer
 │   ├── behavior_state.py      pure internal-state model
 │   └── behavior_director.py   motion/gaze/blink director
+├── web/                       offline three.js / three-vrm renderer assets
 ├── config/                    personality, feature YAML/JSON, episodes, archive
 ├── characters/                character art and Live2D model assets
 ├── tools/                     backup, memory doctor, cadence, preview, diagnostics
@@ -234,12 +236,23 @@ than deleting them.
 | `tools/measure_cadence.py` | Question/beat/note metrics from episodes |
 | `tools/measure_prompt.py` | Prompt-size and provider-usage summary from logs (supports `--since`) |
 | `tools/live2d_preview.py` | Tune framing, liveliness, and body behavior |
+| `tools/vrm_preview.py` | Render one `.vrm` on a transparent standalone window (Step 10 smoke test) |
 | `tools/diagnose_live2d.py` | Live2D/system diagnostics (`diagnose.bat`) |
 | `tools/gen_sfx.py` | Generate SFX clips in her voice |
 | `tools/gen_sfx_foley.py` | Generate foley clips |
 | `tools/behavior_state_table.py` | Print behavior-state response tables |
 | `tools/demo_body_tags.py` | Exercise body-tag parsing/actions |
 | `tools/build_release.py` | Build a private release bundle |
+
+VRM renderer smoke test (Phase 2, Step 10):
+
+```powershell
+.\.venv\Scripts\python.exe tools\vrm_preview.py C:\path\to\MIMI2.vrm
+```
+
+The preview is frameless and transparent; press Escape to close.  The
+author-owned `characters/MIMI2.vrm` is included in this open-source repository
+for free distribution.
 
 Cadence check:
 
