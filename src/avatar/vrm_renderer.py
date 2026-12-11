@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QTimer, Qt
+from PySide6.QtGui import QCursor, QGuiApplication
 
 from avatar.renderer import AvatarRenderer, Capabilities
+from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
 from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
@@ -154,6 +156,12 @@ class VrmRenderer:
         clock: Callable[[], float] = time.monotonic,
         rng: random.Random | None = None,
         start_timer: bool = True,
+        cursor_follow: bool = True,
+        cursor_provider: Callable[[], Any] | None = None,
+        view_yaw: float = DEFAULT_YAW,
+        view_pitch: float = DEFAULT_PITCH,
+        view_zoom: float = DEFAULT_ZOOM,
+        view_fov: float = DEFAULT_FOV,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -218,6 +226,12 @@ class VrmRenderer:
         self._cursor_y: float = 0.0
         self._cursor_cur_x: float = 0.0
         self._cursor_cur_y: float = 0.0
+        self._cursor_follow = bool(cursor_follow)
+        self._cursor_provider = cursor_provider or QCursor.pos
+
+        # Orbit camera view, shared with the app/tray through VrmView.
+        self._view = VrmView(view_yaw, view_pitch, view_zoom).clamped()
+        self._view_fov = float(view_fov)
 
         # Timed body actions (look / gesture / wink) in semantic intents.
         self._actions: list[dict[str, Any]] = []
@@ -257,13 +271,16 @@ class VrmRenderer:
         self._expressions = [str(name) for name in raw_caps.get("expressions", [])]
         self._has_lookat = bool(raw_caps.get("hasLookAt", False))
         self._loaded_caps = self._build_capabilities(raw_caps)
+        materials = raw_caps.get("materials")
         logger.info(
-            "[vrm] loaded: id=%s expressions=%d has_lookat=%s",
+            "[vrm] loaded: id=%s expressions=%d has_lookat=%s materials=%r",
             Path(self._model_id).name,
             len(self._expressions),
             self._has_lookat,
+            materials if isinstance(materials, Mapping) else {},
         )
         self._apply_rest_pose()
+        self._send_view()
         self._last_tick_at = self._clock()
         self._start_timer()
 
@@ -285,6 +302,70 @@ class VrmRenderer:
             self._model_bounds = None
             return
         self._model_bounds = (x, y, width, height)
+
+    def _send_view(self) -> None:
+        view = self._view.clamped()
+        self._view = view
+        try:
+            self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            self._widget.play_gesture("camera", args={"fov": self._view_fov})
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    def set_view(
+        self, yaw: float, pitch: float, zoom: float
+    ) -> None:
+        """Set the orbit view and forward it to the page."""
+        self._view = VrmView(yaw, pitch, zoom).clamped()
+        try:
+            self._widget.set_view(
+                self._view.yaw, self._view.pitch, self._view.zoom
+            )
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    @property
+    def view(self) -> VrmView:
+        return self._view
+
+    def _poll_cursor(self) -> None:
+        """Follow the global cursor even when the web view gets no mouse events."""
+        try:
+            global_pos = self._cursor_provider()
+        except Exception:
+            return
+        if global_pos is None:
+            return
+        try:
+            local = self._widget.mapFromGlobal(global_pos)
+        except (AttributeError, TypeError):
+            # The widget cannot report its screen position (e.g. a headless
+            # fake); leave the last explicit feed_cursor target alone.
+            return
+        try:
+            width = float(self._widget.width())
+            height = float(self._widget.height())
+        except (AttributeError, TypeError, ValueError):
+            return
+        if width <= 0.0 or height <= 0.0:
+            return
+
+        half_w = width / 2.0
+        half_h = height / 2.0
+        try:
+            screen = QGuiApplication.screenAt(global_pos)
+            if screen is None:
+                screen = self._widget.screen()
+            geometry = screen.availableGeometry()
+            half_w = max(float(geometry.width()) / 2.0, 1.0)
+            half_h = max(float(geometry.height()) / 2.0, 1.0)
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+        x = _clamp((float(local.x()) - width / 2.0) / half_w, -1.0, 1.0)
+        y = _clamp((height / 2.0 - float(local.y())) / half_h, -1.0, 1.0)
+        self._cursor_x = x
+        self._cursor_y = y
 
     # ── animation timer ───────────────────────────────────────────────────────
 
@@ -325,6 +406,8 @@ class VrmRenderer:
         dt = _clamp(now - last, 0.0, 0.1)
         if dt <= 0.0:
             dt = 1.0 / self._fps
+        if self._cursor_follow:
+            self._poll_cursor()
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -360,6 +443,7 @@ class VrmRenderer:
                 "humanoid_bones": list(raw.get("humanoidBones", [])),
                 "spring_bone_count": int(raw.get("springBoneCount", 0)),
                 "height": float(raw.get("height", 0.0)),
+                "materials": raw.get("materials", {}),
             },
         )
 
@@ -407,7 +491,11 @@ class VrmRenderer:
         self._director.set_liveliness(
             self._liveliness if (apply_motion and self._idle_enabled) else 0.0
         )
-        frame = self._director.update(dt, state)
+        frame = self._director.update(
+            dt,
+            state,
+            idle_gain=self._map.idle_gain if self._idle_enabled else None,
+        )
         if apply_motion:
             additive.update(frame.additive)
             override.update(frame.override)

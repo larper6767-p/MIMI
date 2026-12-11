@@ -246,8 +246,9 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   the renderer stays offline.
 - `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
   and JavaScript.  Commands are `load_model`, `set_intents`, `set_mood`,
-  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, and `dispose`;
-  events are `ready`, `loaded`, `error`, `hit`, and `frame_info`.
+  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, `set_view`, and
+  `dispose`; events are `ready`, `loaded`, `error`, `hit`, `frame_info`, and
+  `model_bounds`.
 - `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
   reads `vrm.json`, clamps semantic values, and emits one absolute pose
   payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
@@ -282,6 +283,16 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   every frame, before `vrm.update(dt)`.  Bone offsets are additive; lookAt and
   intent-owned expressions are absolute for that frame.  Auto-blink is
   disabled only while `eye.*.open` intents are present.
+- `VrmWidget` and its focus proxy/child widgets are transparent for mouse
+  events.  `Pet` therefore owns hover, drag, touch zones, and the resize margin
+  over the model, just as it does for Live2D.  The VRM renderer can also follow
+  the global cursor itself (`common.cursor_follow`), so gaze works even when no
+  mouse event reaches the widget.
+- The orbit camera is described by the pure `avatar/view.py` `VrmView`
+  (`yaw`, `pitch`, `zoom`).  `set_view` updates it in the page; Alt/Shift-drag,
+  the wheel, and the tray View submenu all go through the same clamped state.
+  Default yaw/pitch/zoom/FOV live in `avatar.json` under `vrm.camera`, while the
+  last user view is saved in `pet_state.json`.
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 

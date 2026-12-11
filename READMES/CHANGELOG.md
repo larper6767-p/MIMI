@@ -5,6 +5,34 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 12c: input, idle gain, 3D look, and view orbit
+
+The VRM path in `run.bat` now receives mouse input, has visible idle motion,
+uses a lit 3/4 camera, and can be orbited/zoomed.
+
+- `VrmWidget`, its focus proxy, and its child widgets set
+  `WA_TransparentForMouseEvents`, so `Pet` gets hover, clicks, drags, and touch
+  zones exactly as it does with Live2D.
+- `VrmRenderer` polls the global cursor each tick (`common.cursor_follow`,
+  default true; injectable provider for tests), maps it into widget space, and
+  feeds the existing eased gaze path. Cursor gaze now moves the head as well as
+  the eyes with Live2D's 12°/10° head and 0.5 eye scales.
+- `vrm.json` has per-group `idle_gain` (head 60, body 6, chest 6, breath 20).
+  Measured over 30 s at liveliness 0.7 with the real `BehaviorState` defaults:
+  head bone peak **0.027° -> 1.639°**, neck **0.015° -> 0.883°**, spine
+  **0.145° -> 0.867°**, upperChest breath **0.038° -> 0.755°**.
+- The camera re-frames from the fresh rest-pose bounds instead of the T-pose
+  box. Lighting lowers hemisphere ambient from 2.2 to 0.9, strengthens the
+  upper-left-front key, and adds a rim/back light. The loaded event reports all
+  **21 MIMI2 materials as MToon** (0 other types).
+- The default camera is a 3/4 view (yaw 11°, pitch 3°) with FOV 38°, all
+  configurable in `avatar.json` under `vrm.camera`.
+- Added the `set_view {yaw,pitch,zoom}` command. Alt/Shift-drag orbits, the
+  wheel zooms, and the tray has a View submenu (Front/Left/Back/Right/Reset)
+  plus a Turntable toggle. The last view is persisted in `pet_state.json`.
+- Added slow screenshot coverage for yaw 0/90/180/270; the five saved views are
+  in `READMES/step12c_views/`.
+
 ## 2026-12 - VRM Phase 2, Step 12b: animated VRM intent loop
 
 The VRM path now animates in `run.bat` instead of showing a static pose.

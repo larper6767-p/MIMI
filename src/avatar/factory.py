@@ -18,6 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from avatar.renderer import AvatarRenderer
+from avatar.view import (
+    DEFAULT_FOV,
+    DEFAULT_PITCH,
+    DEFAULT_YAW,
+    DEFAULT_ZOOM,
+    VrmView,
+)
 from behavior_director import MotionBudget
 
 logger = logging.getLogger(__name__)
@@ -190,6 +197,19 @@ def _build_vrm(
     fps = int(common.get("fps", 30))
     body_enabled = bool(common.get("body_control", True))
     budget_cfg = common.get("motion_budget") or {}
+    vrm_cfg = cfg.get("vrm") or {}
+    camera_cfg = vrm_cfg.get("camera") or {}
+    configured_view = VrmView(
+        float(camera_cfg.get("yaw", DEFAULT_YAW)),
+        float(camera_cfg.get("pitch", DEFAULT_PITCH)),
+        float(camera_cfg.get("zoom", DEFAULT_ZOOM)),
+    ).clamped()
+    saved_view = cfg.get("vrm_view")
+    view = (
+        VrmView.from_dict(saved_view)
+        if isinstance(saved_view, Mapping)
+        else configured_view
+    )
 
     try:
         widget = VrmWidget(parent=parent)
@@ -222,6 +242,11 @@ def _build_vrm(
             breath_pause_hold=tuple(
                 common.get("breath_pause_hold", (1.0, 1.5))
             ),
+            cursor_follow=bool(common.get("cursor_follow", True)),
+            view_yaw=view.yaw,
+            view_pitch=view.pitch,
+            view_zoom=view.zoom,
+            view_fov=float(camera_cfg.get("fov", DEFAULT_FOV)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

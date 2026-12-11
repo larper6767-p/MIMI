@@ -7,6 +7,7 @@ exercised by ``run.bat``/preview, while these tests call ``_tick`` directly.
 
 from __future__ import annotations
 
+import math
 import random
 import sys
 from pathlib import Path
@@ -20,6 +21,8 @@ sys.path.insert(0, str(ROOT / "src"))
 pytestmark = pytest.mark.gui
 
 pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QPoint  # noqa: E402
 
 from avatar.vrm_renderer import VrmRenderer  # noqa: E402
 
@@ -113,6 +116,9 @@ class FakeVrmWidget:
     def height(self) -> int:
         return 600
 
+    def mapFromGlobal(self, pos: QPoint) -> QPoint:
+        return pos
+
     def set_intents(
         self,
         additive: dict[str, float] | None = None,
@@ -147,6 +153,8 @@ class FakeVrmWidget:
 def _make_renderer(**kwargs: Any) -> tuple[VrmRenderer, FakeVrmWidget, FakeClock]:
     widget = FakeVrmWidget()
     clock = FakeClock()
+    # Real QCursor.pos() would make every frame test depend on the mouse.
+    kwargs.setdefault("cursor_provider", lambda: None)
     renderer = VrmRenderer(
         widget=widget,
         model_path=str(_FAKE_MODEL) if _FAKE_MODEL.exists() else "/fake/model.vrm",
@@ -363,6 +371,45 @@ def test_director_off_removes_drift_but_keeps_blinks():
         )
     assert max(abs(value) for value in still_yaws) == pytest.approx(0.0)
     assert max_blink > 0.5
+
+
+def test_cursor_poll_moves_head_toward_cursor():
+    cursor = [QPoint(390, 300)]
+    renderer, widget, clock = _make_renderer(
+        behavior_director_enabled=False,
+        idle_enabled=False,
+        cursor_provider=lambda: cursor[0],
+    )
+    for _ in range(30):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+    additive = _latest(widget)["additive"]
+    assert additive["head.yaw"] > 0.0
+    assert additive["eyes.x"] > 0.0
+
+    cursor[0] = QPoint(10, 300)
+    for _ in range(30):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+    additive = _latest(widget)["additive"]
+    assert additive["head.yaw"] < 0.0
+    assert additive["eyes.x"] < 0.0
+
+
+def test_idle_gain_peaks_stay_in_target_ranges():
+    renderer, widget, clock = _make_renderer()
+    peaks = {name: 0.0 for name in ("head", "spine", "upperChest")}
+    for _ in range(900):
+        clock.advance(1.0 / 30.0)
+        renderer._tick()
+        bones = _latest(widget)["pose"]["bones"]
+        for name in peaks:
+            axes = bones.get(name, {})
+            peak = max(abs(float(v)) for v in axes.values()) if axes else 0.0
+            peaks[name] = max(peaks[name], math.degrees(peak))
+    assert 1.0 <= peaks["head"] <= 3.0
+    assert 0.5 <= peaks["spine"] <= 1.5
+    assert 0.5 <= peaks["upperChest"] <= 1.0
 
 
 def test_hit_test_uses_reported_model_bounds():

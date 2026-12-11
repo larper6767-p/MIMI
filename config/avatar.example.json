@@ -14,6 +14,7 @@
     "liveliness": 0.7,
     "lip_sync_enabled": true,
     "lip_sync_offset_ms": 0,
+    "cursor_follow": true,
     "breath_pause_enabled": true,
     "breath_pause_every": [
       40,
@@ -52,5 +53,12 @@
     "scene1_loops": 1,
     "idle_physics_enabled": true
   },
-  "vrm": {}
+  "vrm": {
+    "camera": {
+      "yaw": 11.0,
+      "pitch": 3.0,
+      "zoom": 1.0,
+      "fov": 38.0
+    }
+  }
 }

@@ -610,3 +610,62 @@ blinks, lip-sync offset timing, a touch gesture reaching the next frame,
 director-off removing drift but keeping blinks, a timed nod returning to rest,
 bounds-based hit-testing, and FPS interval changes.  The Live2D golden tests
 are unchanged.
+
+## 14. Step 12c: input, idle gain, 3D look, and view orbit
+
+### Mouse input
+
+`VrmWidget`, its `focusProxy()`, and all child `QWidget`s set
+`WA_TransparentForMouseEvents` (also after the page loads and on show).  The
+web view therefore no longer swallows mouse events: `Pet` receives hover,
+press/move/release, wheel, double-click, drag, and touch-zone events exactly as
+it does with Live2D.  `tests/test_vrm_input_transparency.py` checks the parent's
+`childAt(face centre)` is not the web view and that the proxy/children carry
+the attribute.
+
+`VrmRenderer` additionally polls the global cursor every tick when
+`common.cursor_follow` is true (default).  It maps `QCursor.pos()` through
+`widget.mapFromGlobal`, normalises the offset by half the screen size, clamps to
+-1..1, and feeds the existing eased gaze path.  This is what makes her follow
+the cursor anywhere on screen, not only during a left-drag.  Tests inject a
+fake cursor provider.
+
+### Idle gain
+
+`vrm.json` now carries `idle_gain` per intent group.  The renderer applies it
+only to the director's idle frame (not cursor, body actions, or lip sync):
+
+| Group | Gain | What it scales |
+|---|---:|---|
+| head | 60 | `head.yaw/pitch/roll` |
+| body | 6 | `body.yaw/pitch/roll` |
+| chest | 6 | `chest.yaw/pitch` |
+| breath | 20 | breath deviation from its 0.5 centre |
+
+Measured with the real `BehaviorState` defaults, liveliness 0.7, 30 s:
+
+| Target | Before gain | After gain | Target range |
+|---|---:|---:|---|
+| head bone | 0.027° | **1.639°** | 1-3° |
+| neck bone | 0.015° | **0.883°** | (head split) |
+| spine bone | 0.145° | **0.867°** | 0.5-1.5° |
+| chest bone | 0.000° | **0.000°** | (director writes no chest intent) |
+| upperChest breath | 0.038° | **0.755°** | 0.5-1° |
+
+### 3D look and view
+
+- The camera re-frames from the fresh rest-pose bounds, not the T-pose box.
+- Hemisphere ambient is 0.9 (was 2.2), the key light is stronger from the
+  upper-left-front, and a rim/back light was added.
+- The loaded event reports **21 MToon materials** and no other material types
+  for MIMI2.
+- Default camera: yaw 11°, pitch 3°, FOV 38°, all under `vrm.camera` in
+  `avatar.json`.
+- `set_view {yaw,pitch,zoom}` orbits the camera around the model centre.
+  Alt/Shift-drag orbits (pitch clamped -35..50), the wheel zooms (0.45..2.2),
+  and the tray View submenu offers Front/Left/Back/Right/Reset plus a
+  Turntable toggle (20°/s).  The last view persists in `pet_state.json`.
+
+`tests/test_vrm_view_screenshots.py` (slow) renders yaw 0/90/180/270 and
+asserts the four images differ.  The saved views are in
+`READMES/step12c_views/`.

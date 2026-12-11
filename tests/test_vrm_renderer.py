@@ -85,6 +85,8 @@ class FakeVrmWidget:
         self._record("play_gesture", name, args=args)
     def set_frame(self, width, height, x=None, y=None):
         self._record("set_frame", width, height, x=x, y=y)
+    def set_view(self, yaw, pitch, zoom):
+        self._record("set_view", yaw, pitch, zoom)
     def dispose(self): self._record("dispose")
 
     def fire_ready(self):
@@ -528,6 +530,17 @@ def test_body_disabled_suppresses_apply_body_actions():
     gesture_calls = [c for c in widget.calls if c[0] == "play_gesture"
                      and c[1][0] == "nod"]
     assert not gesture_calls
+
+
+def test_set_view_clamps_and_forwards_to_widget():
+    renderer, widget = _make_renderer()
+    renderer.set_view(400.0, -100.0, 99.0)
+    calls = [c for c in widget.calls if c[0] == "set_view"]
+    assert calls
+    yaw, pitch, zoom = calls[-1][1]
+    assert yaw == pytest.approx(40.0)
+    assert pitch == pytest.approx(-35.0)
+    assert zoom == pytest.approx(2.2)
 
 
 def test_body_enabled_queues_timed_intent_offsets():
