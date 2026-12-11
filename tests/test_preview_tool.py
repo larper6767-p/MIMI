@@ -101,9 +101,12 @@ def win(tool, tmp_path, monkeypatch):
 
     avatar_json = tmp_path / "avatar.json"
     avatar_json.write_text(json.dumps({
-        "face_renderer": "live2d",
-        "face": {"size": 400, "scale": 1.286, "offset_x": 0.125,
-                 "offset_y": -0.173},
+        "version": 1,
+        "renderer": "live2d",
+        "model": None,
+        "common": {"size": 400},
+        "live2d": {"scale": 1.286, "offset_x": 0.125, "offset_y": -0.173},
+        "vrm": {},
     }), encoding="utf-8")
     legacy_json = tmp_path / "live2d.json"
     legacy_json.write_text("{\"legacy\": true}", encoding="utf-8")
@@ -207,8 +210,8 @@ def test_save_frame_writes_the_frame(win):
     w._frame_btn.setChecked(True)
     w._save_frame()
     raw = json.loads(files["avatar"].read_text(encoding="utf-8"))
-    assert "frame" in raw["face"]
-    assert set(raw["face"]["frame"]) == {"x", "y", "w", "h"}
+    assert "frame" in raw["live2d"]
+    assert set(raw["live2d"]["frame"]) == {"x", "y", "w", "h"}
     assert files["legacy"].read_text(encoding="utf-8") == "{\"legacy\": true}"
 
 

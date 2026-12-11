@@ -458,6 +458,26 @@ pins the two maps together.
 
 ---
 
+## 10b. Step 8 config compatibility (implemented)
+
+- `config/avatar.json` is **not committed**. It is created on the first write
+  (frame editor, framing save, etc.), so an existing `config/live2d.json`
+  always supplies the initial settings on older installs. The committed
+  template is `config/avatar.example.json`.
+- `src/avatar/config.py` is the only module that knows the flat legacy keys.
+  `load_avatar_config()` returns the nested schema
+  (`version`, `renderer`, `model`, `common`, `live2d`, `vrm`) whether the
+  source is nested `avatar.json` or flat `live2d.json`; `write_avatar_config()`
+  always writes the nested shape and never touches `live2d.json`.
+- The running pet's frame watcher tracks both files, tolerates neither existing
+  yet, and adopts a nested frame as soon as the first `avatar.json` write
+  appears. The legacy file stays byte-identical.
+- `tools/build_release.py` excludes the user's `avatar.json`, ships
+  `avatar.example.json`, and writes a fresh sprite-mode config only for
+  no-model builds.
+
+---
+
 ## 11. Phase 2 notes
 
 - **Drag physics is Live2D renderer-internal, intentionally not migrated.**

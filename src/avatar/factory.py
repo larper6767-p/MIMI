@@ -81,15 +81,22 @@ def _build_live2d(
         return None
 
     root = Path(cfg.get("root", _PROJECT_ROOT))
-    model_json = Path(cfg.get("model_json", root / _DEFAULT_MODEL))
+    common = cfg.get("common") or {}
+    live2d = cfg.get("live2d") or {}
+    model = cfg.get("model")
+    if model:
+        model_json = Path(model)
+        if not model_json.is_absolute():
+            model_json = root / model_json
+    else:
+        model_json = root / _DEFAULT_MODEL
     moods_json = Path(
         cfg.get("moods_json", root / "config" / "live2d_moods.json")
     )
     emotions_json = Path(
         cfg.get("emotions_json", root / "config" / "emotions.yaml")
     )
-    face_cfg = cfg.get("face") or {}
-    budget_cfg = cfg.get("motion_budget") or {}
+    budget_cfg = common.get("motion_budget") or {}
     offset = cfg.get("model_offset") or (0.0, 0.0)
 
     try:
@@ -97,15 +104,13 @@ def _build_live2d(
             model_json,
             moods_json,
             parent=parent,
-            invert_eye_x=bool(cfg.get("invert_eye_x", False)),
-            invert_head_x=bool(cfg.get("invert_head_x", False)),
-            invert_head_y=bool(cfg.get("invert_head_y", False)),
+            invert_eye_x=bool(live2d.get("invert_eye_x", False)),
+            invert_head_x=bool(live2d.get("invert_head_x", False)),
+            invert_head_y=bool(live2d.get("invert_head_y", False)),
             idle_enabled=bool(cfg.get("idle_enabled", True)),
-            body_enabled=bool(
-                cfg.get("body_control", cfg.get("body_enabled", True))
-            ),
-            wink_swap=bool(cfg.get("wink_swap", False)),
-            look_invert_x=bool(cfg.get("look_invert_x", False)),
+            body_enabled=bool(common.get("body_control", True)),
+            wink_swap=bool(live2d.get("wink_swap", False)),
+            look_invert_x=bool(live2d.get("look_invert_x", False)),
             max_simultaneous_fx=int(cfg.get("max_simultaneous_fx", 3)),
             behavior_director_enabled=bool(
                 cfg.get("behavior_director_enabled", True)
@@ -116,18 +121,18 @@ def _build_live2d(
                 max_eye_offset=float(budget_cfg.get("max_eye_offset", 0.5)),
                 max_body_drift=float(budget_cfg.get("max_body_drift", 2.0)),
             ),
-            liveliness=float(cfg.get("liveliness", 0.7)),
-            lean_param=str(cfg.get("lean_param", "ParamBodyAngleY0")),
-            lean_sign=float(cfg.get("lean_sign", 1.0)),
-            breath_pause_enabled=bool(cfg.get("breath_pause_enabled", True)),
+            liveliness=float(common.get("liveliness", 0.7)),
+            lean_param=str(live2d.get("lean_param", "ParamBodyAngleY0")),
+            lean_sign=float(live2d.get("lean_sign", 1.0)),
+            breath_pause_enabled=bool(common.get("breath_pause_enabled", True)),
             breath_pause_every=tuple(
-                cfg.get("breath_pause_every", (40.0, 90.0))
+                common.get("breath_pause_every", (40.0, 90.0))
             ),
             breath_pause_hold=tuple(
-                cfg.get("breath_pause_hold", (1.0, 1.5))
+                common.get("breath_pause_hold", (1.0, 1.5))
             ),
-            lip_sync_enabled=bool(cfg.get("lip_sync_enabled", True)),
-            lip_sync_offset_ms=float(cfg.get("lip_sync_offset_ms", 0.0)),
+            lip_sync_enabled=bool(common.get("lip_sync_enabled", True)),
+            lip_sync_offset_ms=float(common.get("lip_sync_offset_ms", 0.0)),
             emotions_json=emotions_json,
         )
     except Exception:
@@ -135,7 +140,7 @@ def _build_live2d(
         return None
 
     _optional_call(
-        renderer, "set_body_log_enabled", bool(cfg.get("body_log", False))
+        renderer, "set_body_log_enabled", bool(common.get("body_log", False))
     )
     publisher = cfg.get("snapshot_publisher")
     if publisher is not None:
@@ -149,9 +154,7 @@ def _build_live2d(
         float(offset[0]),
         float(offset[1]),
     )
-    _optional_call(
-        renderer, "set_fps", int(face_cfg.get("fps", cfg.get("fps", 30)))
-    )
+    _optional_call(renderer, "set_fps", int(common.get("fps", 30)))
     return renderer
 
 
@@ -170,9 +173,11 @@ def create_renderer(
     renderer needs (behaviour state, scale, callbacks, and so on).
     """
     cfg = cfg or {}
-    requested = str(cfg.get("face_renderer", "sprites")).strip().lower()
-
+    requested = str(cfg.get("renderer", "sprite")).strip().lower()
     if requested == "sprites":
+        requested = "sprite"
+
+    if requested == "sprite":
         return None
     if requested == "vrm":
         logger.info("VRM renderer not implemented yet; falling back to Live2D")
