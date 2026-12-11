@@ -5,6 +5,41 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 1: renderer-agnostic avatar layer
+
+Phase 1 keeps the existing Live2D look and adds the renderer boundary that the
+VRM work will implement in Phase 2.  There are no new dependencies.
+
+- Added `src/avatar/`: the `AvatarRenderer` protocol, the `Capabilities`
+  dataclass, the semantic intent vocabulary, the Live2D intent/parameter map,
+  the renderer factory, and the nested avatar config loader.
+- Added capability-aware BODY control.  `build_body_prompt(ba, caps)` and the
+  tag parser drop moods, fx, looks, and gestures the loaded renderer cannot
+  perform.  `caps=None` keeps the old prompt byte-for-byte.  Action
+  requirements use an explicit `requires` block when present, otherwise the
+  action's intents, native params, or expression.
+- Defined the physics-owned rule: a parameter is physics-owned only when it is
+  a physics-rig output and not a legacy-written `_SAFE_PARAMS` parameter.
+  Physics-owned parameters are not exposed as writable intents/raw params.
+- Moved avatar settings to `config/avatar.json` with nested `common`, `live2d`,
+  and `vrm` sections.  The file is created on first write; the committed
+  template is `config/avatar.example.json`.  Flat `config/live2d.json` remains
+  a read-only fallback and is converted in memory.  Release staging never ships
+  a user `avatar.json`.
+- The drag-physics inertia overlay remains Live2D-only; VRM will own its
+  spring-bone behaviour in Phase 2.
+
+Intentional visual changes from the intent/action audit:
+
+- `look:up` now uses positive `ParamEyeBallY`; `look:down` uses negative.
+- `wink:left` and `wink:right` are anatomical character sides, matching the
+  intent vocabulary and VRM's `blinkLeft` / `blinkRight`.
+- No other visible Live2D behaviour was intentionally changed.
+
+Full gate at the end of Phase 1: **1058 passed, 2 skipped** in the project venv.
+
+---
+
 # WIFE - AI Voice Companion (historical)
 
 A desktop AI companion with voice input, cloud LLM, TTS, persistent memory, and a desktop pet GUI.
