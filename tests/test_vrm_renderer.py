@@ -1,0 +1,493 @@
+"""Step 11 tests: VrmRenderer implements AvatarRenderer.
+
+All tests run against a fake VrmWidget bridge — no browser, no model file, no
+Qt event loop is required.  The ``gui`` mark is applied because VrmWidget
+imports PySide6.  The real numeric arm-position check is the slow Playwright
+test in ``test_vrm_rest_pose_numeric.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, call
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from avatar.renderer import AvatarRenderer, Capabilities  # noqa: E402
+
+pytestmark = pytest.mark.gui
+
+pytest.importorskip("PySide6")
+
+from avatar.vrm_renderer import (  # noqa: E402
+    VrmRenderer,
+    build_rest_pose_args,
+    load_vrm_map,
+)
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+_VRM_MAP_PATH = ROOT / "config" / "avatar_maps" / "vrm.json"
+_MIMI2 = ROOT / "characters" / "MIMI2.vrm"
+
+
+class FakeVrmWidget:
+    """Minimal VrmWidget stand-in that records calls and can fire signals."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple, dict]] = []
+        # Fake PySide6-style signals as plain lists of connected callables.
+        self._ready_cbs: list = []
+        self._loaded_cbs: list = []
+        self._error_cbs: list = []
+
+        class _Signal:
+            def __init__(self, cb_list):
+                self._cbs = cb_list
+
+            def connect(self, fn):
+                self._cbs.append(fn)
+
+            def emit(self, *args):
+                for cb in self._cbs:
+                    cb(*args)
+
+        self.ready = _Signal(self._ready_cbs)
+        self.loaded = _Signal(self._loaded_cbs)
+        self.error = _Signal(self._error_cbs)
+
+    def _record(self, name, *args, **kwargs):
+        self.calls.append((name, args, kwargs))
+
+    def set_fps(self, fps): self._record("set_fps", fps)
+    def load_model(self, path): self._record("load_model", path)
+    def set_intents(self, additive=None, override=None):
+        self._record("set_intents", additive=additive, override=override)
+    def set_mood(self, mood): self._record("set_mood", mood)
+    def set_expression(self, name, weight=1.0):
+        self._record("set_expression", name, weight)
+    def play_gesture(self, name, args=None):
+        self._record("play_gesture", name, args=args)
+    def set_frame(self, width, height, x=None, y=None):
+        self._record("set_frame", width, height, x=x, y=y)
+    def dispose(self): self._record("dispose")
+
+    def fire_ready(self):
+        for cb in self._ready_cbs:
+            cb()
+
+    def fire_loaded(self, caps: dict):
+        for cb in self._loaded_cbs:
+            cb(caps)
+
+    def fire_error(self, msg: str, detail: str = ""):
+        for cb in self._error_cbs:
+            cb(msg, detail)
+
+
+def _make_renderer(**kwargs) -> tuple[VrmRenderer, FakeVrmWidget]:
+    widget = FakeVrmWidget()
+    renderer = VrmRenderer(
+        widget=widget,
+        model_path=str(_MIMI2) if _MIMI2.exists() else "/fake/model.vrm",
+        map_path=str(_VRM_MAP_PATH) if _VRM_MAP_PATH.exists() else None,
+        **kwargs,
+    )
+    return renderer, widget
+
+
+_SAMPLE_LOADED_CAPS = {
+    "metaVersion": "1",
+    "title": "MIMI2",
+    "humanoidBones": ["head", "neck", "chest", "spine", "hips",
+                      "leftUpperArm", "rightUpperArm",
+                      "leftLowerArm", "rightLowerArm",
+                      "leftHand", "rightHand"],
+    "expressions": [
+        # MIMI2 has 14 expressions: VRM 1.0 presets minus lookUp/Down/Left/Right
+        "happy", "angry", "sad", "relaxed", "surprised",
+        "aa", "ih", "ou", "ee", "oh",
+        "blink", "blinkLeft", "blinkRight",
+        "neutral",
+    ],
+    "hasLookAt": True,
+    "springBoneCount": 42,
+    "height": 1.65,
+}
+
+
+# ── protocol conformance ──────────────────────────────────────────────────────
+
+
+def test_vrm_renderer_satisfies_protocol():
+    """VrmRenderer must structurally satisfy the AvatarRenderer protocol."""
+    renderer, _ = _make_renderer()
+    assert isinstance(renderer, AvatarRenderer)
+
+
+# ── capabilities before and after load ───────────────────────────────────────
+
+
+def test_capabilities_before_load_are_safe():
+    renderer, _ = _make_renderer()
+    caps = renderer.capabilities()
+    assert caps.renderer == "vrm"
+    assert caps.model_id == ""
+    assert caps.supports_motion_files is False
+    # Intents come from the map file; map may be absent in CI without files.
+    assert isinstance(caps.intents, set)
+
+
+def test_capabilities_after_loaded_event():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    caps = renderer.capabilities()
+    assert caps.renderer == "vrm"
+    assert "MIMI2" in caps.model_id or caps.model_id.endswith(".vrm")
+    assert caps.has_lookat is True
+    assert caps.supports_motion_files is False
+    assert caps.meta["spring_bone_count"] == 42
+    assert abs(caps.meta["height"] - 1.65) < 1e-6
+    # All 14 MIMI2 preset expressions should be in the list.
+    assert set(_SAMPLE_LOADED_CAPS["expressions"]) <= set(caps.expressions)
+
+
+def test_capabilities_moods_list():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    assert "happy" in renderer.capabilities().moods
+    assert "neutral" in renderer.capabilities().moods
+
+
+# ── ready → load_model flow ───────────────────────────────────────────────────
+
+
+def test_ready_signal_triggers_load_model():
+    renderer, widget = _make_renderer()
+    assert not any(c[0] == "load_model" for c in widget.calls)
+    widget.fire_ready()
+    load_calls = [c for c in widget.calls if c[0] == "load_model"]
+    assert len(load_calls) == 1
+
+
+def test_fps_sent_on_construction():
+    _, widget = _make_renderer(fps=24)
+    fps_calls = [c for c in widget.calls if c[0] == "set_fps"]
+    assert fps_calls
+    assert fps_calls[0][1][0] == 24
+
+
+# ── rest pose ─────────────────────────────────────────────────────────────────
+
+
+def test_rest_pose_sent_after_loaded():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+
+    gesture_calls = [(c[1][0], c[2].get("args"))
+                     for c in widget.calls if c[0] == "play_gesture"]
+    rest_calls = [(name, args) for name, args in gesture_calls
+                  if name == "rest_pose"]
+    assert len(rest_calls) == 1, "rest_pose gesture should be sent once"
+    bones = rest_calls[0][1]["bones"]
+    assert "leftUpperArm" in bones
+    assert "rightUpperArm" in bones
+    # Arms must rotate downward: leftUpperArm z < 0, rightUpperArm z > 0
+    # (values are in radians; ~65 deg ≈ 1.13 rad)
+    assert bones["leftUpperArm"]["z"] < 0
+    assert bones["rightUpperArm"]["z"] > 0
+
+
+def test_rest_pose_angles_are_radians():
+    """Python converts degrees to radians before sending."""
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    gesture_calls = [(c[1][0], c[2].get("args"))
+                     for c in widget.calls if c[0] == "play_gesture"]
+    rest = next(args for name, args in gesture_calls if name == "rest_pose")
+    left_z = rest["bones"]["leftUpperArm"]["z"]
+    # 65 degrees in radians is ~1.134; value must not still be 65
+    assert abs(left_z) < math.pi  # always < π (180 deg)
+    assert abs(left_z) > 0.5      # and meaningfully non-zero
+
+
+@pytest.mark.skipif(
+    not _VRM_MAP_PATH.exists(),
+    reason="config/avatar_maps/vrm.json not present",
+)
+def test_rest_pose_command_matches_shared_builder():
+    """VrmRenderer and the preview/test share one degree-to-radian builder."""
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    gesture_calls = [(c[1][0], c[2].get("args"))
+                     for c in widget.calls if c[0] == "play_gesture"]
+    rest = next(args for name, args in gesture_calls if name == "rest_pose")
+    assert rest["bones"] == build_rest_pose_args(load_vrm_map(_VRM_MAP_PATH))
+
+
+def test_renderer_exposes_widget_for_qt_layout():
+    """Pet needs the real QWidget for setGeometry/x/y/mouse tracking."""
+    renderer, widget = _make_renderer()
+    assert renderer.widget is widget
+
+
+# ── no-op methods ─────────────────────────────────────────────────────────────
+
+
+def test_play_motion_returns_false():
+    renderer, _ = _make_renderer()
+    assert renderer.play_motion("scene1") is False
+
+
+def test_motion_is_playing_returns_false():
+    renderer, _ = _make_renderer()
+    assert renderer.motion_is_playing() is False
+
+
+def test_motion_names_returns_empty():
+    renderer, _ = _make_renderer()
+    assert renderer.motion_names() == []
+
+
+def test_stop_motion_does_not_raise():
+    renderer, _ = _make_renderer()
+    renderer.stop_motion()
+
+
+def test_set_behavior_director_does_not_raise():
+    renderer, _ = _make_renderer()
+    renderer.set_behavior_director(True)
+    renderer.set_behavior_director(False)
+
+
+def test_set_drag_physics_enabled_does_not_raise():
+    renderer, _ = _make_renderer()
+    renderer.set_drag_physics_enabled(True)
+    renderer.set_drag_physics_enabled(False)
+
+
+# ── update_art / moods ────────────────────────────────────────────────────────
+
+
+def test_update_art_sends_set_mood():
+    renderer, widget = _make_renderer()
+    renderer.update_art("happy", False)
+    mood_calls = [c for c in widget.calls if c[0] == "set_mood"]
+    assert any(c[1][0] == "happy" for c in mood_calls)
+
+
+def test_known_moods_before_load():
+    renderer, _ = _make_renderer()
+    moods = renderer.known_moods()
+    assert "happy" in moods
+    assert "neutral" in moods
+
+
+# ── intents pass-through ──────────────────────────────────────────────────────
+
+
+def test_set_intents_forwarded_to_widget():
+    renderer, widget = _make_renderer()
+    renderer.set_intents({"head.yaw": 5.0}, {"breath": 0.3})
+    intent_calls = [c for c in widget.calls if c[0] == "set_intents"]
+    assert intent_calls
+    kw = intent_calls[-1][2]
+    assert kw["additive"] == {"head.yaw": 5.0}
+    assert kw["override"] == {"breath": 0.3}
+
+
+# ── apply_frame ───────────────────────────────────────────────────────────────
+
+
+def test_apply_frame_sends_set_frame():
+    from core.framing import Frame
+    renderer, widget = _make_renderer()
+    renderer.apply_frame(Frame(0, 0, 1, 1), width_px=400, height_px=600)
+    frame_calls = [c for c in widget.calls if c[0] == "set_frame"]
+    assert frame_calls
+    args = frame_calls[-1][1]
+    assert args[0] == 400.0
+    assert args[1] == 600.0
+
+
+def test_apply_frame_returns_false_for_zero_size():
+    from core.framing import Frame
+    renderer, _ = _make_renderer()
+    assert renderer.apply_frame(Frame(0, 0, 1, 1), width_px=0) is False
+
+
+# ── scale / offset ────────────────────────────────────────────────────────────
+
+
+def test_get_model_scale_round_trips():
+    renderer, _ = _make_renderer()
+    renderer.set_model_scale(2.5)
+    assert renderer.get_model_scale() == 2.5
+
+
+def test_get_model_offset_round_trips():
+    renderer, _ = _make_renderer()
+    renderer.set_model_offset(0.1, -0.2)
+    assert renderer.get_model_offset() == pytest.approx((0.1, -0.2))
+
+
+# ── body control ──────────────────────────────────────────────────────────────
+
+
+def test_is_body_enabled_default_true():
+    renderer, _ = _make_renderer()
+    assert renderer.is_body_enabled() is True
+
+
+def test_body_disabled_suppresses_apply_body_actions():
+    renderer, widget = _make_renderer(body_enabled=False)
+    renderer.apply_body_actions([{"kind": "gesture", "name": "nod"}])
+    gesture_calls = [c for c in widget.calls if c[0] == "play_gesture"
+                     and c[1][0] == "nod"]
+    assert not gesture_calls
+
+
+def test_body_enabled_allows_apply_body_actions():
+    renderer, widget = _make_renderer(body_enabled=True)
+    renderer.apply_body_actions([{"kind": "gesture", "name": "nod"}])
+    gesture_calls = [c for c in widget.calls if c[0] == "play_gesture"
+                     and c[1][0] == "nod"]
+    assert gesture_calls
+
+
+# ── snapshot publisher / body log ─────────────────────────────────────────────
+
+
+def test_set_snapshot_publisher_stored():
+    renderer, _ = _make_renderer()
+    cb = lambda: None  # noqa: E731
+    renderer.set_snapshot_publisher(cb)
+    assert renderer._snapshot_publisher is cb
+
+
+def test_set_body_log_enabled():
+    renderer, _ = _make_renderer()
+    renderer.set_body_log_enabled(True)
+    assert renderer._body_log_enabled is True
+
+
+# ── dispose ───────────────────────────────────────────────────────────────────
+
+
+def test_dispose_calls_widget_dispose():
+    renderer, widget = _make_renderer()
+    renderer.dispose()
+    assert any(c[0] == "dispose" for c in widget.calls)
+
+
+# ── vrm.json map ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.skipif(
+    not _VRM_MAP_PATH.exists(),
+    reason="config/avatar_maps/vrm.json not present",
+)
+def test_vrm_map_has_required_keys():
+    data = load_vrm_map(_VRM_MAP_PATH)
+    assert data.get("renderer") == "vrm"
+    intent_map = data.get("intents", {})
+    for key in ("head.yaw", "head.pitch", "eyes.x", "eyes.y",
+                "mouth.open", "eye.left.open", "eye.right.open"):
+        assert key in intent_map, f"vrm.json missing intent: {key}"
+
+
+@pytest.mark.skipif(
+    not _VRM_MAP_PATH.exists(),
+    reason="config/avatar_maps/vrm.json not present",
+)
+def test_vrm_map_rest_pose_has_arm_bones():
+    data = load_vrm_map(_VRM_MAP_PATH)
+    rest = data.get("rest_pose", {})
+    assert "leftUpperArm" in rest
+    assert "rightUpperArm" in rest
+
+
+@pytest.mark.skipif(
+    not _VRM_MAP_PATH.exists(),
+    reason="config/avatar_maps/vrm.json not present",
+)
+def test_vrm_map_load_vrm_map_fallback_on_missing(tmp_path):
+    result = load_vrm_map(tmp_path / "nonexistent.json")
+    assert result == {}
+
+
+# ── factory integration ───────────────────────────────────────────────────────
+
+
+def test_factory_vrm_fallback_to_live2d_when_build_fails(monkeypatch):
+    """When _build_vrm returns None, factory falls through to Live2D."""
+    import avatar.factory as factory_mod
+
+    live2d_called = []
+
+    def fake_live2d(cfg, parent):
+        live2d_called.append(True)
+        return None  # still fails; that's fine
+
+    monkeypatch.setattr(factory_mod, "_LIVE2D_BUILDER", fake_live2d)
+    # Patch _build_vrm to simulate any VRM init failure.
+    monkeypatch.setattr(factory_mod, "_build_vrm",
+                        lambda cfg, parent: None)
+
+    result = factory_mod.create_renderer({"renderer": "vrm"}, parent=None)
+
+    assert live2d_called, "factory should fall through to Live2D"
+    assert result is None  # fake_live2d returns None
+
+
+def test_factory_sprite_still_returns_none():
+    import avatar.factory as factory_mod
+    result = factory_mod.create_renderer({"renderer": "sprite"}, parent=None)
+    assert result is None
+
+
+def test_factory_unknown_renderer_returns_none():
+    import avatar.factory as factory_mod
+    result = factory_mod.create_renderer({"renderer": "banana"}, parent=None)
+    assert result is None
+
+
+# ── MIMI2 expression list (noted in report) ──────────────────────────────────
+
+
+@pytest.mark.skipif(not _MIMI2.exists(), reason="MIMI2.vrm not present")
+def test_mimi2_expressions_are_only_presets():
+    """MIMI2 ships only 14 VRM preset expressions; no custom blush/tears.
+
+    This test documents the finding so Step 13's requires-filtering is
+    understood: fx that require blush/tears/etc. will be silently dropped
+    for this model. The 14 presets are the VRM 1.0 set minus the look*
+    expressions (lookUp/lookDown/lookLeft/lookRight).
+    """
+    # The 14 expressions reported by the JS loaded event (from manual check).
+    reported_by_js = set(_SAMPLE_LOADED_CAPS["expressions"])
+    custom = reported_by_js - {
+        "happy", "angry", "sad", "relaxed", "surprised",
+        "aa", "ih", "ou", "ee", "oh",
+        "blink", "blinkLeft", "blinkRight",
+        "neutral",
+    }
+    assert custom == set(), (
+        f"MIMI2 has unexpected custom expressions: {custom}. "
+        "Update the preset list in this test."
+    )

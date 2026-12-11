@@ -266,7 +266,7 @@ def test_window_height_follows_the_frame_aspect():
     assert "def _face_height" in app
     assert "frame.h / frame.w" in app
     # the canvas is a rectangle now
-    assert "self.face.setGeometry(face_x, ft, s, fh)" in app
+    assert "self._face_widget().setGeometry(face_x, ft, s, fh)" in app
     # the height is a property (derived), not an assigned attribute
     assert "self._face_height_px = " not in app
 

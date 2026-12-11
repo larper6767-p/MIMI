@@ -1321,7 +1321,7 @@ class Pet(QWidget):
         # tracking (the GL widget ignores move events, which bubbles them up).
         self.setMouseTracking(True)
         if self.face is not None:
-            self.face.setMouseTracking(True)
+            self._face_widget().setMouseTracking(True)
 
         # ── Timers ────────────────────────────────────────────────────────────
         # Feature 8B: when the speech display expires the slot becomes the
@@ -1378,6 +1378,15 @@ class Pet(QWidget):
         if frame is None or frame.w <= 0.0 or frame.h <= 0.0:
             return int(round(s))
         return int(max(80, round(s * (frame.h / frame.w))))
+
+    def _face_widget(self):
+        """Return the QWidget that draws the face.
+
+        ``Live2DWidget`` and ``FaceLabel`` are widgets; ``VrmRenderer`` wraps
+        one.  Qt geometry and mouse tracking belong on the widget, not on the
+        renderer protocol.
+        """
+        return getattr(self.face, "widget", self.face)
 
     def _apply_layout(self, initial: bool = False) -> None:
         """Recompute all geometry from self.face_size and reposition every widget.
@@ -1473,7 +1482,7 @@ class Pet(QWidget):
         # `need` px further right - the bubble was drawn ON her and she slid
         # sideways every time the speech bubble appeared.
         face_x = self._face_x_px
-        self.face.setGeometry(face_x, ft, s, fh)
+        self._face_widget().setGeometry(face_x, ft, s, fh)
         # Feature 13: keep the touch-zone debug overlay covering the face
         if self._touch_overlay is not None:
             self._touch_overlay.setGeometry(0, 0, s, fh)
@@ -2317,8 +2326,9 @@ class Pet(QWidget):
         if self.face is None:
             return None
         local = e.position()
-        fx = local.x() - self.face.x()          # face-local px
-        fy = local.y() - self.face.y()
+        face = self._face_widget()
+        fx = local.x() - face.x()          # face-local px
+        fy = local.y() - face.y()
         return resize_edge_at(fx, fy, float(self._face_height_px),
                               float(self._RESIZE_BAND))
 
@@ -2389,8 +2399,9 @@ class Pet(QWidget):
             # Feed cursor to Live2D eye tracking
             if self._use_live2d and not self._panning:
                 local = e.position()
-                self.face.feed_cursor(local.x() - self.face.x(),
-                                      local.y() - self.face.y())
+                face = self._face_widget()
+                self.face.feed_cursor(local.x() - face.x(),
+                                      local.y() - face.y())
         elif e.buttons() == Qt.NoButton:
             # Feature 15: the margin next to the model square is a resize
             # handle - show the resize cursor when the pointer is on it.
@@ -2428,8 +2439,9 @@ class Pet(QWidget):
         if face_top <= local_y <= face_bot:
             # Live2D hit test (checks transparent areas)
             if self._use_live2d:
-                lx = local_x - self.face.x()
-                ly = local_y - self.face.y()
+                face = self._face_widget()
+                lx = local_x - face.x()
+                ly = local_y - face.y()
                 if self.face.hit_test(lx, ly):
                     self.on_click()
             else:
@@ -2598,7 +2610,8 @@ class Pet(QWidget):
         if self.face is None:
             return None, None
         local = e.position()
-        return (local.x() - self.face.x(), local.y() - self.face.y())
+        face = self._face_widget()
+        return (local.x() - face.x(), local.y() - face.y())
 
     def _touch_usable(self) -> bool:
         cfg = get_touch_config()
@@ -2826,7 +2839,7 @@ class Pet(QWidget):
         if self.face is None:
             return
         if self._touch_overlay is None:
-            self._touch_overlay = TouchZoneOverlay(self, self.face)
+            self._touch_overlay = TouchZoneOverlay(self, self._face_widget())
             self._touch_overlay.setGeometry(0, 0, self._face_size, self._face_height_px)
             self._touch_overlay.raise_()
         self._touch_overlay.setVisible(self._touch_debug)

@@ -2,7 +2,7 @@
 
 Offscreen (no GL): drives the real bubble path (`on_start`/`on_text` → the
 slot state machine → `_apply_layout`/`_place_bubble`) and measures actual
-widget geometry — `pet.face.x()` and `mapToGlobal`, NOT the nominal
+widget geometry — `pet._face_widget().x()` and `mapToGlobal`, NOT the nominal
 `_face_x_px`.  (A bug shipped once where the nominal offset and the real
 widget disagreed by a whole panel width: the bubble was drawn ON her and
 she slid sideways every time the speech bubble appeared.)
@@ -37,8 +37,8 @@ def _spans(pet):
     """Return (face_x, face_r, bubble_x, bubble_r) from REAL widget geometry."""
     qa = TH._app
     qa.processEvents()
-    fx = pet.face.x()
-    fr = fx + pet.face.width()
+    fx = pet._face_widget().x()
+    fr = fx + pet._face_widget().width()
     bx = pet.bubble.x()
     br = bx + pet.bubble.width()
     return fx, fr, bx, br
@@ -46,7 +46,7 @@ def _spans(pet):
 
 def _screen_face_pos(pet):
     TH._app.processEvents()
-    return pet.face.mapToGlobal(QPoint(0, 0))
+    return pet._face_widget().mapToGlobal(QPoint(0, 0))
 
 
 def _open_bubble(pet):
@@ -61,8 +61,8 @@ def test_face_widget_matches_nominal_offset():
     pet = APP.Pet(on_click=lambda: None)
     _open_bubble(pet)
     _spans(pet)
-    assert pet.face.x() == pet._face_x_px, (
-        f"face widget at {pet.face.x()} but math believes {pet._face_x_px} "
+    assert pet._face_widget().x() == pet._face_x_px, (
+        f"face widget at {pet._face_widget().x()} but math believes {pet._face_x_px} "
         f"— placement would draw the bubble at her")
     pet.close()
 
@@ -161,7 +161,7 @@ def test_reveal_never_resizes_or_moves_the_window():
     hidden = pet.mask()
     assert not hidden.isEmpty(), \
         "resting window must be masked to the compact frame"
-    assert hidden.contains(pet.face.geometry().center()), \
+    assert hidden.contains(pet._face_widget().geometry().center()), \
         "the face must be inside the resting mask"
     assert not hidden.contains(QPoint(2, 2)), \
         "the reserved panel column must be click-through while hidden"
@@ -173,7 +173,7 @@ def test_reveal_never_resizes_or_moves_the_window():
     shown = pet.mask()
     assert shown.contains(pet.bubble.geometry().center()), \
         "the visible bubble must be inside the window mask"
-    assert shown.contains(pet.face.geometry().center())
+    assert shown.contains(pet._face_widget().geometry().center())
 
     pet._apply_slot("input")      # panel closes, typing box takes the slot
     assert (pet.x(), pet.y(), pet.width(), pet.height()) == geo, \
@@ -181,7 +181,7 @@ def test_reveal_never_resizes_or_moves_the_window():
     back = pet.mask()
     assert not back.contains(QPoint(2, 2)), \
         "the column must become click-through again once the panel is hidden"
-    assert back.contains(pet.face.geometry().center())
+    assert back.contains(pet._face_widget().geometry().center())
     if pet.input_bubble is not None and pet.input_bubble.isVisible():
         assert back.contains(pet.input_bubble.geometry().center()), \
             "the inline input must stay inside the resting mask"

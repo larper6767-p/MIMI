@@ -3,8 +3,9 @@
 Usage:
     python tools/vrm_preview.py C:\\path\\to\\MIMI2.vrm
 
-This is a renderer smoke test, not the companion app.  Press Escape to close.
-The model file is never copied into the repository.
+This is a renderer smoke test, not the companion app.  It goes through
+``VrmRenderer`` so the preview shows the same rest pose as the app.  Press
+Escape to close.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from avatar.vrm_renderer import VrmRenderer  # noqa: E402
 from avatar.vrm_widget import VrmWidget  # noqa: E402
 
 
@@ -50,7 +52,12 @@ class VrmPreviewWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
 
-        self.view.ready.connect(self._load_model)
+        # VrmRenderer owns the load flow and applies the configured rest pose
+        # on its loaded signal.  Connecting it before the preview's own slots
+        # guarantees the pose is queued before the window reports "loaded".
+        self.renderer = VrmRenderer(self.view, model_path=model_path)
+
+        self.view.ready.connect(self._on_ready)
         self.view.loaded.connect(self._on_loaded)
         self.view.error.connect(self._on_error)
         self.view.protocol_error.connect(self._on_protocol_error)
@@ -66,12 +73,11 @@ class VrmPreviewWindow(QWidget):
             frame.moveCenter(screen.availableGeometry().center())
             self.move(frame.topLeft())
 
-    def _load_model(self) -> None:
-        print(f"[vrm] page ready, loading {self._model_path}", flush=True)
-        try:
-            self.view.load_model(self._model_path)
-        except Exception as exc:
-            self._on_error("Could not start the model load.", str(exc))
+    def _on_ready(self) -> None:
+        print(
+            f"[vrm] page ready, VrmRenderer loading {self._model_path}",
+            flush=True,
+        )
 
     def _on_loaded(self, capabilities: dict) -> None:
         print("[vrm] model loaded", flush=True)
@@ -89,7 +95,7 @@ class VrmPreviewWindow(QWidget):
         print(f"[vrm] protocol error: {message}", file=sys.stderr, flush=True)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
-        self.view.dispose()
+        self.renderer.dispose()
         super().closeEvent(event)
 
 

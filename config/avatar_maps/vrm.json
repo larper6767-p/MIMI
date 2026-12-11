@@ -1,0 +1,30 @@
+{
+  "_comment": "VRM intent map. Same sign conventions as live2d.json: yaw +=character's left, pitch +=chin up/rotate back, roll +=toward character's left shoulder, eyes.x +=character's left, eyes.y +=up. Bone targets use three-vrm humanoid names. Signs for MIMI2.vrm to be measured in Step 12 with Playwright screenshots; all entries here are correct-direction placeholders. mouth.open -> 'aa' preset, mouth.smile -> 'happy'(+)/'sad'(-). eye.*.open drives blink* inverted (1-value, clamped 0..1). breath is a small upperChest pitch. Step 13 will update this comment with measured signs.",
+  "renderer": "vrm",
+  "intents": {
+    "head.yaw":        { "bone": "head",        "axis": "y", "sign":  1.0 },
+    "head.pitch":      { "bone": "head",        "axis": "x", "sign":  1.0 },
+    "head.roll":       { "bone": "head",        "axis": "z", "sign": -1.0 },
+    "body.yaw":        { "bone": "spine",       "axis": "y", "sign":  1.0 },
+    "body.pitch":      { "bone": "spine",       "axis": "x", "sign":  1.0 },
+    "body.roll":       { "bone": "spine",       "axis": "z", "sign": -1.0 },
+    "chest.yaw":       { "bone": "chest",       "axis": "y", "sign":  1.0 },
+    "chest.pitch":     { "bone": "chest",       "axis": "x", "sign":  1.0 },
+    "shoulders.yaw":   { "bone": "upperArm",    "axis": "y", "sign":  1.0, "bilateral": true },
+    "shoulders.pitch": { "bone": "upperArm",    "axis": "z", "sign":  1.0, "bilateral": true },
+    "eyes.x":          { "lookat": "yaw",       "sign":  1.0 },
+    "eyes.y":          { "lookat": "pitch",     "sign":  1.0 },
+    "eye.left.open":   { "expression": "blinkLeft",  "invert": true },
+    "eye.right.open":  { "expression": "blinkRight", "invert": true },
+    "mouth.open":      { "expression": "aa",    "sign":  1.0 },
+    "mouth.smile":     { "expression_bipolar":  { "pos": "happy", "neg": "sad", "neg_scale": 0.5 } },
+    "breath":          { "bone": "upperChest",  "axis": "x", "sign":  0.3 }
+  },
+  "rest_pose": {
+    "_comment": "Applied to normalized bones after model load, then re-applied before every vrm.update() so humanoid.update() cannot overwrite it. Uses anatomical sign conventions. Angles in degrees; Python converts them to radians before the JSON command. Upper arms are lowered from T-pose to a relaxed A-pose: shoulders.pitch (upperArm Z-axis) is rotated down. Character's own left and right are mirrored symmetrically.",
+    "leftUpperArm":  { "z": -65.0 },
+    "rightUpperArm": { "z":  65.0 },
+    "leftLowerArm":  { "z":  -8.0 },
+    "rightLowerArm": { "z":   8.0 }
+  }
+}
