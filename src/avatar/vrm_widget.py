@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QUrl, QUrlQuery, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
@@ -69,7 +69,13 @@ class VrmWidget(QWebEngineView):
     perf = Signal(dict)
     protocol_error = Signal(str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+        *,
+        pixel_ratio: float | None = None,
+        antialias: bool | None = None,
+    ) -> None:
         super().__init__(parent)
         self._ready = False
         self._pending: list[str] = []
@@ -110,7 +116,15 @@ class VrmWidget(QWebEngineView):
 
         if not _INDEX.is_file():
             raise FileNotFoundError(f"VRM web page is missing: {_INDEX}")
-        self.load(QUrl.fromLocalFile(str(_INDEX)))
+        url = QUrl.fromLocalFile(str(_INDEX))
+        query = QUrlQuery()
+        if pixel_ratio is not None:
+            query.addQueryItem("pixel_ratio", f"{float(pixel_ratio):g}")
+        if antialias is not None:
+            query.addQueryItem("antialias", "1" if antialias else "0")
+        if not query.isEmpty():
+            url.setQuery(query)
+        self.load(url)
 
     # ── public API ───────────────────────────────────────────────────────────
 
@@ -123,6 +137,7 @@ class VrmWidget(QWebEngineView):
         self,
         path: str | Path,
         profile: Mapping[str, Any] | None = None,
+        rest_pose: Mapping[str, Mapping[str, float]] | None = None,
     ) -> None:
         """Ask the page to load ``path``; the file must be a real ``.vrm``.
 
@@ -139,14 +154,28 @@ class VrmWidget(QWebEngineView):
         payload: dict[str, Any] = {
             "path": str(model),
             "url": model.as_uri(),
+            "total_bytes": float(model.stat().st_size),
         }
         if profile:
             payload["profile"] = dict(profile)
+        if rest_pose:
+            payload["rest_pose"] = {
+                str(bone): dict(axes) for bone, axes in rest_pose.items()
+            }
         self._send(Command.create("load_model", **payload))
 
-    def probe_hit(self, x: float, y: float) -> None:
-        """Ask the page to raycast a widget-local point and emit ``hit``."""
-        self._send(Command.create("hit_test", x=float(x), y=float(y)))
+    def probe_hit(
+        self, x: float, y: float, *, precise: bool = False
+    ) -> None:
+        """Ask the page to test a widget-local point and emit ``hit``.
+
+        Hover uses the page's cheap projected-bounds/bone test; ``precise``
+        requests the full skinned-mesh raycast for a click/press.
+        """
+        payload: dict[str, Any] = {"x": float(x), "y": float(y)}
+        if precise:
+            payload["precise"] = True
+        self._send(Command.create("hit_test", **payload))
 
     def set_intents(
         self,

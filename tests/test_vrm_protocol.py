@@ -155,6 +155,23 @@ def test_wrong_field_types_are_rejected() -> None:
         Command.create("set_frame", width=-1, height=10)
 
 
+def test_perf_and_progress_messages_validate() -> None:
+    command = Command.create(
+        "load_model",
+        path="C:/models/a.vrm",
+        rest_pose={"leftUpperArm": {"z": -1.0}},
+        total_bytes=1024,
+    )
+    assert parse_command(command.to_json()) == command
+    assert Command.create("set_perf", enabled=True)
+    progress = Event.create(
+        "load_progress", loaded=512, total=1024, percent=0.5
+    )
+    assert parse_event(progress.to_json()) == progress
+    perf = Event.create("perf", name="frame", data={"fps": 60.0})
+    assert parse_event(perf.to_json()) == perf
+
+
 def test_non_finite_numbers_are_rejected() -> None:
     with pytest.raises(ProtocolError, match="field 'weight'"):
         Command.create("set_expression", name="happy", weight=math.nan)

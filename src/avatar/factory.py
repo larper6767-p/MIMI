@@ -211,8 +211,16 @@ def _build_vrm(
         else configured_view
     )
 
+    pixel_ratio = vrm_cfg.get("pixel_ratio")
+    antialias = vrm_cfg.get("antialias")
     try:
-        widget = VrmWidget(parent=parent)
+        widget = VrmWidget(
+            parent=parent,
+            pixel_ratio=(
+                float(pixel_ratio) if pixel_ratio is not None else None
+            ),
+            antialias=bool(antialias) if antialias is not None else None,
+        )
         renderer = VrmRenderer(
             widget=widget,
             model_path=model_path,

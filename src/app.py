@@ -37,7 +37,9 @@ install_crash_handlers(ROOT)
 
 import pygame
 import keyboard
-from PySide6.QtCore import Qt, QTimer, QPoint, QRect, QEvent
+from PySide6.QtCore import (
+    Qt, QTimer, QPoint, QRect, QEvent, QObject, QRunnable, QThreadPool, Signal,
+)
 from PySide6.QtGui import QIcon, QGuiApplication, QWheelEvent, QRegion
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
@@ -162,6 +164,40 @@ from avatar.vrm_models import (
 from avatar.view import (
     DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView,
 )
+
+# Large VRM imports (validate + SHA-1 + copy) run on a worker thread so the
+# bubble and window stay responsive.  Tiny files used by tests stay synchronous.
+_VRM_ASYNC_IMPORT_BYTES = 8 * 1024 * 1024
+
+
+class _VrmImportSignals(QObject):
+    done = Signal(object)
+    failed = Signal(str)
+
+
+class _VrmImportTask(QRunnable):
+    def __init__(
+        self,
+        source: Path,
+        library: Path,
+        signals: _VrmImportSignals,
+    ) -> None:
+        super().__init__()
+        self._source = source
+        self._library = library
+        self._signals = signals
+
+    def run(self) -> None:  # noqa: D401 - QRunnable API
+        try:
+            imported = import_vrm(self._source, self._library)
+        except VrmValidationError as exc:
+            self._signals.failed.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001 - reported to the UI
+            logger.exception("[vrm] background import failed for %s", self._source)
+            self._signals.failed.emit(str(exc))
+        else:
+            self._signals.done.emit(imported)
+
 
 _LIVE2D_AVAILABLE = live2d_available()
 if not _LIVE2D_AVAILABLE:
@@ -1200,12 +1236,18 @@ class Pet(QWidget):
         self._vrm_view = self._load_vrm_view()
         self._vrm_turntable = False
         self._vrm_loading_title = "model"
+        self._vrm_import_in_flight = False
+        self._vrm_import_ref = None
         self._vrm_perf_enabled = os.environ.get("EVELYN_VRM_PERF", "").strip() == "1"
         self._orbiting = False
         self._orbit_press_cursor = QPoint()
         self._orbit_start_view = self._vrm_view
         self._turntable_timer = QTimer(
             self, interval=50, timeout=self._turntable_step
+        )
+        self._pending_vrm_view: VrmView | None = None
+        self._vrm_view_timer = QTimer(
+            self, singleShot=True, interval=16, timeout=self._flush_vrm_view
         )
 
         # Persisted idle-loop override.  Loaded from pet_state.json FIRST so it
@@ -1716,7 +1758,8 @@ class Pet(QWidget):
 
         Validation happens before any copy/load: glTF magic, a real VRM /
         VRMC_vrm extension, and the 200 MB size limit.  Rejections become a
-        visible bubble and never reach the web renderer.
+        visible bubble and never reach the web renderer.  Large imports run on
+        a worker thread; the UI thread returns immediately.
         """
         if not self._is_vrm() or not hasattr(self.face, "swap_model"):
             self.on_status(
@@ -1725,6 +1768,45 @@ class Pet(QWidget):
                 False,
             )
             return False
+        source = Path(path).expanduser()
+        try:
+            size = source.stat().st_size
+        except OSError:
+            size = 0
+        if (
+            size >= _VRM_ASYNC_IMPORT_BYTES
+            and QApplication.instance() is not None
+            and not self._vrm_import_in_flight
+        ):
+            return self._start_vrm_import(source)
+        return self._load_vrm_model_now(source)
+
+    def _start_vrm_import(self, source: Path) -> bool:
+        self._vrm_import_in_flight = True
+        self._vrm_loading_title = source.stem
+        self.on_status(f"Loading model: {source.stem}", False)
+        self.hide_timer.start(8000)
+        signals = _VrmImportSignals()
+        signals.done.connect(self._on_vrm_import_done)
+        signals.failed.connect(self._on_vrm_import_failed)
+        task = _VrmImportTask(source, DEFAULT_PROFILES_DIR, signals)
+        self._vrm_import_ref = (signals, task)
+        QThreadPool.globalInstance().start(task)
+        return True
+
+    def _on_vrm_import_done(self, imported) -> None:
+        self._vrm_import_in_flight = False
+        self._vrm_import_ref = None
+        self._activate_imported_vrm(imported)
+
+    def _on_vrm_import_failed(self, message: str) -> None:
+        self._vrm_import_in_flight = False
+        self._vrm_import_ref = None
+        logger.info("[vrm] rejected model: %s", message)
+        self.on_status(f"Couldn't load model: {message}", False)
+        self.hide_timer.start(8000)
+
+    def _load_vrm_model_now(self, path: str | Path) -> bool:
         try:
             imported = import_vrm(path, DEFAULT_PROFILES_DIR)
         except VrmValidationError as exc:
@@ -1737,7 +1819,9 @@ class Pet(QWidget):
             self.on_status(f"Couldn't load model: {exc}", False)
             self.hide_timer.start(8000)
             return False
+        return self._activate_imported_vrm(imported)
 
+    def _activate_imported_vrm(self, imported) -> bool:
         title = imported.file.title or imported.model_path.name
         self._vrm_loading_title = title
         self.mood = "idle"
@@ -1880,17 +1964,37 @@ class Pet(QWidget):
             pass
         return _default_vrm_view()
 
-    def set_vrm_view(self, view: VrmView, persist: bool = True) -> None:
-        """Apply and (optionally) persist the VRM orbit view."""
+    def set_vrm_view(
+        self, view: VrmView, persist: bool = True, coalesce: bool = False
+    ) -> None:
+        """Apply and (optionally) persist the VRM orbit view.
+
+        ``coalesce`` is used by the orbit drag: many mouse-move events collapse
+        into one page command per animation frame instead of flooding the
+        WebChannel/JS with redundant work.
+        """
         self._vrm_view = view.clamped()
         if self._is_vrm():
-            self.face.set_view(
-                self._vrm_view.yaw,
-                self._vrm_view.pitch,
-                self._vrm_view.zoom,
-            )
+            if coalesce:
+                self._pending_vrm_view = self._vrm_view
+                if not self._vrm_view_timer.isActive():
+                    self._vrm_view_timer.start()
+            else:
+                self._pending_vrm_view = None
+                self.face.set_view(
+                    self._vrm_view.yaw,
+                    self._vrm_view.pitch,
+                    self._vrm_view.zoom,
+                )
         if persist:
             self._save_state_debounced()
+
+    def _flush_vrm_view(self) -> None:
+        view = self._pending_vrm_view
+        self._pending_vrm_view = None
+        if view is None or not self._is_vrm():
+            return
+        self.face.set_view(view.yaw, view.pitch, view.zoom)
 
     def reset_vrm_view(self) -> None:
         self.set_vrm_view(_default_vrm_view())
@@ -1910,6 +2014,7 @@ class Pet(QWidget):
         self.set_vrm_view(
             self._vrm_view.with_yaw(self._vrm_view.yaw + 1.0),
             persist=False,
+            coalesce=True,
         )
 
     def _load_idle_override(self, default: bool = True) -> bool:
@@ -2644,6 +2749,10 @@ class Pet(QWidget):
                     # Feature 13 Stage A: classify the press (Ctrl+click poke /
                     # head-hold pat).  Alt/Shift bypass us and keep native pan.
                     self._touch_arm(e, bool(mods & Qt.ControlModifier))
+            # No hover raycasts while a drag/orbit/resize is in progress.
+            setter = getattr(self.face, "set_probe_suppressed", None)
+            if callable(setter):
+                setter(True)
         elif e.button() == Qt.RightButton:
             # Right-click on pet body — show quick menu
             self._show_context_menu(e.globalPosition().toPoint())
@@ -2708,6 +2817,7 @@ class Pet(QWidget):
                 self.set_vrm_view(
                     self._orbit_start_view.orbited(delta.x(), delta.y()),
                     persist=False,
+                    coalesce=True,
                 )
                 self._moved = True
                 return
@@ -2741,7 +2851,8 @@ class Pet(QWidget):
                 delta = e.globalPosition().toPoint() - self._press_pos
                 self._moved = self._moved or delta.manhattanLength() > 5
                 self.move(self._origin + delta)
-            # Feed cursor to Live2D eye tracking
+            # Feed cursor to Live2D eye tracking.  During a drag/orbit/resize
+            # the cursor is not hovering; skip the (probe-triggering) feed.
             if self._use_live2d and not self._panning:
                 local = e.position()
                 face = self._face_widget()
@@ -2760,6 +2871,9 @@ class Pet(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
+        setter = getattr(self.face, "set_probe_suppressed", None)
+        if callable(setter):
+            setter(False)
         if self._orbiting:
             self._orbiting = False
             self._panning = False

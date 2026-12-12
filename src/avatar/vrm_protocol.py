@@ -208,11 +208,16 @@ _COMMAND_SCHEMA: dict[
 ] = {
     "load_model": (
         {"path": _string},
-        {"url": _string, "profile": _mapping},
+        {
+            "url": _string,
+            "profile": _mapping,
+            "rest_pose": _bone_offsets,
+            "total_bytes": _nonnegative_number,
+        },
     ),
     "hit_test": (
         {"x": _number, "y": _number},
-        {},
+        {"precise": _bool},
     ),
     "set_intents": (
         {},
@@ -305,7 +310,7 @@ _EVENT_SCHEMA: dict[
         {"total": _nonnegative_number, "percent": _ratio},
     ),
     "perf": (
-        {"kind": _string},
+        {"name": _string},
         {"data": _mapping},
     ),
 }

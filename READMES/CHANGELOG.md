@@ -5,6 +5,35 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 15b: VRM performance and stability
+
+VRM mode now stays at 60 FPS while orbiting, zooming, resizing, or hovering,
+and a model swap no longer shows a T-pose or waits for the next command to
+apply the rest pose.
+
+- Added opt-in performance instrumentation (`EVELYN_VRM_PERF=1` or tray
+  **View > Show performance**): load phases, per-frame pose/update/render ms,
+  bounds and raycast counts, commands/s, long tasks, WebGL renderer, DPR,
+  canvas sizes, and FPS.
+- Cached precise world bounds per load/rest-pose change; orbit/resize now only
+  re-project eight corners and the heartbeat recompute is gone.
+- Hover hit probes are debounced (~120 ms trailing), use projected bounds plus
+  nearest bone instead of CPU skinning, stop during drags/orbit/resize, and a
+  stale hit can never reject a click.  `setSize` is debounced (~60 ms) with a
+  CSS-stretched canvas; pixel ratio/antialias are configurable under `vrm` in
+  `avatar.json`.
+- Loading keeps the old model visible, applies the rest pose before the new
+  model enters the scene, pre-compiles shaders, frames the posed bounds, and
+  swaps in one step.  Loader progress reaches the status bubble; large imports
+  validate/hash/copy on a worker thread.
+- Orbit views coalesce to one command per animation frame and unchanged intent
+  frames are not resent.
+- Measured on the development machine (Intel Graphics, ANGLE/D3D11, 800x900):
+  swap time-to-visible 3389 ms -> 1417 ms; orbit/zoom/resize/hover scenarios
+  run at 60 FPS with 0 long tasks, 0 bounds recomputes, and <= 1 raycast per
+  2 s of hover.  A slow Playwright swap test asserts the first visible frame is
+  already rest-posed and stays put for 30 frames.
+
 ## 2026-12 - VRM Phase 2, Step 15: validated model drops, profiles, and hot-swap
 
 The pet now accepts a user's `.vrm` file by drag-and-drop or from the tray,

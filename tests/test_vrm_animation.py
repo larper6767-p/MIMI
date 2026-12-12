@@ -516,6 +516,44 @@ def test_hit_test_uses_raycast_hit_events():
     assert renderer.touch_zone_at(150.0, 100.0) is None
 
 
+def test_hit_test_never_rejects_a_stale_hit():
+    renderer, widget, clock = _make_renderer()
+    widget.hit.emit(
+        "head",
+        {
+            "inside": True,
+            "zone": "head",
+            "screen_x": 150.0,
+            "screen_y": 100.0,
+            "position": [0.0, 1.7, 0.0],
+        },
+    )
+    clock.advance(1.0)
+    # The cached result is too old to reject a click...
+    assert renderer.hit_test(150.0, 100.0) is True
+    # ...and too old to claim a touch zone.
+    assert renderer.touch_zone_at(150.0, 100.0) is None
+
+
+def test_probes_are_suppressed_during_drags():
+    renderer, widget, _ = _make_renderer()
+    renderer.set_probe_suppressed(True)
+    renderer.probe_hit(10.0, 20.0)
+    assert not [c for c in widget.calls if c[0] == "probe_hit"]
+    renderer.set_probe_suppressed(False)
+    renderer.probe_hit(10.0, 20.0)
+    assert [c for c in widget.calls if c[0] == "probe_hit"]
+
+
+def test_unchanged_intent_frame_is_not_resent():
+    renderer, widget, _ = _make_renderer()
+    renderer.set_intents({"head.yaw": 1.0}, {})
+    renderer.set_intents({"head.yaw": 1.0}, {})
+    assert len(widget.intents_calls()) == 1
+    renderer.set_intents({"head.yaw": 2.0}, {})
+    assert len(widget.intents_calls()) == 2
+
+
 def test_fps_changes_timer_interval():
     renderer, _, _ = _make_renderer()
     timer = renderer._ensure_timer()

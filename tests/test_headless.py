@@ -287,6 +287,9 @@ def test_vrm_alt_drag_emits_set_view_and_clamps(monkeypatch, tmp_path):
     )
     pet.mousePressEvent(press)
     pet.mouseMoveEvent(move)
+    # Orbit commands are coalesced to one per animation frame; flush the
+    # pending view instead of waiting for the event loop in this unit test.
+    pet._flush_vrm_view()
 
     assert views
     yaw, pitch, zoom = views[-1]

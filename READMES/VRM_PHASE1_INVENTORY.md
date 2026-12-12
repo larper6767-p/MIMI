@@ -587,16 +587,14 @@ one frame in this order and sends exactly one `set_intents` command:
 `VrmMap.intents_to_pose()` clamps every semantic value to its documented range
 before translating it, so the composition can never exceed the intent limits.
 
-`hit_test()` uses a screen-space bounding box as the first silhouette step.
-The page recomputes every `SkinnedMesh` bounding box from the current skeleton
-(so a cached bind-pose box cannot survive a rest-pose or animation change),
-unions them in world space, projects the corners through the camera, clamps
-them to the viewport, and sends `model_bounds` after load/resize/rest-pose and
-in each `frame_info` heartbeat.  `VrmWidget` forwards that event, and
-`VrmRenderer` caches it.  Before the first report (or before load) hit-testing
-stays permissive.  This was the Step 12b silhouette test; **Step 15 replaced
-the click test with a bone-mapped raycast** (section 17), while
-`model_bounds` remains a diagnostic heartbeat.
+Historically `hit_test()` used a screen-space bounding box as the first
+silhouette step.  The page recomputed every `SkinnedMesh` bounding box from
+the current skeleton, unioned them in world space, projected the corners, and
+sent `model_bounds` after load/resize/rest-pose and in each `frame_info`
+heartbeat.  This was the Step 12b silhouette test; **Step 15 replaced the click
+test with a bone-mapped raycast** (section 17).  **Step 15b** caches the
+precise box once per load/rest-pose change, re-projects only the eight corners
+during orbit/resize, and removed the heartbeat recompute (section 17b).
 
 Measured on MIMI2 at 800x1000: before the rest pose the box is **1.488984 m**
 wide in world space (**530.05 px** on screen).  The SkinnedMesh cache remains
@@ -770,8 +768,8 @@ Eye bones map to head, torso bones to face, and shoulder/arm bones to
 shoulders.  `VrmRenderer` caches the asynchronous hit result near the cursor,
 so `hit_test` and mouse routing stay synchronous and never block on WebGL.
 
-Hot-swap disposes the old page model, loads the validated copy with its
-profile, clears cached capabilities/body actions/hits, and invokes
+Hot-swap keeps the old page model visible, loads the validated copy with its
+profile and rest pose, clears cached capabilities/body actions/hits, and invokes
 `PetCompanion.reload_body_actions(new_caps)` so both the BODY prompt and mood
 vocabulary match the new model.  The first load of a profile shows author,
 allowed uses, redistribution/modification, credit requirement, and
@@ -782,6 +780,38 @@ Tests: pure validator failures, import/hash/profile/recent round-trips,
 fake-widget swap plus prompt/mood rebuild, throttled raycast-hit caching, and a
 slow Playwright MIMI2 test for head/face/shoulder raycast zones (skipped with a
 reason when MIMI2 or Chromium is absent).
+
+## 17b. Step 15b: VRM performance and stability
+
+`EVELYN_VRM_PERF=1` or tray **View > Show performance** enables page counters:
+load phases, per-frame `applyPoseFrame` / `vrm.update` / render ms, bounds and
+raycast calls/ms, commands/s by type, long-task max, GL renderer, DPR, canvas
+CSS/pixel sizes, and FPS.
+
+Measured on the development machine (Intel Graphics, ANGLE/D3D11, 800x900,
+DPR 1.05, 20 shader programs):
+
+- Swap time-to-visible: **3389 ms before -> 1417 ms after**.  The final load
+  phase breakdown was fetch/parse 538 ms, rest pose + framing 156 ms, shader
+  compile 718 ms.  The old model is visible throughout.
+- Orbit, wheel zoom, resize-drag, and hover: **60 FPS**, `max_long_task_ms`
+  0, `bounds_recomputes` 0.  Hover produced one cheap raycast per ~2 s; full
+  mesh raycasts are click-only.
+- The first load still compiles the MToon shader set for the first time
+  (~2.5 s compile on this machine); subsequent swaps reuse the warmed driver
+  cache.
+
+Fixes: cached precise bounds; debounced resize and hover probes; cheap
+bone/bounds hit test with stale hits never rejecting; configurable pixel ratio
+and antialias; shader pre-compile while the old model is visible; rest pose
+applied before `scene.add`; rest pose preserved across swaps; camera framed
+from posed bounds; worker-thread imports for large files; coalesced orbit
+views; and unchanged intent frames skipped.
+
+The slow `tests/test_vrm_swap_numeric.py` asserts the first visible frame after
+a swap is rest-posed (arms down) and stays within 1e-4 m for 30 frames.  The old
+path rendered the new model before Python's post-`loaded` rest-pose command, so
+its first frame was a T-pose.
 
 ## 18. Roadmap - Phase 3: Studio window (not started)
 
