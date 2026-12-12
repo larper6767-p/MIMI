@@ -259,6 +259,7 @@ def _build_vrm(
             model_loaded_callback=cfg.get("vrm_model_loaded"),
             load_progress_callback=cfg.get("vrm_load_progress"),
             perf_enabled=bool(cfg.get("vrm_perf", False)),
+            animations_manifest=cfg.get("vrm_animations_manifest"),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

@@ -5,6 +5,35 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16: VRMA animation clips
+
+VRM mode can now play VRMA clips on the normalized humanoid, blended under
+the director's procedural intent layer.
+
+- Vendored `@pixiv/three-vrm-animation` 3.6.1 (MIT) with its licence, pinned
+  version, npm integrity, and SHA-256 in `web/vendor/VERSIONS.md`.  Mixamo FBX
+  retargeting is not supported by this library and remains a follow-up.
+- `assets/animations/` contains six original clips (`idle_a`, `idle_b`, `wave`,
+  `nod`, `shake`, `tilt`) authored by `tools/make_vrma_clips.py` as procedural
+  pose keyframes and exported as VRMA.  They are CC0-1.0, and
+  `manifest.json` records source, author, licence, and tags per clip.
+- `avatar/vrm_animations.py` validates the manifest: unique names, existing
+  files inside the animation directory, and only redistribution-friendly
+  SPDX licences.
+- `play_motion(name, loops)` works for VRM, `motion_names()` lists the clips,
+  `loops=0` repeats forever, and `stop_motion()` fades out.  Clip playback uses
+  an `AnimationMixer` with 0.25 s crossfades.
+- Per frame the clip sits above the rest pose and below the director's
+  additive intent offsets, so moods, blinks, lip sync, cursor gaze, and gestures
+  still compose on top.  Missing humanoid bones are skipped and logged.
+- Gesture tags matching a clip/tag play the clip; other tags keep the old
+  procedural path.  The Live2D `scene1` hotkey stays Live2D-only.
+- Tests: manifest/licence rejection, clip tag mapping, `play_motion` contract,
+  and a slow Playwright test that a clip moves a bone, skips a missing bone,
+  blends intents on top, and returns to the rest pose.  With an infinite clip
+  playing, the Qt scenario stays at 60 FPS with 0 long tasks, 0 bounds
+  recomputes, and no hover probe storms.
+
 ## 2026-12 - VRM Phase 2, Step 15b: VRM performance and stability
 
 VRM mode now stays at 60 FPS while orbiting, zooming, resizing, or hovering,

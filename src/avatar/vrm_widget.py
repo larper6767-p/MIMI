@@ -67,6 +67,7 @@ class VrmWidget(QWebEngineView):
     model_bounds = Signal(dict)
     load_progress = Signal(dict)
     perf = Signal(dict)
+    clip_finished = Signal(str)
     protocol_error = Signal(str)
 
     def __init__(
@@ -227,6 +228,18 @@ class VrmWidget(QWebEngineView):
         """Enable/disable the page's performance counters and logging."""
         self._send(Command.create("set_perf", enabled=bool(enabled)))
 
+    def play_clip(self, name: str, url: str, loops: int = 1) -> None:
+        """Ask the page to crossfade to a VRMA clip."""
+        self._send(
+            Command.create(
+                "play_clip", name=str(name), url=str(url), loops=int(loops)
+            )
+        )
+
+    def stop_clip(self) -> None:
+        """Fade out the active VRMA clip."""
+        self._send(Command.create("stop_clip"))
+
     def set_view(self, yaw: float, pitch: float, zoom: float) -> None:
         """Orbit the camera around the model (Step 12c)."""
         self._send(
@@ -324,6 +337,8 @@ class VrmWidget(QWebEngineView):
             self.load_progress.emit(dict(event.payload))
         elif event.kind == "perf":
             self.perf.emit(dict(event.payload))
+        elif event.kind == "clip_finished":
+            self.clip_finished.emit(str(event.payload["name"]))
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()

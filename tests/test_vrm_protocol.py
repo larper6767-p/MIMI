@@ -170,6 +170,12 @@ def test_perf_and_progress_messages_validate() -> None:
     assert parse_event(progress.to_json()) == progress
     perf = Event.create("perf", name="frame", data={"fps": 60.0})
     assert parse_event(perf.to_json()) == perf
+    clip = Command.create(
+        "play_clip", name="wave", url="file:///animations/wave.vrma", loops=2
+    )
+    assert parse_command(clip.to_json()) == clip
+    finished = Event.create("clip_finished", name="wave")
+    assert parse_event(finished.to_json()) == finished
 
 
 def test_non_finite_numbers_are_rejected() -> None:

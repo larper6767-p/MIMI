@@ -69,6 +69,7 @@ class FakeVrmWidget:
         self.error = _Signal(self._error_cbs)
         self.hit = _Signal([])
         self.model_bounds = _Signal([])
+        self.clip_finished = _Signal([])
 
     def _record(self, name, *args, **kwargs):
         self.calls.append((name, args, kwargs))
@@ -92,6 +93,10 @@ class FakeVrmWidget:
         self._record("set_frame", width, height, x=x, y=y)
     def set_view(self, yaw, pitch, zoom):
         self._record("set_view", yaw, pitch, zoom)
+    def play_clip(self, name, url, loops=1):
+        self._record("play_clip", name, url, loops)
+    def stop_clip(self):
+        self._record("stop_clip")
     def dispose(self): self._record("dispose")
 
     def fire_ready(self):
@@ -355,9 +360,32 @@ def test_motion_is_playing_returns_false():
     assert renderer.motion_is_playing() is False
 
 
-def test_motion_names_returns_empty():
+def test_motion_names_lists_manifest_clips():
     renderer, _ = _make_renderer()
-    assert renderer.motion_names() == []
+    assert set(renderer.motion_names()) == {
+        "idle_a", "idle_b", "wave", "nod", "shake", "tilt",
+    }
+
+
+def test_play_motion_contract_for_vrma_clip():
+    renderer, widget = _make_renderer()
+    assert renderer.play_motion("wave", loops=2) is True
+    assert renderer.motion_is_playing() is True
+    calls = [c for c in widget.calls if c[0] == "play_clip"]
+    assert calls[-1][1][0] == "wave"
+    assert calls[-1][1][1].endswith("wave.vrma")
+    assert calls[-1][1][2] == 2
+    widget.clip_finished.emit("wave")
+    assert renderer.motion_is_playing() is False
+    assert renderer.play_motion("no-such-clip") is False
+
+
+def test_stop_motion_stops_the_page_clip():
+    renderer, widget = _make_renderer()
+    assert renderer.play_motion("nod")
+    renderer.stop_motion()
+    assert renderer.motion_is_playing() is False
+    assert [c for c in widget.calls if c[0] == "stop_clip"]
 
 
 def test_stop_motion_does_not_raise():
@@ -622,6 +650,13 @@ def test_body_disabled_suppresses_apply_body_actions():
     assert not gesture_calls
 
 
+def test_gesture_tag_with_a_clip_uses_the_clip():
+    renderer, widget = _make_renderer()
+    renderer.apply_body_actions([{"kind": "gesture", "name": "nod"}])
+    assert [c for c in widget.calls if c[0] == "play_clip"][-1][1][0] == "nod"
+    assert renderer._actions == []
+
+
 def test_set_view_clamps_and_forwards_to_widget():
     renderer, widget = _make_renderer()
     renderer.set_view(400.0, -100.0, 99.0)
@@ -651,7 +686,7 @@ def test_body_enabled_queues_timed_intent_offsets():
         [
             {
                 "kind": "gesture",
-                "name": "nod",
+                "name": "sway",
                 "intents": {"head.pitch": 6.0},
                 "duration": 0.6,
             }
@@ -664,7 +699,7 @@ def test_body_enabled_queues_timed_intent_offsets():
     assert kw["additive"]["head.pitch"] == pytest.approx(6.0)
     # Timed actions are intent offsets, not out-of-band gesture commands.
     assert not [c for c in widget.calls if c[0] == "play_gesture"
-                and c[1][0] == "nod"]
+                and c[1][0] == "sway"]
 
 
 # ── snapshot publisher / body log ─────────────────────────────────────────────

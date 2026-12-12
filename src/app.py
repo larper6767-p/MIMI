@@ -3771,7 +3771,7 @@ def main():
     # Scene1 animation hotkey (configurable, default ctrl+shift+s)
     _scene1_hk = _CFG_LIVE2D.get("scene1_hotkey", "")
     _scene1_loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
-    if _scene1_hk and pet._use_live2d:
+    if _scene1_hk and pet._use_live2d and not pet._is_vrm():
         try:
             def _play_scene1():
                 if pet.face.motion_is_playing():

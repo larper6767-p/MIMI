@@ -313,7 +313,7 @@ def test_mood_change_command_stream_golden():
     )
 
 
-def test_nod_is_a_timed_head_pitch_offset_that_returns_to_rest():
+def test_procedural_gesture_is_a_timed_head_pitch_offset():
     renderer, widget, clock = _make_renderer(
         behavior_director_enabled=False,
         idle_enabled=False,
@@ -326,7 +326,7 @@ def test_nod_is_a_timed_head_pitch_offset_that_returns_to_rest():
         [
             {
                 "kind": "gesture",
-                "name": "nod",
+                "name": "sway",
                 "intents": {"head.pitch": 6.0},
                 "duration": 0.6,
             }
