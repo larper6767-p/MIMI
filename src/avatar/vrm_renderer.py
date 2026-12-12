@@ -267,6 +267,9 @@ class VrmRenderer:
         view_yaw: float = DEFAULT_YAW,
         view_pitch: float = DEFAULT_PITCH,
         view_zoom: float = DEFAULT_ZOOM,
+        view_pan_x: float = 0.0,
+        view_pan_y: float = 0.0,
+        view_pan_z: float = 0.0,
         view_fov: float = DEFAULT_FOV,
         profiles_dir: str | Path | None = None,
         profile_path: str | Path | None = None,
@@ -274,8 +277,12 @@ class VrmRenderer:
             Callable[..., None] | None
         ) = None,
         load_progress_callback: Callable[[float], None] | None = None,
+        view_changed_callback: Callable[[VrmView], None] | None = None,
         perf_enabled: bool = False,
         animations_manifest: str | Path | None = None,
+        idle_clips_enabled: bool = False,
+        idle_clip_min_s: float = 12.0,
+        idle_clip_max_s: float = 30.0,
         hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
@@ -328,6 +335,17 @@ class VrmRenderer:
         self._clips_by_name = {clip.name: clip for clip in self._clips}
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clips_enabled = bool(idle_clips_enabled)
+        self._idle_clip_min_s = max(0.1, float(idle_clip_min_s))
+        self._idle_clip_max_s = max(
+            self._idle_clip_min_s, float(idle_clip_max_s)
+        )
+        self._idle_clip_names = [
+            clip.name for clip in self._clips if clip.matches("idle")
+        ]
+        self._idle_next_at: float | None = None
+        self._idle_last_clip = ""
+        self._idle_clip_active = False
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
         self._last_hit_at = -1e9
@@ -392,8 +410,16 @@ class VrmRenderer:
         self._cursor_provider = cursor_provider or QCursor.pos
 
         # Orbit camera view, shared with the app/tray through VrmView.
-        self._view = VrmView(view_yaw, view_pitch, view_zoom).clamped()
+        self._view = VrmView(
+            view_yaw,
+            view_pitch,
+            view_zoom,
+            view_pan_x,
+            view_pan_y,
+            view_pan_z,
+        ).clamped()
         self._view_fov = float(view_fov)
+        self._view_changed_callback = view_changed_callback
 
         # Timed body actions (look / gesture / wink) in semantic intents.
         self._actions: list[dict[str, Any]] = []
@@ -436,6 +462,12 @@ class VrmRenderer:
         if clip_signal is not None:
             try:
                 clip_signal.connect(self._on_clip_finished)
+            except (AttributeError, TypeError):
+                pass
+        view_signal = getattr(self._widget, "view_state", None)
+        if view_signal is not None:
+            try:
+                view_signal.connect(self._on_view_state)
             except (AttributeError, TypeError):
                 pass
         self._set_mood_target("idle", snap=True)
@@ -535,9 +567,78 @@ class VrmRenderer:
             logger.exception("[vrm] load-progress callback failed")
 
     def _on_clip_finished(self, name: str) -> None:
-        if str(name) == self._active_motion:
+        clip_name = str(name)
+        if self._idle_clip_active and clip_name == self._active_motion:
+            self._idle_clip_active = False
             self._motion_playing = False
             self._active_motion = ""
+            self._idle_next_at = float(self._clock()) + self._idle_delay()
+            return
+        if clip_name == self._active_motion:
+            self._motion_playing = False
+            self._active_motion = ""
+
+    # ── idle clip scheduler (Step 16b) ───────────────────────────────────────
+
+    def _idle_delay(self) -> float:
+        return float(
+            self._rng.uniform(self._idle_clip_min_s, self._idle_clip_max_s)
+        )
+
+    def _idle_base_allowed(self) -> bool:
+        return bool(
+            self._idle_clips_enabled
+            and self._idle_enabled
+            and self._loaded_caps is not None
+            and self._liveliness > 0.0
+            and not self._speaking
+            and not self._actions
+            and bool(self._idle_clip_names)
+        )
+
+    def _stop_idle_clip(self, now: float, *, schedule: bool) -> None:
+        if not self._idle_clip_active:
+            return
+        self._idle_clip_active = False
+        self._motion_playing = False
+        self._active_motion = ""
+        stop = getattr(self._widget, "stop_clip", None)
+        if callable(stop):
+            try:
+                stop()
+            except (AttributeError, TypeError):
+                pass
+        self._idle_next_at = now + self._idle_delay() if schedule else None
+
+    def _interrupt_idle_clip(self) -> None:
+        self._stop_idle_clip(float(self._clock()), schedule=True)
+
+    def _service_idle_clips(self, now: float) -> None:
+        if not self._idle_base_allowed():
+            if self._idle_clip_active:
+                self._stop_idle_clip(now, schedule=False)
+            self._idle_next_at = None
+            return
+        if self._idle_next_at is None:
+            self._idle_next_at = now + self._idle_delay()
+            return
+        if self._idle_clip_active or self._motion_playing:
+            return
+        if now < self._idle_next_at:
+            return
+        choices = [
+            name for name in self._idle_clip_names if name != self._idle_last_clip
+        ]
+        if not choices:
+            self._idle_next_at = now + self._idle_delay()
+            return
+        name = self._rng.choice(choices)
+        if not self.play_motion(name, 1):
+            self._idle_next_at = now + self._idle_delay()
+            return
+        self._idle_clip_active = True
+        self._idle_last_clip = name
+        self._idle_next_at = None
 
     def _on_perf(self, payload: Mapping[str, Any]) -> None:
         if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
@@ -550,6 +651,8 @@ class VrmRenderer:
         self._last_intent_payload = None
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clip_active = False
+        self._idle_next_at = None
         self._model_id = str(self._model_path)
         self._humanoid_bones = {
             str(name) for name in raw_caps.get("humanoidBones", [])
@@ -815,22 +918,76 @@ class VrmRenderer:
         view = self._view.clamped()
         self._view = view
         try:
-            self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            self._widget.set_view(
+                view.yaw,
+                view.pitch,
+                view.zoom,
+                view.pan_x,
+                view.pan_y,
+                view.pan_z,
+            )
             self._widget.play_gesture("camera", args={"fov": self._view_fov})
         except (AttributeError, TypeError):
             logger.debug("[vrm] widget does not support set_view yet")
 
     def set_view(
-        self, yaw: float, pitch: float, zoom: float
+        self,
+        yaw: float,
+        pitch: float,
+        zoom: float,
+        pan_x: float = 0.0,
+        pan_y: float = 0.0,
+        pan_z: float = 0.0,
+        ease_ms: float = 0.0,
     ) -> None:
-        """Set the orbit view and forward it to the page."""
-        self._view = VrmView(yaw, pitch, zoom).clamped()
+        """Set the orbit view (and pan) and forward it to the page."""
+        self._view = VrmView(
+            yaw, pitch, zoom, pan_x, pan_y, pan_z
+        ).clamped()
+        view = self._view
         try:
             self._widget.set_view(
-                self._view.yaw, self._view.pitch, self._view.zoom
+                view.yaw,
+                view.pitch,
+                view.zoom,
+                view.pan_x,
+                view.pan_y,
+                view.pan_z,
+                ease_ms,
             )
         except (AttributeError, TypeError):
-            logger.debug("[vrm] widget does not support set_view yet")
+            # A widget/test double that predates Step 16c only takes three
+            # arguments; keep the old contract working.
+            try:
+                self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            except (AttributeError, TypeError):
+                logger.debug("[vrm] widget does not support set_view yet")
+
+    def focus_preset(self, name: str) -> None:
+        """Ask the page to frame a body region (full_body/upper_body/face/hands)."""
+        try:
+            self._widget.view_preset(str(name))
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support view presets yet")
+
+    def zoom_at(self, x: float, y: float, steps: int) -> None:
+        """Wheel-zoom toward the point under the cursor (page-side focus)."""
+        try:
+            self._widget.zoom_at(float(x), float(y), int(steps))
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support zoom_at yet")
+
+    def _on_view_state(self, payload: Mapping[str, Any] | None) -> None:
+        """Adopt a view computed in the page (zoom-to-cursor / preset tween)."""
+        if not isinstance(payload, Mapping):
+            return
+        self._view = VrmView.from_dict(payload)
+        callback = self._view_changed_callback
+        if callback is not None:
+            try:
+                callback(self._view)
+            except Exception:
+                logger.exception("[vrm] view_changed callback failed")
 
     @property
     def view(self) -> VrmView:
@@ -918,6 +1075,7 @@ class VrmRenderer:
         if self._cursor_follow:
             self._poll_cursor()
         self._advance_mood(dt)
+        self._service_idle_clips(now)
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -1160,6 +1318,8 @@ class VrmRenderer:
     def update_art(
         self, mood: str, mouth_open: bool, crossfade: bool = True
     ) -> None:
+        if mouth_open:
+            self._interrupt_idle_clip()
         self._set_mood_target(mood, snap=not crossfade)
         self._speaking = bool(mouth_open)
         self._widget.set_mood(mood)
@@ -1248,6 +1408,8 @@ class VrmRenderer:
 
     def set_idle_enabled(self, enabled: bool) -> None:
         self._idle_enabled = bool(enabled)
+        if not self._idle_enabled:
+            self._stop_idle_clip(float(self._clock()), schedule=False)
 
     def set_fps(self, fps: int) -> None:
         self._fps = max(1, min(240, int(fps)))
@@ -1267,6 +1429,7 @@ class VrmRenderer:
         self._director.set_liveliness(self._liveliness)
 
     def note_speech_start(self, text: str = "") -> None:
+        self._interrupt_idle_clip()
         self._speaking = True
         self._speech_started_at = self._clock()
         if not self._director_enabled or self._behavior_state is None:
@@ -1316,6 +1479,8 @@ class VrmRenderer:
         """
         if not self._body_enabled:
             return
+        if actions:
+            self._interrupt_idle_clip()
         now = float(self._clock())
         for action in actions:
             kind = str(action.get("kind", ""))
@@ -1418,6 +1583,7 @@ class VrmRenderer:
     def play_touch_gesture(self, name: str) -> None:
         # A manifest clip wins when the touch/gesture tag exists; otherwise
         # keep the existing procedural content/startle envelopes.
+        self._interrupt_idle_clip()
         clip = self.clip_for_tag(str(name))
         if clip is not None and self.play_motion(clip.name, 1):
             return
@@ -1429,6 +1595,12 @@ class VrmRenderer:
         The clip is the base layer; director intents stay additive on top.
         ``loops=0`` means repeat forever, matching Live2D's motion contract.
         """
+        if self._idle_clip_active:
+            # A caller-requested clip takes over; the page crossfades from the
+            # idle clip, so no explicit stop is needed.
+            self._idle_clip_active = False
+            self._idle_next_at = None
+            self._motion_playing = False
         clip = self._clips_by_name.get(str(name))
         if clip is None:
             logger.debug("[vrm] play_motion(%r): no such clip", name)
@@ -1444,6 +1616,7 @@ class VrmRenderer:
             return False
         self._active_motion = clip.name
         self._motion_playing = True
+        self._idle_next_at = None
         return True
 
     def stop_motion(self) -> None:
@@ -1455,6 +1628,8 @@ class VrmRenderer:
                 pass
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clip_active = False
+        self._idle_next_at = None
 
     def motion_is_playing(self) -> bool:
         return self._motion_playing

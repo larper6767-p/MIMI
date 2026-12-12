@@ -274,6 +274,14 @@ class TouchClassifier:
     def armed(self) -> bool:
         return self._id.kind is not None
 
+    def cancel(self) -> None:
+        """Drop an armed press without producing an outcome (Step 16c).
+
+        Ctrl+click still arms a poke, but once the pointer moves far enough
+        that the press becomes a camera orbit the touch must not also fire.
+        """
+        self._id = _PressData()
+
     def press(self, cfg: TouchConfig, x: float, y: float, t: float,
               zone: Optional[str], ctrl: bool) -> None:
         self._id = _PressData(x=x, y=y, t=t, zone=zone,

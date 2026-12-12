@@ -836,6 +836,15 @@ Gesture tags matching a clip/tag use the clip; other tags keep the procedural
 path.  The Live2D `scene1` hotkey remains Live2D-only.  Mixamo FBX retargeting
 is a follow-up because the vendored animation library imports VRMA only.
 
+## 17d. Step 16b: idle VRMA scheduler
+
+While idle, `VrmRenderer` plays a random clip tagged `idle` every 12-30 s.
+`vrm.idle_clips_enabled`, `vrm.idle_clip_min_s`, and `vrm.idle_clip_max_s`
+configure it.  It requires a loaded model, idle enabled, liveliness > 0, and no
+speech/body action/other clip.  The previous idle clip is never repeated
+immediately.  Speech start, touch, body actions, and `set_idle_enabled(False)`
+interrupt it.  Fake-clock tests cover each rule.
+
 ## 18. Roadmap - Phase 3: Studio window (not started)
 
 A tray-launched **Studio window** starts Phase 3.  It is an editor built on the

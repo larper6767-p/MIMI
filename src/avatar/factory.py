@@ -254,12 +254,21 @@ def _build_vrm(
             view_yaw=view.yaw,
             view_pitch=view.pitch,
             view_zoom=view.zoom,
+            view_pan_x=view.pan_x,
+            view_pan_y=view.pan_y,
+            view_pan_z=view.pan_z,
             view_fov=float(camera_cfg.get("fov", DEFAULT_FOV)),
             profiles_dir=cfg.get("vrm_profiles_dir"),
             model_loaded_callback=cfg.get("vrm_model_loaded"),
             load_progress_callback=cfg.get("vrm_load_progress"),
+            view_changed_callback=cfg.get("vrm_view_changed"),
             perf_enabled=bool(cfg.get("vrm_perf", False)),
             animations_manifest=cfg.get("vrm_animations_manifest"),
+            idle_clips_enabled=bool(
+                vrm_cfg.get("idle_clips_enabled", True)
+            ),
+            idle_clip_min_s=float(vrm_cfg.get("idle_clip_min_s", 12.0)),
+            idle_clip_max_s=float(vrm_cfg.get("idle_clip_max_s", 30.0)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

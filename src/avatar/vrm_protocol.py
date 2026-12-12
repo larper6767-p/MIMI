@@ -6,12 +6,12 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, hit_test, set_intents, set_mood, set_expression,
-    play_gesture, play_clip, stop_clip, set_frame, set_fps, set_view, set_perf,
-    dispose
+    play_gesture, play_clip, stop_clip, set_frame, set_fps, set_view,
+    zoom_at, view_preset, set_perf, dispose
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
-    clip_finished
+    clip_finished, view_state
 """
 
 from __future__ import annotations
@@ -259,6 +259,19 @@ _COMMAND_SCHEMA: dict[
     ),
     "set_view": (
         {"yaw": _number, "pitch": _number, "zoom": _number},
+        {
+            "pan_x": _number,
+            "pan_y": _number,
+            "pan_z": _number,
+            "ease_ms": _nonnegative_number,
+        },
+    ),
+    "zoom_at": (
+        {"x": _number, "y": _number, "steps": _int_in_range(-100, 100)},
+        {},
+    ),
+    "view_preset": (
+        {"name": _string},
         {},
     ),
     "set_perf": (
@@ -326,6 +339,10 @@ _EVENT_SCHEMA: dict[
     "clip_finished": (
         {"name": _string},
         {},
+    ),
+    "view_state": (
+        {"yaw": _number, "pitch": _number, "zoom": _number},
+        {"pan_x": _number, "pan_y": _number, "pan_z": _number},
     ),
 }
 

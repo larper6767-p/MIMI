@@ -63,6 +63,17 @@ def test_load_model_round_trips_as_json() -> None:
         ("set_frame", {"width": 600.0, "height": 900.0, "x": 10.0, "y": 20.0}),
         ("set_fps", {"fps": 60}),
         ("set_view", {"yaw": 90.0, "pitch": -12.0, "zoom": 0.8}),
+        ("set_view", {
+            "yaw": 0.0,
+            "pitch": 3.0,
+            "zoom": 0.2,
+            "pan_x": 0.1,
+            "pan_y": -0.2,
+            "pan_z": 0.05,
+            "ease_ms": 320.0,
+        }),
+        ("zoom_at", {"x": 300.0, "y": 220.0, "steps": 1}),
+        ("view_preset", {"name": "face"}),
         ("dispose", {}),
     ],
 )
@@ -106,6 +117,15 @@ def test_all_command_types_validate(kind: str, payload: dict) -> None:
             "y": 40.0,
             "width": 360.0,
             "height": 820.0,
+        }),
+        ("clip_finished", {"name": "wave"}),
+        ("view_state", {
+            "yaw": 11.0,
+            "pitch": 3.0,
+            "zoom": 0.2,
+            "pan_x": 0.1,
+            "pan_y": -0.1,
+            "pan_z": 0.0,
         }),
     ],
 )
@@ -153,6 +173,12 @@ def test_wrong_field_types_are_rejected() -> None:
         Command.create("set_fps", fps=0)
     with pytest.raises(ProtocolError, match="field 'width'"):
         Command.create("set_frame", width=-1, height=10)
+    with pytest.raises(ProtocolError, match="field 'ease_ms'"):
+        Command.create("set_view", yaw=0, pitch=0, zoom=1, ease_ms=-1)
+    with pytest.raises(ProtocolError, match="field 'steps'"):
+        Command.create("zoom_at", x=0, y=0, steps=500)
+    with pytest.raises(ProtocolError, match="field 'name'"):
+        Command.create("view_preset", name=3)
 
 
 def test_perf_and_progress_messages_validate() -> None:
