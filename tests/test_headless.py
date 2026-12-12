@@ -253,8 +253,8 @@ def test_vrm_alt_drag_emits_set_view_and_clamps(monkeypatch, tmp_path):
     pet = APP.Pet(on_click=lambda: None)
     views = []
 
-    def fake_set_view(yaw, pitch, zoom):
-        views.append((yaw, pitch, zoom))
+    def fake_set_view(*args):
+        views.append(tuple(args))
 
     # Keep the real QWidget face (so Qt teardown stays safe) but give it the
     # VRM-only method the orbit branch checks for.
@@ -292,12 +292,207 @@ def test_vrm_alt_drag_emits_set_view_and_clamps(monkeypatch, tmp_path):
     pet._flush_vrm_view()
 
     assert views
-    yaw, pitch, zoom = views[-1]
-    assert pitch == 50.0
+    yaw, pitch, zoom = views[-1][:3]
+    assert pitch == 80.0
     assert -180.0 <= yaw < 180.0
     assert zoom == 1.0
 
     pet.mouseReleaseEvent(release)
+
+
+def _vrm_mouse_event(
+    kind, local, global_pos, modifiers, button, buttons
+):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    return QMouseEvent(
+        kind,
+        QPointF(*local),
+        QPointF(*global_pos),
+        button,
+        buttons,
+        modifiers,
+    )
+
+
+def _vrm_pet(monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+
+    monkeypatch.setattr(APP, "STATE_FILE", tmp_path / "pet_state.json")
+    pet = APP.Pet(on_click=lambda: None)
+    views = []
+
+    def fake_set_view(*args):
+        views.append(tuple(args))
+
+    pet.face.set_view = fake_set_view
+    pet._vrm_view = APP.VrmView(0.0, 0.0, 1.0)
+    return pet, views, Qt
+
+
+def test_vrm_shift_drag_pans_and_preserves_orbit(monkeypatch, tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+
+    pet, views, _ = _vrm_pet(monkeypatch, tmp_path)
+    press = _vrm_mouse_event(
+        QEvent.Type.MouseButtonPress,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ShiftModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+    )
+    move = _vrm_mouse_event(
+        QEvent.Type.MouseMove,
+        (50, 40),
+        (140, 130),
+        Qt.KeyboardModifier.ShiftModifier,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+    )
+    pet.mousePressEvent(press)
+    assert pet._panning is True
+    assert pet._orbiting is False
+    pet.mouseMoveEvent(move)
+    pet._flush_vrm_view()
+
+    assert views
+    yaw, pitch, zoom, pan_x, pan_y, pan_z, ease_ms = views[-1]
+    assert (yaw, pitch, zoom) == (0.0, 0.0, 1.0)
+    # A right/down drag moves the model with the cursor: the target goes the
+    # opposite way on screen.
+    assert pan_x < 0.0
+    assert pan_y > 0.0
+    assert ease_ms == 0.0
+    assert pet._vrm_view.pan_x < 0.0
+
+
+def test_vrm_ctrl_drag_defers_orbit_until_the_pointer_moves(monkeypatch, tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+
+    pet, views, _ = _vrm_pet(monkeypatch, tmp_path)
+    monkeypatch.setattr(pet, "_touch_usable", lambda: True)
+    monkeypatch.setattr(pet, "_touch_zone_at", lambda fx, fy, cfg: None)
+
+    press = _vrm_mouse_event(
+        QEvent.Type.MouseButtonPress,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+    )
+    tiny = _vrm_mouse_event(
+        QEvent.Type.MouseMove,
+        (12, 11),
+        (102, 101),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+    )
+    big = _vrm_mouse_event(
+        QEvent.Type.MouseMove,
+        (30, 25),
+        (120, 115),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+    )
+    pet.mousePressEvent(press)
+    # Ctrl+click stays a poke until the drag actually exceeds the threshold.
+    assert pet._orbit_pending is True
+    assert pet._orbiting is False
+    assert pet._touch.armed is True
+
+    pet.mouseMoveEvent(tiny)
+    assert pet._orbit_pending is True
+    assert pet._orbiting is False
+    assert pet._touch.armed is True
+    assert not views
+
+    pet.mouseMoveEvent(big)
+    assert pet._orbit_pending is False
+    assert pet._orbiting is True
+    # The press became a camera drag: the poke must be cancelled.
+    assert pet._touch.armed is False
+    pet._flush_vrm_view()
+    assert views
+
+
+def test_vrm_ctrl_click_without_movement_still_uses_touch(monkeypatch, tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+
+    pet, views, _ = _vrm_pet(monkeypatch, tmp_path)
+    monkeypatch.setattr(pet, "_touch_usable", lambda: True)
+    monkeypatch.setattr(pet, "_touch_zone_at", lambda fx, fy, cfg: None)
+    released = []
+    monkeypatch.setattr(
+        pet, "_touch_release", lambda e: released.append(True) or True
+    )
+
+    press = _vrm_mouse_event(
+        QEvent.Type.MouseButtonPress,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+    )
+    release = _vrm_mouse_event(
+        QEvent.Type.MouseButtonRelease,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+    )
+    pet.mousePressEvent(press)
+    assert pet._touch.armed is True
+    pet.mouseReleaseEvent(release)
+    assert released == [True]
+    assert pet._orbit_pending is False
+    assert not views
+
+
+def test_live2d_shift_and_ctrl_dispatch_is_unchanged(monkeypatch, tmp_path):
+    from PySide6.QtCore import QEvent, Qt
+
+    monkeypatch.setattr(APP, "STATE_FILE", tmp_path / "pet_state.json")
+    pet = APP.Pet(on_click=lambda: None)
+    # The project config can select the VRM renderer; force the Live2D branch
+    # here to prove its modifier dispatch did not change in Step 16c.
+    monkeypatch.setattr(pet, "_is_vrm", lambda: False)
+    assert pet._is_vrm() is False
+    armed = []
+    monkeypatch.setattr(
+        pet, "_touch_arm", lambda e, ctrl: armed.append(bool(ctrl))
+    )
+
+    shift_press = _vrm_mouse_event(
+        QEvent.Type.MouseButtonPress,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ShiftModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+    )
+    pet.mousePressEvent(shift_press)
+    assert pet._panning is True
+    assert pet._orbit_pending is False
+
+    ctrl_press = _vrm_mouse_event(
+        QEvent.Type.MouseButtonPress,
+        (10, 10),
+        (100, 100),
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+    )
+    pet.mousePressEvent(ctrl_press)
+    assert pet._panning is False
+    assert pet._orbit_pending is False
+    assert armed[-1] is True
 
 
 def test_current_renderer_caps_refreshes_from_getter():

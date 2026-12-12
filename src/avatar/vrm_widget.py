@@ -68,6 +68,7 @@ class VrmWidget(QWebEngineView):
     load_progress = Signal(dict)
     perf = Signal(dict)
     clip_finished = Signal(str)
+    view_state = Signal(dict)
     protocol_error = Signal(str)
 
     def __init__(
@@ -240,14 +241,38 @@ class VrmWidget(QWebEngineView):
         """Fade out the active VRMA clip."""
         self._send(Command.create("stop_clip"))
 
-    def set_view(self, yaw: float, pitch: float, zoom: float) -> None:
-        """Orbit the camera around the model (Step 12c)."""
+    def set_view(
+        self,
+        yaw: float,
+        pitch: float,
+        zoom: float,
+        pan_x: float = 0.0,
+        pan_y: float = 0.0,
+        pan_z: float = 0.0,
+        ease_ms: float = 0.0,
+    ) -> None:
+        """Orbit/pan the camera around the model (Steps 12c, 16c)."""
+        payload: dict[str, Any] = {
+            "yaw": float(yaw),
+            "pitch": float(pitch),
+            "zoom": float(zoom),
+            "pan_x": float(pan_x),
+            "pan_y": float(pan_y),
+            "pan_z": float(pan_z),
+        }
+        if ease_ms:
+            payload["ease_ms"] = float(ease_ms)
+        self._send(Command.create("set_view", **payload))
+
+    def view_preset(self, name: str) -> None:
+        """Frame a body region: full_body, upper_body, face or hands."""
+        self._send(Command.create("view_preset", name=str(name)))
+
+    def zoom_at(self, x: float, y: float, steps: int) -> None:
+        """Wheel-zoom toward the point under a widget-local cursor."""
         self._send(
             Command.create(
-                "set_view",
-                yaw=float(yaw),
-                pitch=float(pitch),
-                zoom=float(zoom),
+                "zoom_at", x=float(x), y=float(y), steps=int(steps)
             )
         )
 
@@ -339,6 +364,8 @@ class VrmWidget(QWebEngineView):
             self.perf.emit(dict(event.payload))
         elif event.kind == "clip_finished":
             self.clip_finished.emit(str(event.payload["name"]))
+        elif event.kind == "view_state":
+            self.view_state.emit(dict(event.payload))
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()

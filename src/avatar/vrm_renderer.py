@@ -267,6 +267,9 @@ class VrmRenderer:
         view_yaw: float = DEFAULT_YAW,
         view_pitch: float = DEFAULT_PITCH,
         view_zoom: float = DEFAULT_ZOOM,
+        view_pan_x: float = 0.0,
+        view_pan_y: float = 0.0,
+        view_pan_z: float = 0.0,
         view_fov: float = DEFAULT_FOV,
         profiles_dir: str | Path | None = None,
         profile_path: str | Path | None = None,
@@ -274,6 +277,7 @@ class VrmRenderer:
             Callable[..., None] | None
         ) = None,
         load_progress_callback: Callable[[float], None] | None = None,
+        view_changed_callback: Callable[[VrmView], None] | None = None,
         perf_enabled: bool = False,
         animations_manifest: str | Path | None = None,
         idle_clips_enabled: bool = False,
@@ -406,8 +410,16 @@ class VrmRenderer:
         self._cursor_provider = cursor_provider or QCursor.pos
 
         # Orbit camera view, shared with the app/tray through VrmView.
-        self._view = VrmView(view_yaw, view_pitch, view_zoom).clamped()
+        self._view = VrmView(
+            view_yaw,
+            view_pitch,
+            view_zoom,
+            view_pan_x,
+            view_pan_y,
+            view_pan_z,
+        ).clamped()
         self._view_fov = float(view_fov)
+        self._view_changed_callback = view_changed_callback
 
         # Timed body actions (look / gesture / wink) in semantic intents.
         self._actions: list[dict[str, Any]] = []
@@ -450,6 +462,12 @@ class VrmRenderer:
         if clip_signal is not None:
             try:
                 clip_signal.connect(self._on_clip_finished)
+            except (AttributeError, TypeError):
+                pass
+        view_signal = getattr(self._widget, "view_state", None)
+        if view_signal is not None:
+            try:
+                view_signal.connect(self._on_view_state)
             except (AttributeError, TypeError):
                 pass
         self._set_mood_target("idle", snap=True)
@@ -900,22 +918,76 @@ class VrmRenderer:
         view = self._view.clamped()
         self._view = view
         try:
-            self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            self._widget.set_view(
+                view.yaw,
+                view.pitch,
+                view.zoom,
+                view.pan_x,
+                view.pan_y,
+                view.pan_z,
+            )
             self._widget.play_gesture("camera", args={"fov": self._view_fov})
         except (AttributeError, TypeError):
             logger.debug("[vrm] widget does not support set_view yet")
 
     def set_view(
-        self, yaw: float, pitch: float, zoom: float
+        self,
+        yaw: float,
+        pitch: float,
+        zoom: float,
+        pan_x: float = 0.0,
+        pan_y: float = 0.0,
+        pan_z: float = 0.0,
+        ease_ms: float = 0.0,
     ) -> None:
-        """Set the orbit view and forward it to the page."""
-        self._view = VrmView(yaw, pitch, zoom).clamped()
+        """Set the orbit view (and pan) and forward it to the page."""
+        self._view = VrmView(
+            yaw, pitch, zoom, pan_x, pan_y, pan_z
+        ).clamped()
+        view = self._view
         try:
             self._widget.set_view(
-                self._view.yaw, self._view.pitch, self._view.zoom
+                view.yaw,
+                view.pitch,
+                view.zoom,
+                view.pan_x,
+                view.pan_y,
+                view.pan_z,
+                ease_ms,
             )
         except (AttributeError, TypeError):
-            logger.debug("[vrm] widget does not support set_view yet")
+            # A widget/test double that predates Step 16c only takes three
+            # arguments; keep the old contract working.
+            try:
+                self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            except (AttributeError, TypeError):
+                logger.debug("[vrm] widget does not support set_view yet")
+
+    def focus_preset(self, name: str) -> None:
+        """Ask the page to frame a body region (full_body/upper_body/face/hands)."""
+        try:
+            self._widget.view_preset(str(name))
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support view presets yet")
+
+    def zoom_at(self, x: float, y: float, steps: int) -> None:
+        """Wheel-zoom toward the point under the cursor (page-side focus)."""
+        try:
+            self._widget.zoom_at(float(x), float(y), int(steps))
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support zoom_at yet")
+
+    def _on_view_state(self, payload: Mapping[str, Any] | None) -> None:
+        """Adopt a view computed in the page (zoom-to-cursor / preset tween)."""
+        if not isinstance(payload, Mapping):
+            return
+        self._view = VrmView.from_dict(payload)
+        callback = self._view_changed_callback
+        if callback is not None:
+            try:
+                callback(self._view)
+            except Exception:
+                logger.exception("[vrm] view_changed callback failed")
 
     @property
     def view(self) -> VrmView:

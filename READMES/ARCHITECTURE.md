@@ -314,10 +314,12 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   the global cursor itself (`common.cursor_follow`), so gaze works even when no
   mouse event reaches the widget.
 - The orbit camera is described by the pure `avatar/view.py` `VrmView`
-  (`yaw`, `pitch`, `zoom`).  `set_view` updates it in the page; Alt/Shift-drag,
-  the wheel, and the tray View submenu all go through the same clamped state.
-  Default yaw/pitch/zoom/FOV live in `avatar.json` under `vrm.camera`, while the
-  last user view is saved in `pet_state.json`.
+  (`yaw`, `pitch`, `zoom`, and Step 16c `pan_x`/`pan_y`/`pan_z`).  `set_view`
+  updates it in the page; Alt/Ctrl-drag orbits, Shift-drag pans, the wheel
+  zooms toward the cursor, and the tray View submenu offers full-body /
+  upper-body / face / hands presets and a reset.  Default yaw/pitch/zoom/FOV
+  live in `avatar.json` under `vrm.camera`, while the last user view, including
+  pan, is saved in `pet_state.json`.
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 
@@ -435,6 +437,44 @@ Step 16b idle clip scheduler:
   speech, no body action, and no other clip.  The last idle clip is excluded
   from the next choice.  Speech, touch, body actions, and disabling idle stop
   the active idle clip immediately.
+
+Step 16c VRM view controls and head-yaw diagnosis:
+
+- **Head-spin root cause:** the additive intent layer ran after the clip mixer.
+  With a single action at weight < 1 the mixer blends toward its captured
+  "original state", which could already contain the intent, so a fade squared
+  (or cubed) the head turn.  `applyRestPoseBase()` now resets every rest-pose
+  and intent-driven bone before the mixer, `play_clip` captures rest as the
+  mixer's original state, and clip switches use a weight-sum-1 cross-fade.
+  A final `clampHeadRelativeToChest()` caps the composed head/neck chain at
+  ±50° yaw and ±35° pitch relative to the chest, after clips and intents.
+- **Diagnosis numbers (MIMI2, degrees relative to chest):** idle 0/0; cursor
+  far left/right ±12 yaw, top/bottom ±10 pitch; cursor corner 12.2 yaw / 9.9
+  pitch / 1.6 roll; camera yaw 90/180 does not change head-relative angles;
+  clip peaks (render-rate sampling) idle_a 2.1/1.0/1.0, idle_b 0.0/1.5/1.0,
+  wave 4.0/0.0/2.0, nod 0/14.1/0, shake 6/0/0 (18 per frame), tilt 0/0/15.2.
+  The worst composed case (shake + max intents) briefly reached 131 yaw /
+  79 roll before the fix; a 1820-frame stress run after it held the final
+  clamp at exactly 50 yaw / 35 pitch.
+- **Zoom-to-cursor:** `zoom_at` projects the cached world position of a small
+  humanoid-bone set (no skinned-mesh raycast), picks the nearest bone under the
+  cursor, and applies the exact fixed-point dolly
+  `T' = P + (T - P) * (z' / z)` so the point under the cursor stays put.
+- **Pan** is stored in framing units along the camera's screen-right, screen-up
+  and view direction, clamped to a 0.4-length vector, and persisted with the
+  view.  Shift-drag pans; Ctrl or Alt drags orbit.  Ctrl+click keeps the touch
+  poke until the pointer moves more than 4 px, at which point the touch is
+  cancelled and the orbit starts.
+- `PITCH_MIN/MAX` are ±80°, `ZOOM_MIN` is 0.08× the framing distance, and the
+  near plane scales with the camera distance so a face-filling zoom does not
+  clip.  The tray presets (`full_body`, `upper_body`, `face`, `hands`) compute
+  their target in the page and run a 320 ms smoothstep tween inside the
+  existing animation loop; the page emits `view_state` so Python persists the
+  result.  Reset restores the configured view, including pan.
+- Performance with an idle clip active and orbit/pan/zoom/preset commands at
+  ~18/s (800×900 CSS, Intel D3D11): 48 FPS (the idle baseline for this display),
+  0 long tasks, 0 bounds recomputes, apply ~0.08 ms, `vrm.update` ~0.5 ms,
+  render ~0.9 ms per frame.
 
 ---
 
