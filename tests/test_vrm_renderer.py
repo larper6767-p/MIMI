@@ -702,6 +702,111 @@ def test_body_enabled_queues_timed_intent_offsets():
                 and c[1][0] == "sway"]
 
 
+# ── idle clip scheduler (Step 16b) ────────────────────────────────────────────
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _idle_renderer(**kwargs):
+    clock = _Clock()
+    options = {
+        "idle_clips_enabled": True,
+        "idle_clip_min_s": 5.0,
+        "idle_clip_max_s": 5.0,
+    }
+    options.update(kwargs)
+    renderer, widget = _make_renderer(
+        clock=clock,
+        cursor_follow=False,
+        behavior_director_enabled=False,
+        **options,
+    )
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    return renderer, widget, clock
+
+
+def _played_clips(widget: FakeVrmWidget) -> list[str]:
+    return [c[1][0] for c in widget.calls if c[0] == "play_clip"]
+
+
+def test_idle_clip_fires_after_the_interval():
+    renderer, widget, clock = _idle_renderer()
+    renderer._tick()  # schedule the first delay
+    clock.advance(4.9)
+    renderer._tick()
+    assert _played_clips(widget) == []
+    clock.advance(0.2)
+    renderer._tick()
+    assert len(_played_clips(widget)) == 1
+
+
+def test_idle_clip_does_not_play_while_speaking():
+    renderer, widget, clock = _idle_renderer()
+    renderer.note_speech_start("hello")
+    for _ in range(40):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _played_clips(widget) == []
+
+
+def test_idle_clip_is_interrupted_by_touch():
+    renderer, widget, clock = _idle_renderer()
+    renderer._tick()
+    clock.advance(5.1)
+    renderer._tick()
+    assert renderer._idle_clip_active
+    renderer.play_touch_gesture("nod")
+    assert renderer._idle_clip_active is False
+    assert [c for c in widget.calls if c[0] == "stop_clip"]
+    assert "nod" in _played_clips(widget)
+
+
+def test_idle_clip_is_not_repeated_back_to_back():
+    renderer, widget, clock = _idle_renderer(
+        idle_clip_min_s=1.0, idle_clip_max_s=1.0
+    )
+    names: list[str] = []
+    for _ in range(6):
+        renderer._tick()
+        clock.advance(1.1)
+        renderer._tick()
+        name = _played_clips(widget)[-1]
+        names.append(name)
+        widget.clip_finished.emit(name)
+    assert all(a != b for a, b in zip(names, names[1:]))
+
+
+def test_idle_clips_disabled_by_config():
+    renderer, widget, clock = _idle_renderer(idle_clips_enabled=False)
+    for _ in range(50):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _played_clips(widget) == []
+
+
+def test_idle_clips_respect_set_idle_enabled_false():
+    renderer, widget, clock = _idle_renderer()
+    renderer._tick()
+    clock.advance(5.1)
+    renderer._tick()
+    assert renderer._idle_clip_active
+    renderer.set_idle_enabled(False)
+    assert renderer._idle_clip_active is False
+    clock.advance(20.0)
+    renderer._tick()
+    assert len(_played_clips(widget)) == 1
+
+
 # ── snapshot publisher / body log ─────────────────────────────────────────────
 
 

@@ -59,6 +59,9 @@
       "pitch": 3.0,
       "zoom": 1.0,
       "fov": 38.0
-    }
+    },
+    "idle_clips_enabled": true,
+    "idle_clip_min_s": 12.0,
+    "idle_clip_max_s": 30.0
   }
 }

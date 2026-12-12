@@ -276,6 +276,9 @@ class VrmRenderer:
         load_progress_callback: Callable[[float], None] | None = None,
         perf_enabled: bool = False,
         animations_manifest: str | Path | None = None,
+        idle_clips_enabled: bool = False,
+        idle_clip_min_s: float = 12.0,
+        idle_clip_max_s: float = 30.0,
         hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
@@ -328,6 +331,17 @@ class VrmRenderer:
         self._clips_by_name = {clip.name: clip for clip in self._clips}
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clips_enabled = bool(idle_clips_enabled)
+        self._idle_clip_min_s = max(0.1, float(idle_clip_min_s))
+        self._idle_clip_max_s = max(
+            self._idle_clip_min_s, float(idle_clip_max_s)
+        )
+        self._idle_clip_names = [
+            clip.name for clip in self._clips if clip.matches("idle")
+        ]
+        self._idle_next_at: float | None = None
+        self._idle_last_clip = ""
+        self._idle_clip_active = False
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
         self._last_hit_at = -1e9
@@ -535,9 +549,78 @@ class VrmRenderer:
             logger.exception("[vrm] load-progress callback failed")
 
     def _on_clip_finished(self, name: str) -> None:
-        if str(name) == self._active_motion:
+        clip_name = str(name)
+        if self._idle_clip_active and clip_name == self._active_motion:
+            self._idle_clip_active = False
             self._motion_playing = False
             self._active_motion = ""
+            self._idle_next_at = float(self._clock()) + self._idle_delay()
+            return
+        if clip_name == self._active_motion:
+            self._motion_playing = False
+            self._active_motion = ""
+
+    # ── idle clip scheduler (Step 16b) ───────────────────────────────────────
+
+    def _idle_delay(self) -> float:
+        return float(
+            self._rng.uniform(self._idle_clip_min_s, self._idle_clip_max_s)
+        )
+
+    def _idle_base_allowed(self) -> bool:
+        return bool(
+            self._idle_clips_enabled
+            and self._idle_enabled
+            and self._loaded_caps is not None
+            and self._liveliness > 0.0
+            and not self._speaking
+            and not self._actions
+            and bool(self._idle_clip_names)
+        )
+
+    def _stop_idle_clip(self, now: float, *, schedule: bool) -> None:
+        if not self._idle_clip_active:
+            return
+        self._idle_clip_active = False
+        self._motion_playing = False
+        self._active_motion = ""
+        stop = getattr(self._widget, "stop_clip", None)
+        if callable(stop):
+            try:
+                stop()
+            except (AttributeError, TypeError):
+                pass
+        self._idle_next_at = now + self._idle_delay() if schedule else None
+
+    def _interrupt_idle_clip(self) -> None:
+        self._stop_idle_clip(float(self._clock()), schedule=True)
+
+    def _service_idle_clips(self, now: float) -> None:
+        if not self._idle_base_allowed():
+            if self._idle_clip_active:
+                self._stop_idle_clip(now, schedule=False)
+            self._idle_next_at = None
+            return
+        if self._idle_next_at is None:
+            self._idle_next_at = now + self._idle_delay()
+            return
+        if self._idle_clip_active or self._motion_playing:
+            return
+        if now < self._idle_next_at:
+            return
+        choices = [
+            name for name in self._idle_clip_names if name != self._idle_last_clip
+        ]
+        if not choices:
+            self._idle_next_at = now + self._idle_delay()
+            return
+        name = self._rng.choice(choices)
+        if not self.play_motion(name, 1):
+            self._idle_next_at = now + self._idle_delay()
+            return
+        self._idle_clip_active = True
+        self._idle_last_clip = name
+        self._idle_next_at = None
 
     def _on_perf(self, payload: Mapping[str, Any]) -> None:
         if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
@@ -550,6 +633,8 @@ class VrmRenderer:
         self._last_intent_payload = None
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clip_active = False
+        self._idle_next_at = None
         self._model_id = str(self._model_path)
         self._humanoid_bones = {
             str(name) for name in raw_caps.get("humanoidBones", [])
@@ -918,6 +1003,7 @@ class VrmRenderer:
         if self._cursor_follow:
             self._poll_cursor()
         self._advance_mood(dt)
+        self._service_idle_clips(now)
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -1160,6 +1246,8 @@ class VrmRenderer:
     def update_art(
         self, mood: str, mouth_open: bool, crossfade: bool = True
     ) -> None:
+        if mouth_open:
+            self._interrupt_idle_clip()
         self._set_mood_target(mood, snap=not crossfade)
         self._speaking = bool(mouth_open)
         self._widget.set_mood(mood)
@@ -1248,6 +1336,8 @@ class VrmRenderer:
 
     def set_idle_enabled(self, enabled: bool) -> None:
         self._idle_enabled = bool(enabled)
+        if not self._idle_enabled:
+            self._stop_idle_clip(float(self._clock()), schedule=False)
 
     def set_fps(self, fps: int) -> None:
         self._fps = max(1, min(240, int(fps)))
@@ -1267,6 +1357,7 @@ class VrmRenderer:
         self._director.set_liveliness(self._liveliness)
 
     def note_speech_start(self, text: str = "") -> None:
+        self._interrupt_idle_clip()
         self._speaking = True
         self._speech_started_at = self._clock()
         if not self._director_enabled or self._behavior_state is None:
@@ -1316,6 +1407,8 @@ class VrmRenderer:
         """
         if not self._body_enabled:
             return
+        if actions:
+            self._interrupt_idle_clip()
         now = float(self._clock())
         for action in actions:
             kind = str(action.get("kind", ""))
@@ -1418,6 +1511,7 @@ class VrmRenderer:
     def play_touch_gesture(self, name: str) -> None:
         # A manifest clip wins when the touch/gesture tag exists; otherwise
         # keep the existing procedural content/startle envelopes.
+        self._interrupt_idle_clip()
         clip = self.clip_for_tag(str(name))
         if clip is not None and self.play_motion(clip.name, 1):
             return
@@ -1429,6 +1523,12 @@ class VrmRenderer:
         The clip is the base layer; director intents stay additive on top.
         ``loops=0`` means repeat forever, matching Live2D's motion contract.
         """
+        if self._idle_clip_active:
+            # A caller-requested clip takes over; the page crossfades from the
+            # idle clip, so no explicit stop is needed.
+            self._idle_clip_active = False
+            self._idle_next_at = None
+            self._motion_playing = False
         clip = self._clips_by_name.get(str(name))
         if clip is None:
             logger.debug("[vrm] play_motion(%r): no such clip", name)
@@ -1444,6 +1544,7 @@ class VrmRenderer:
             return False
         self._active_motion = clip.name
         self._motion_playing = True
+        self._idle_next_at = None
         return True
 
     def stop_motion(self) -> None:
@@ -1455,6 +1556,8 @@ class VrmRenderer:
                 pass
         self._active_motion = ""
         self._motion_playing = False
+        self._idle_clip_active = False
+        self._idle_next_at = None
 
     def motion_is_playing(self) -> bool:
         return self._motion_playing

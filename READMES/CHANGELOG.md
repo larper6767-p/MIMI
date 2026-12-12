@@ -5,6 +5,26 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16b: idle VRMA scheduler
+
+VRM mode now cycles its authored idle clips while genuinely idle.
+
+- `VrmRenderer` schedules a random clip tagged `idle` every 12-30 s by
+  default.  `vrm.idle_clips_enabled`, `vrm.idle_clip_min_s`, and
+  `vrm.idle_clip_max_s` in `avatar.json` configure it (example file updated).
+- It only runs when a model is loaded, liveliness > 0, idle is enabled, and no
+  speech, body action, touch gesture, or other clip is active.  The same clip
+  is never chosen twice in a row, and playback uses the existing 0.25 s VRMA
+  crossfades.
+- Speech start, touch, body actions, and `set_idle_enabled(False)` interrupt
+  an idle clip immediately and reschedule it.
+- Tests with a fake clock cover firing after the interval, suppression during
+  speech, touch interruption, no back-to-back repeat, config disable, and
+  `set_idle_enabled(False)`.
+- With idle clips cycling every second in the Qt harness, orbit/zoom/resize/
+  hover stayed at 60 FPS with 0 long tasks and 0 bounds recomputes during the
+  scenarios.
+
 ## 2026-12 - VRM Phase 2, Step 16: VRMA animation clips
 
 VRM mode can now play VRMA clips on the normalized humanoid, blended under

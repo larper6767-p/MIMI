@@ -260,6 +260,11 @@ def _build_vrm(
             load_progress_callback=cfg.get("vrm_load_progress"),
             perf_enabled=bool(cfg.get("vrm_perf", False)),
             animations_manifest=cfg.get("vrm_animations_manifest"),
+            idle_clips_enabled=bool(
+                vrm_cfg.get("idle_clips_enabled", True)
+            ),
+            idle_clip_min_s=float(vrm_cfg.get("idle_clip_min_s", 12.0)),
+            idle_clip_max_s=float(vrm_cfg.get("idle_clip_max_s", 30.0)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

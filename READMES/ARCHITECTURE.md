@@ -426,6 +426,16 @@ Step 16 VRMA animations:
 - Mixamo FBX retargeting is not implemented: the vendored library only imports
   VRMA.  It remains a follow-up.
 
+Step 16b idle clip scheduler:
+
+- `VrmRenderer` picks a random manifest clip tagged `idle` every 12-30 s while
+  the avatar is idle.  `vrm.idle_clips_enabled`, `vrm.idle_clip_min_s`, and
+  `vrm.idle_clip_max_s` in `avatar.json` configure it.
+- Eligibility requires a loaded model, idle enabled, liveliness > 0, no
+  speech, no body action, and no other clip.  The last idle clip is excluded
+  from the next choice.  Speech, touch, body actions, and disabling idle stop
+  the active idle clip immediately.
+
 ---
 
 ## Startup sequence
