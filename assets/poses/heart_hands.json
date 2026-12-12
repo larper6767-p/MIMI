@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "Heart hands",
+  "tags": [
+    "heart",
+    "love",
+    "affection"
+  ],
+  "description": "Both hands brought together in front of the chest.",
+  "when_to_use": "Use for affection, gratitude, or a warm reaction.",
+  "joints": {
+    "head.pitch": 4.0,
+    "head.roll": 4.0,
+    "chest.lean": 3.0,
+    "leftArm.raise": 24.0,
+    "leftArm.forward": 56.0,
+    "leftForearm.bend": 104.0,
+    "leftWrist.bend": 18.0,
+    "leftWrist.twist": 12.0,
+    "rightArm.raise": 24.0,
+    "rightArm.forward": 56.0,
+    "rightForearm.bend": 104.0,
+    "rightWrist.bend": 18.0,
+    "rightWrist.twist": -12.0,
+    "leftShoulder.raise": 6.0,
+    "rightShoulder.raise": 6.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "relaxed"
+  },
+  "expressions": {
+    "happy": 0.85,
+    "relaxed": 0.2
+  },
+  "gaze": {
+    "yaw": 0.0,
+    "pitch": 0.0
+  }
+}

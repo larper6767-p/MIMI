@@ -5,6 +5,43 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 17: semantic body spec and Web Studio
+
+A new body-relative vocabulary replaces hand-tuned per-bone numbers, and a local
+Studio lets poses and timelines be authored against the real rig.
+
+- `config/body_spec.json` defines 31 semantic controls (head, neck, chest/spine,
+  shoulders, arms, wrists, hips) with degree ranges, measured signs, bone
+  weights, plain-English descriptions, 16c head limits, 16e arm limits and the
+  16e hand-pose names.  `avatar/body_spec.py` validates poses/timelines, clamps
+  them, expands hands, composes the rest pose, rate-limits steps and exports a
+  compact prompt block.  `web/studio/pose_engine.js` is the numeric twin; a
+  Node/Python golden test compares bone degrees on MIMI2.
+- Pose JSON is `{version, joints, hands, expressions, gaze}` with `part.control`
+  keys.  Timelines are `[{t, ease, pose}, ...]` with `linear`, `smooth`,
+  `ease_in`, `ease_out` and `step`.  A shared speed limit (540 deg/s by default)
+  prevents teleporting between keys, and a collision guard compares hand/arm
+  bone positions with the head (50 mm) and torso (40 mm).
+- The pose layer runs on top of rest pose, VRMA clips, intents and the 16e hand
+  pose layer, fades in/out, interrupts cleanly, and is exposed through
+  `play_pose_timeline` / `stop_pose` in the Qt-to-page protocol.
+- `web/studio/` is a three.js/three-vrm Studio served by `tools/studio.py` or
+  the tray's **Open Studio** action.  It loads validated dropped `.vrm` files,
+  has orbit/pan/zoom, spec sliders, click-to-select bones, a clamped rotate
+  gizmo with L/R mirroring, hand presets, expression sliders, gaze, a keyframe
+  timeline, pose/timeline save and load, Body Spec export, PNG screenshot,
+  background colour and undo/redo.  All dependencies are vendored.
+- `assets/poses/` ships 12 starter documents: think, shy, excited, explain,
+  listen, tease, shrug, heart hands, bow, idle sway, wave and count 1-2-3.
+- Tests cover spec/player numbers, JSON validation, Python/JS parity, collision
+  cases, server APIs, every starter document on MIMI2, console errors and an
+  opt-in headed scrub benchmark (111 FPS at 1280x800 locally).  Live2D goldens
+  and the pet code paths are untouched.
+
+Step 16f did not exist locally or on `origin`, and `origin/main` does not contain
+Step 16e yet, so this branch is based on `step16e-vrm-arm-gestures` (`68047e1`)
+rather than `main`.
+
 ## 2026-12 - VRM Phase 2, Step 16e: arm and hand gestures
 
 Evelyn now uses real arms and hands, with finger poses and gestures tied to what

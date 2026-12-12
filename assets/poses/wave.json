@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "name": "Wave hello",
+  "tags": [
+    "wave",
+    "hello",
+    "greeting"
+  ],
+  "description": "Right arm up, hand open, three friendly waves.",
+  "when_to_use": "Use when greeting the user or saying hello from across the room.",
+  "duration": 2.4,
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "ease_out",
+      "pose": {
+        "version": 1,
+        "name": "Raise",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm starts up.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 58.0,
+          "rightArm.forward": 18.0,
+          "rightForearm.bend": 26.0,
+          "rightWrist.twist": 10.0,
+          "head.yaw": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.7
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.45,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave out",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm up, wrist out.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 96.0,
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "rightWrist.twist": 32.0,
+          "head.yaw": 4.0,
+          "head.roll": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.9,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave in",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm up, wrist in.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 96.0,
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "rightWrist.twist": -24.0,
+          "head.yaw": 4.0,
+          "head.roll": -3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.35,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave out",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm up, wrist out.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 96.0,
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "rightWrist.twist": 32.0,
+          "head.yaw": 4.0,
+          "head.roll": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.8,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave in",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm up, wrist in.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 96.0,
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "rightWrist.twist": -24.0,
+          "head.yaw": 4.0,
+          "head.roll": -3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "ease": "ease_in",
+      "pose": {
+        "version": 1,
+        "name": "Lower",
+        "tags": [
+          "wave"
+        ],
+        "description": "Arm returns.",
+        "when_to_use": "Greeting.",
+        "joints": {
+          "rightArm.raise": 10.0,
+          "rightArm.forward": 8.0,
+          "rightForearm.bend": 18.0,
+          "head.yaw": 0.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.4
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

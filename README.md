@@ -13,6 +13,7 @@ persistent memory, and a Live2D/VRM/sprite pet.
 | See features, commands, and configuration | [READMES/README.md](READMES/README.md) |
 | Understand the modules and data flow | [READMES/ARCHITECTURE.md](READMES/ARCHITECTURE.md) |
 | Tune body behavior and animation | [READMES/BEHAVIOR_DIRECTOR.md](READMES/BEHAVIOR_DIRECTOR.md) |
+| Author VRM poses in the local Studio | [READMES/BODY_STUDIO.md](READMES/BODY_STUDIO.md) |
 | Review the feature-by-feature build history | [READMES/CHANGELOG.md](READMES/CHANGELOG.md) |
 | Contribute, run tests, or check privacy rules | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -27,6 +28,16 @@ Terminal companion:
 ```powershell
 .\.venv\Scripts\python.exe src\she.py
 ```
+
+Body Studio (local pose/timeline editor):
+
+```powershell
+.\.venv\Scripts\python.exe tools\studio.py
+```
+
+The VRM tray menu also has **Open Studio**.  See
+[READMES/BODY_STUDIO.md](READMES/BODY_STUDIO.md) for the pose format and
+controls.
 
 Full test gate:
 

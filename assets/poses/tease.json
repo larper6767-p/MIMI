@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "name": "Tease",
+  "tags": [
+    "tease",
+    "playful",
+    "smug"
+  ],
+  "description": "Head cocked, one hand raised with a small pointing gesture.",
+  "when_to_use": "Use for light banter, a knowing hint, or a playful challenge.",
+  "joints": {
+    "head.roll": -12.0,
+    "head.yaw": 10.0,
+    "head.pitch": 5.0,
+    "neck.roll": -4.0,
+    "chest.twist": 8.0,
+    "rightArm.raise": 26.0,
+    "rightArm.forward": 44.0,
+    "rightForearm.bend": 82.0,
+    "rightWrist.bend": 12.0,
+    "rightWrist.twist": -18.0,
+    "leftArm.raise": 6.0,
+    "leftArm.forward": 8.0,
+    "leftForearm.bend": 14.0,
+    "hips.shift": 6.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "point"
+  },
+  "expressions": {
+    "happy": 0.6,
+    "relaxed": 0.2
+  },
+  "gaze": {
+    "yaw": 0.1,
+    "pitch": 0.05
+  }
+}

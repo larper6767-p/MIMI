@@ -18,6 +18,8 @@ example), so this checkout pins **three 0.186.0**.
 three/build/three.module.js
 three/build/three.core.js
 three/examples/jsm/loaders/GLTFLoader.js
+three/examples/jsm/controls/OrbitControls.js
+three/examples/jsm/controls/TransformControls.js
 three/examples/jsm/utils/BufferGeometryUtils.js
 three/examples/jsm/utils/SkeletonUtils.js
 three/LICENSE
@@ -31,6 +33,8 @@ three-vrm-animation/LICENSE
 
 `GLTFLoader.js` is kept under `examples/jsm/` so its relative imports of
 `../utils/BufferGeometryUtils.js` and `../utils/SkeletonUtils.js` resolve.
+`OrbitControls.js` and `TransformControls.js` come from the same `three`
+0.186.0 tarball and are unmodified.
 
 ## Integrity
 
@@ -49,6 +53,8 @@ SHA-256 of the committed files:
 9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea  three/build/three.module.js
 9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6  three/build/three.core.js
 131c0f78c01d19368ae495caa65b3adaa10487810a36a05bb5901b769a35ac16  three/examples/jsm/loaders/GLTFLoader.js
+3d79d07ecb686b4e5d93232eedab255331c1beef711e13164eaa1f68655a5f2b  three/examples/jsm/controls/OrbitControls.js
+151befe25bb0d68626f9a6b033625b7b0cf6848e39ba71623b7bed8e3df565d6  three/examples/jsm/controls/TransformControls.js
 9fb63427ce6641fa14fd0baff9cc4d1b5f9c3d85fd084bf2e90e803c44ec1797  three/examples/jsm/utils/BufferGeometryUtils.js
 b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f  three/examples/jsm/utils/SkeletonUtils.js
 461425635022d4aa198911fcfa2a3ef6d38b1b2c8e91caa37b8fc8f1a10d6512  three-vrm/three-vrm.module.min.js

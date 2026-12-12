@@ -144,6 +144,12 @@ class FakeVrmWidget:
     def play_gesture(self, name: str, args: dict | None = None) -> None:
         self._record("play_gesture", name, args=args)
 
+    def play_pose_timeline(self, keys: list[dict], **kwargs: Any) -> None:
+        self.calls.append(("play_pose_timeline", (keys,), dict(kwargs)))
+
+    def stop_pose(self, **kwargs: Any) -> None:
+        self.calls.append(("stop_pose", (), dict(kwargs)))
+
     def set_frame(
         self, width: int, height: int, x: int | None = None, y: int | None = None
     ) -> None:
@@ -571,3 +577,48 @@ def test_fps_changes_timer_interval():
     assert timer.interval() == 33
     renderer.set_fps(60)
     assert timer.interval() == 17
+
+
+def test_play_pose_timeline_expands_semantic_pose_for_the_page():
+    renderer, widget, _ = _make_renderer()
+    renderer._humanoid_bones.add("leftIndexProximal")
+    document = {
+        "version": 1,
+        "name": "Renderer pose",
+        "keys": [
+            {
+                "t": 0.0,
+                "ease": "smooth",
+                "pose": {
+                    "version": 1,
+                    "joints": {"head.yaw": 20, "rightArm.raise": 40},
+                    "hands": {"left": "fist"},
+                    "expressions": {"happy": 0.5},
+                    "gaze": {"yaw": 0.25, "pitch": -0.1},
+                },
+            },
+            {
+                "t": 1.0,
+                "ease": "linear",
+                "pose": {"version": 1, "joints": {"head.yaw": -20}},
+            },
+        ],
+    }
+    assert renderer.play_pose_timeline(document, loops=2, speed=1.5) is True
+    calls = [c for c in widget.calls if c[0] == "play_pose_timeline"]
+    assert len(calls) == 1
+    keys = calls[0][1][0]
+    assert keys[0]["bones"]["head"]["y"] == pytest.approx(20.0)
+    assert keys[0]["bones"]["rightUpperArm"]["z"] == pytest.approx(-40.0)
+    assert keys[0]["bones"]["leftIndexProximal"]["z"] > 0.0
+    assert keys[0]["expressions"] == {"happy": 0.5}
+    assert keys[0]["gaze"] == {"yaw": 0.25, "pitch": -0.1}
+    assert keys[1]["bones"]["head"]["y"] == pytest.approx(-20.0)
+    assert calls[0][2]["loops"] == 2
+    assert calls[0][2]["speed"] == pytest.approx(1.5)
+    assert renderer.pose_is_playing() is True
+
+    renderer.stop_pose()
+    assert renderer.pose_is_playing() is False
+    stops = [c for c in widget.calls if c[0] == "stop_pose"]
+    assert stops and stops[-1][2]["immediate"] is False
