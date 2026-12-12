@@ -15,21 +15,45 @@ from __future__ import annotations
 import json
 import math
 import struct
+import sys
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "assets" / "animations"
 
+try:
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from avatar.vrm_hands import load_hand_poses, pose_degrees
+except Exception:  # pragma: no cover - the script still writes arm-only clips
+    load_hand_poses = None
+    pose_degrees = None
+
+FINGER_JOINTS = {
+    "Thumb": ("ThumbMetacarpal", "ThumbProximal", "ThumbDistal"),
+    "Index": ("Proximal", "Intermediate", "Distal"),
+    "Middle": ("Proximal", "Intermediate", "Distal"),
+    "Ring": ("Proximal", "Intermediate", "Distal"),
+    "Little": ("Proximal", "Intermediate", "Distal"),
+}
+FINGER_BONES = [
+    f"{side}{finger}{joint}"
+    for side in ("left", "right")
+    for finger, joints in FINGER_JOINTS.items()
+    for joint in joints
+]
+
 # VRM 1.0 normalized humanoid names used by the authored clips.  Every clip
 # declares the same flat node table; only the bones it animates get channels.
-BONES = [
+BASE_BONES = [
     "hips", "spine", "chest", "upperChest", "neck", "head",
     "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
     "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
     "leftUpperLeg", "leftLowerLeg", "leftFoot",
     "rightUpperLeg", "rightLowerLeg", "rightFoot",
 ]
+BONES = [*BASE_BONES, *FINGER_BONES]
 
 
 def _quaternion_xyz_degrees(x: float, y: float, z: float) -> tuple[float, ...]:
@@ -103,6 +127,159 @@ CLIPS: dict[str, tuple[float, dict[str, list[tuple[float, tuple[float, float, fl
             "neck": [(0, (0, 0, 0)), (0.5, (0, 0, 5)), (1.1, (0, 0, 5)), (1.6, (0, 0, 0))],
         },
     ),
+    # ── Step 16e: real arm gestures ──────────────────────────────────────────
+    # Sign conventions measured on MIMI2: upperArm z+ raises the LEFT arm
+    # (z- the right), upperArm x+ swings either arm forward (-Z world), and the
+    # elbow bends inward with lowerArm z- on the left / z+ on the right.
+    "wave_big": (
+        2.8,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.4, (0, 0, -78)), (2.2, (0, 0, -78)), (2.8, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.4, (0, 0, -18)), (2.2, (0, 0, -18)), (2.8, (0, 0, 0))],
+            "rightHand": [
+                (0, (0, 0, 0)), (0.6, (16, 0, 0)), (0.9, (-16, 0, 0)),
+                (1.2, (16, 0, 0)), (1.5, (-16, 0, 0)), (1.8, (16, 0, 0)),
+                (2.2, (0, 0, 0)), (2.8, (0, 0, 0)),
+            ],
+            "leftUpperArm": [(0, (0, 0, 0)), (0.6, (0, 0, 12)), (2.2, (0, 0, 12)), (2.8, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (0, -5, 4)), (2.2, (0, -5, 4)), (2.8, (0, 0, 0))],
+            "neck": [(0, (0, 0, 0)), (0.5, (0, -2, 2)), (2.2, (0, -2, 2)), (2.8, (0, 0, 0))],
+            "chest": [(0, (0, 0, 0)), (0.5, (0, 0, 3)), (2.2, (0, 0, 3)), (2.8, (0, 0, 0))],
+        },
+        [(0.0, "open"), (2.8, "open")],
+    ),
+    "point_forward": (
+        2.4,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.35, (55, 0, -22)), (1.9, (52, 0, -22)), (2.4, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.35, (0, 0, 10)), (1.9, (0, 0, 10)), (2.4, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.35, (10, 0, 0)), (1.9, (10, 0, 0)), (2.4, (0, 0, 0))],
+            "leftUpperArm": [(0, (0, 0, 0)), (0.5, (0, 0, 8)), (1.9, (0, 0, 8)), (2.4, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.4, (-2, -6, 0)), (1.9, (-2, -6, 0)), (2.4, (0, 0, 0))],
+            "chest": [(0, (0, 0, 0)), (0.4, (2, -4, 0)), (1.9, (2, -4, 0)), (2.4, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "point"), (1.9, "point"), (2.4, "relaxed")],
+    ),
+    "shrug": (
+        2.2,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.45, (18, 0, 38)), (1.6, (18, 0, 38)), (2.2, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.45, (18, 0, -38)), (1.6, (18, 0, -38)), (2.2, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.45, (0, 0, -32)), (1.6, (0, 0, -32)), (2.2, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.45, (0, 0, 32)), (1.6, (0, 0, 32)), (2.2, (0, 0, 0))],
+            "leftShoulder": [(0, (0, 0, 0)), (0.45, (0, 0, 9)), (1.6, (0, 0, 9)), (2.2, (0, 0, 0))],
+            "rightShoulder": [(0, (0, 0, 0)), (0.45, (0, 0, -9)), (1.6, (0, 0, -9)), (2.2, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.45, (0, 0, 10)), (1.6, (0, 0, 10)), (2.2, (0, 0, 0))],
+            "neck": [(0, (0, 0, 0)), (0.45, (0, 0, 4)), (1.6, (0, 0, 4)), (2.2, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.4, "open"), (1.6, "open"), (2.2, "relaxed")],
+    ),
+    "hands_open_explain": (
+        3.0,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.4, (32, 0, 26)), (1.4, (38, 0, 30)), (2.3, (30, 0, 24)), (3.0, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.4, (32, 0, -26)), (1.4, (30, 0, -24)), (2.3, (38, 0, -30)), (3.0, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.4, (0, 0, -34)), (1.4, (0, 0, -28)), (2.3, (0, 0, -36)), (3.0, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.4, (0, 0, 34)), (1.4, (0, 0, 36)), (2.3, (0, 0, 28)), (3.0, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.7, (0, 3, 0)), (1.8, (0, -3, 0)), (3.0, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.4, "open"), (3.0, "relaxed")],
+    ),
+    "think_chin": (
+        2.8,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.5, (60, 60, -20)), (2.1, (60, 60, -20)), (2.8, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.5, (-30, 0, 150)), (2.1, (-30, 0, 150)), (2.8, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.5, (-10, 0, 0)), (2.1, (-10, 0, 0)), (2.8, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.6, (4, 4, 6)), (2.1, (4, 4, 6)), (2.8, (0, 0, 0))],
+            "neck": [(0, (0, 0, 0)), (0.6, (2, 2, 2)), (2.1, (2, 2, 2)), (2.8, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.5, "ok"), (2.1, "ok"), (2.8, "relaxed")],
+    ),
+    "cheer": (
+        2.2,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.35, (15, -20, 78)), (1.5, (15, -20, 78)), (2.2, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.35, (15, 20, -78)), (1.5, (15, 20, -78)), (2.2, (0, 0, 0))],
+            "leftShoulder": [(0, (0, 0, 0)), (0.35, (0, 0, 10)), (1.5, (0, 0, 10)), (2.2, (0, 0, 0))],
+            "rightShoulder": [(0, (0, 0, 0)), (0.35, (0, 0, -10)), (1.5, (0, 0, -10)), (2.2, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.35, (0, 0, 18)), (1.5, (0, 0, 18)), (2.2, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.35, (0, 0, -18)), (1.5, (0, 0, -18)), (2.2, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.35, (-6, 0, 0)), (1.5, (-6, 0, 0)), (2.2, (0, 0, 0))],
+            "chest": [(0, (0, 0, 0)), (0.35, (-4, 0, 0)), (1.5, (-4, 0, 0)), (2.2, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "fist"), (0.7, "open"), (1.5, "open"), (2.2, "relaxed")],
+    ),
+    "hug_self": (
+        3.0,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.5, (70, 35, 10)), (2.2, (70, 35, 10)), (3.0, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.5, (70, -35, -10)), (2.2, (70, -35, -10)), (3.0, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.5, (0, 0, -130)), (2.2, (0, 0, -130)), (3.0, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.5, (0, 0, 130)), (2.2, (0, 0, 130)), (3.0, (0, 0, 0))],
+            "leftHand": [(0, (0, 0, 0)), (0.5, (0, 0, -30)), (2.2, (0, 0, -30)), (3.0, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.5, (0, 0, 30)), (2.2, (0, 0, 30)), (3.0, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (3, 0, 0)), (2.2, (3, 0, 0)), (3.0, (0, 0, 0))],
+            "chest": [(0, (0, 0, 0)), (0.5, (-3, 0, 0)), (2.2, (-3, 0, 0)), (3.0, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.5, "relaxed"), (3.0, "relaxed")],
+    ),
+    "counting_fingers": (
+        4.0,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.3, (30, 0, -52)), (3.5, (30, 0, -52)), (4.0, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.3, (0, 0, 58)), (3.5, (0, 0, 58)), (4.0, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.3, (0, 0, 8)), (3.5, (0, 0, 8)), (4.0, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (0, -3, 3)), (3.5, (0, -3, 3)), (4.0, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "point"), (1.4, "point"),
+         (1.5, "peace"), (2.5, "peace"), (2.6, "three"),
+         (3.5, "three"), (4.0, "relaxed")],
+    ),
+    "heart_hands": (
+        2.8,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.5, (40, 60, -10)), (2.0, (40, 60, -10)), (2.8, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.5, (40, -60, 10)), (2.0, (40, -60, 10)), (2.8, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.5, (-20, 0, 160)), (2.0, (-20, 0, 160)), (2.8, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.5, (-20, 0, -160)), (2.0, (-20, 0, -160)), (2.8, (0, 0, 0))],
+            "leftHand": [(0, (0, 0, 0)), (0.5, (0, -30, 0)), (2.0, (0, -30, 0)), (2.8, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.5, (0, 30, 0)), (2.0, (0, 30, 0)), (2.8, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (0, 0, 4)), (2.0, (0, 0, 4)), (2.8, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.5, "ok"), (2.0, "ok"), (2.8, "relaxed")],
+    ),
+    "talking_1": (
+        2.0,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.3, (20, 0, -30)), (1.6, (24, 0, -34)), (2.0, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.3, (0, 0, 30)), (1.0, (0, 0, 22)), (1.6, (0, 0, 34)), (2.0, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.5, (12, 0, 0)), (1.0, (-8, 0, 0)), (1.5, (10, 0, 0)), (2.0, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.6, (0, 2, 2)), (1.4, (0, -2, -1)), (2.0, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "open"), (1.7, "open"), (2.0, "relaxed")],
+    ),
+    "talking_2": (
+        2.2,
+        {
+            "leftUpperArm": [(0, (0, 0, 0)), (0.3, (22, 0, 26)), (1.7, (18, 0, 22)), (2.2, (0, 0, 0))],
+            "rightUpperArm": [(0, (0, 0, 0)), (0.3, (22, 0, -26)), (1.7, (18, 0, -22)), (2.2, (0, 0, 0))],
+            "leftLowerArm": [(0, (0, 0, 0)), (0.3, (0, 0, -24)), (1.7, (0, 0, -20)), (2.2, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.3, (0, 0, 24)), (1.7, (0, 0, 20)), (2.2, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (0, -2, 0)), (1.4, (0, 2, 0)), (2.2, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "open"), (1.9, "open"), (2.2, "relaxed")],
+    ),
+    "talking_3": (
+        2.0,
+        {
+            "rightUpperArm": [(0, (0, 0, 0)), (0.3, (28, 0, -22)), (1.6, (32, 0, -26)), (2.0, (0, 0, 0))],
+            "rightLowerArm": [(0, (0, 0, 0)), (0.3, (0, 0, 40)), (1.0, (0, 0, 30)), (1.6, (0, 0, 44)), (2.0, (0, 0, 0))],
+            "rightHand": [(0, (0, 0, 0)), (0.4, (-10, 0, 0)), (1.0, (8, 0, 0)), (1.6, (-8, 0, 0)), (2.0, (0, 0, 0))],
+            "head": [(0, (0, 0, 0)), (0.5, (0, 3, -2)), (1.4, (0, -1, 1)), (2.0, (0, 0, 0))],
+        },
+        [(0.0, "relaxed"), (0.3, "point"), (1.7, "point"), (2.0, "relaxed")],
+    ),
 }
 
 MANIFEST = {
@@ -156,6 +333,30 @@ MANIFEST = {
             "license": "CC0-1.0",
             "tags": ["tilt", "curious", "head"],
         },
+        *[
+            {
+                "name": name,
+                "file": f"{name}.vrma",
+                "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+                "author": "Evelyn project",
+                "license": "CC0-1.0",
+                "tags": tags,
+            }
+            for name, tags in (
+                ("wave_big", ["wave", "hello", "greeting", "big"]),
+                ("point_forward", ["point", "there", "direction"]),
+                ("shrug", ["shrug", "idk", "maybe"]),
+                ("hands_open_explain", ["explain", "open_hands", "offer"]),
+                ("think_chin", ["think", "hmm", "ponder"]),
+                ("cheer", ["cheer", "yay", "celebrate"]),
+                ("hug_self", ["hug", "arms_crossed", "self_soothe"]),
+                ("counting_fingers", ["count", "counting", "numbers"]),
+                ("heart_hands", ["heart", "love"]),
+                ("talking_1", ["talking", "talk"]),
+                ("talking_2", ["talking", "talk"]),
+                ("talking_3", ["talking", "talk"]),
+            )
+        ],
     ],
 }
 
@@ -164,14 +365,20 @@ def _pad4(data: bytes, fill: bytes) -> bytes:
     return data + fill * ((4 - len(data) % 4) % 4)
 
 
-def build_clip(name: str, duration: float, tracks: dict[str, list]) -> bytes:
+def build_clip(
+    name: str,
+    duration: float,
+    tracks: dict[str, list],
+    bones: list[str] | None = None,
+) -> bytes:
+    bones = bones or BONES
     binary = bytearray()
     buffer_views: list[dict[str, Any]] = []
     accessors: list[dict[str, Any]] = []
     channels: list[dict[str, Any]] = []
     samplers: list[dict[str, Any]] = []
-    nodes = [{"name": bone, "translation": [0.0, 1.0, 0.0] if bone == "hips" else [0.0, 0.0, 0.0]} for bone in BONES]
-    node_index = {bone: index for index, bone in enumerate(BONES)}
+    nodes = [{"name": bone, "translation": [0.0, 1.0, 0.0] if bone == "hips" else [0.0, 0.0, 0.0]} for bone in bones]
+    node_index = {bone: index for index, bone in enumerate(bones)}
 
     for bone, keys in tracks.items():
         times = [float(key[0]) for key in keys]
@@ -254,11 +461,47 @@ def build_clip(name: str, duration: float, tracks: dict[str, list]) -> bytes:
     return header + json_header + json_chunk + bin_header + bin_chunk
 
 
+def _hand_tracks(
+    hand_keys: list[tuple[float, str]],
+) -> dict[str, list[tuple[float, tuple[float, float, float]]]]:
+    """Expand hand-pose keyframes into finger-bone rotation tracks."""
+    if load_hand_poses is None or pose_degrees is None or not hand_keys:
+        return {}
+    library = load_hand_poses()
+    frames: dict[str, list] = {bone: [] for bone in FINGER_BONES}
+    for time_s, pose_name in hand_keys:
+        degrees = pose_degrees(library, pose_name)
+        for bone in FINGER_BONES:
+            axes = degrees.get(bone) or {}
+            frames[bone].append((
+                float(time_s),
+                (
+                    float(axes.get("x", 0.0)),
+                    float(axes.get("y", 0.0)),
+                    float(axes.get("z", 0.0)),
+                ),
+            ))
+    return {
+        bone: keys
+        for bone, keys in frames.items()
+        if any(value != (0.0, 0.0, 0.0) for _, value in keys)
+    }
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name, (duration, tracks) in CLIPS.items():
+    for name, entry in CLIPS.items():
+        duration, tracks = entry[0], dict(entry[1])
+        hand_keys = entry[2] if len(entry) > 2 else None
+        if hand_keys:
+            tracks.update(_hand_tracks(hand_keys))
         path = OUT_DIR / f"{name}.vrma"
-        path.write_bytes(build_clip(name, duration, tracks))
+        bones = (
+            BONES
+            if any(bone in FINGER_BONES for bone in tracks)
+            else BASE_BONES
+        )
+        path.write_bytes(build_clip(name, duration, tracks, bones))
         print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
     manifest_path = OUT_DIR / "manifest.json"
     manifest_path.write_text(

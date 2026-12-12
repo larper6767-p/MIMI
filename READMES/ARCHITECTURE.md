@@ -497,6 +497,51 @@ Step 16d VRM lip sync:
   audio played; a failed TTS, a cue part, or lip sync disabled keeps the mouth
   closed.
 
+Step 16e VRM arm, hand, and talking gestures:
+
+- **Measured finger signs.**  Rotating each finger joint about its local `+Z`
+  moves the fingertip toward the palm (palm-normal projection measured on
+  `MIMI2.vrm`, both hands, all five fingers).  `config/vrm_hand_poses.json`
+  stores the axis, sign, per-joint maximum, and a `0..1` curl per finger for
+  the named poses `relaxed`, `open`, `fist`, `point`, `peace`, `thumbs_up`,
+  `ok`, and `three`.  `avatar/vrm_hands.py` expands a pose into anatomical
+  `left*/right*` bones, skipping any bone the loaded model lacks, and
+  `HandPoseBlender` eases between poses with dt-scaled attack (40 ms) and
+  release (120 ms) so 30 and 60 fps settle identically.
+- **Layering.**  Finger poses are a separate additive layer sent as
+  `set_intents.hand_pose`; `avatar.js` merges it with `rest_pose` and skips any
+  bone the active clip animates, so clips and pose data never fight.  Bones the
+  pose layer has ever driven are reset to rest every frame, so a cleared pose
+  does not stick.
+- **Authored clips.**  `tools/make_vrma_clips.py` writes the new CC0-1.0
+  procedural clips (`wave_big`, `point_forward`, `shrug`,
+  `hands_open_explain`, `think_chin`, `cheer`, `hug_self`,
+  `counting_fingers`, `heart_hands`, `talking_1..3`) with real shoulder/elbow
+  range (30-96°) and finger keyframes where they fit.  The manifest records
+  source, author, and licence for every clip.
+- **Safety.**  Hand/head/torso clearance and reach are measured numerically in
+  real Chromium (`tests/test_vrm_arm_numeric.py`): no hand bone comes within
+  50 mm of the head or 40 mm of the chest, and each clip reaches its documented
+  pose.  A per-arm-joint clamp (UpperArm 170°, LowerArm 160°, Hand 85° per Euler
+  component) runs every frame after clips/intents; the ±50° head clamp from
+  Step 16c is unchanged.
+- **Body tags.**  `config/body_actions.json` maps `wave`, `explain`, `shrug`,
+  `point`, `think`, `cheer`, `hug`, `count`, and `heart` to the clips through
+  `requires.motion_any`.  `action_available()` hides a motion-gated action when
+  the renderer does not advertise the clip, so Live2D and `caps=None` prompts
+  are unchanged.  `[count:3]` is accepted as shorthand for the counting
+  gesture.
+- **Talking gestures.**  While speaking, with no body action and no clip
+  playing, `VrmRenderer` may play one `talking` clip every 3-8 s
+  (`vrm.talking_gestures_enabled`, `vrm.talking_gesture_min_s`/`_max_s`,
+  `vrm.talking_gesture_gain`).  The same clip never repeats back to back,
+  touch suppresses gestures for 1.5 s, and speech start/stop, body tags, or a
+  touch interrupt the active one.
+- **Performance** with a gesture clip playing and orbit/pan/zoom/preset commands
+  at ~18/s (800×900 CSS, Intel D3D11): 48 FPS (this display's baseline),
+  0 long tasks, 0 bounds recomputes, apply ~0.1 ms, `vrm.update` ~0.5 ms,
+  render ~0.8 ms per frame.
+
 ---
 
 ## Startup sequence

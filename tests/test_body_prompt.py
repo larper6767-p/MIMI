@@ -64,6 +64,39 @@ def test_explicit_requires_wins_over_derived_intents():
     assert action_requires(cfg) == (["head.yaw"], ["blush"])
 
 
+def test_motion_gated_gestures_follow_renderer_capabilities():
+    vrm_caps = Capabilities(gestures={"wave_big", "shrug", "talking_1"})
+    lines = _marker_lines(build_body_prompt(actions(), vrm_caps))
+    gestures = lines["gesture marker (one of)"]
+    assert "wave" in gestures
+    assert "shrug" in gestures
+    # No clip for these in this capability set.
+    assert "cheer" not in gestures
+    assert "point" not in gestures
+    # Talking clips are scheduled automatically, not offered as tags.
+    assert "talking_1" not in gestures
+
+    # Live2D caps have no VRM motion names, so the VRM gestures stay hidden.
+    live2d = Capabilities(intents={"head.pitch", "head.roll"})
+    assert "wave" not in _marker_lines(
+        build_body_prompt(actions(), live2d)
+    )["gesture marker (one of)"]
+
+    # caps=None keeps the legacy prompt: motion-gated gestures are omitted.
+    assert "wave" not in _marker_lines(
+        build_body_prompt(actions())
+    )["gesture marker (one of)"]
+
+
+def test_count_tag_resolves_to_the_counting_gesture():
+    from body_tags import extract_tags
+
+    _, tags, _ = extract_tags("[count:3]", actions())
+    assert [(t.kind, t.name) for t in tags] == [("gesture", "count")]
+    _, tags, _ = extract_tags("[gesture:count2]", actions())
+    assert tags == []
+
+
 def test_caps_filter_uses_intent_and_raw_requirements():
     caps = Capabilities(
         moods=["joyful"],

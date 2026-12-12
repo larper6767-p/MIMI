@@ -184,6 +184,7 @@ class VrmWidget(QWebEngineView):
         additive: Mapping[str, float] | None = None,
         override: Mapping[str, float] | None = None,
         pose: Mapping[str, Any] | None = None,
+        hand_pose: Mapping[str, Mapping[str, float]] | None = None,
     ) -> None:
         payload: dict[str, Any] = {}
         if additive is not None:
@@ -192,6 +193,10 @@ class VrmWidget(QWebEngineView):
             payload["override"] = dict(override)
         if pose is not None:
             payload["pose"] = dict(pose)
+        if hand_pose:
+            payload["hand_pose"] = {
+                name: dict(axes) for name, axes in hand_pose.items()
+            }
         self._send(Command.create("set_intents", **payload))
 
     def set_mood(self, mood: str) -> None:
