@@ -243,11 +243,13 @@ class Speaker:
         # audio actually STARTS (cached or freshly synthesised).  Used by the GUI
         # to reveal the bubble text, apply body-control tags on the Live2D
         # model, and install the lip-sync loudness envelope.  Signature:
-        #     on_sentence_start(gen, text, mood, tags, envelope=None, frame_ms=None, t0=None)
+        #     on_sentence_start(gen, text, mood, tags, envelope=None, frame_ms=None, t0=None, played_at=None, has_audio=False)
         # ``envelope`` is a 0..1 RMS loudness profile (Phase 4a) or None when
         # decode failed / disabled; ``frame_ms`` is the ms per envelope frame.
         # ``t0`` (Phase 4b) is the monotonic time the sentence was queued (None
         # for untagged sentences) so the GUI can measure tag-to-audio latency.
+        # ``played_at`` (Step 16d) is the monotonic time pygame was told to play
+        # and ``has_audio`` says whether real sound exists for this sentence.
         self.on_sentence_start: Optional[Callable[..., None]] = None
         # Feature 23c: fired (rate-limited) when synthesis is abandoned after
         # every retry.  The GUI uses this to leave a visible note instead of a
@@ -550,7 +552,8 @@ class Speaker:
                         if text and self.on_sentence_start is not None:
                             try:
                                 self.on_sentence_start(
-                                    gen, text, mood, tags, None, None, t0)
+                                    gen, text, mood, tags, None, None, t0,
+                                    None, False)
                             except Exception:
                                 logger.error(
                                     "on_sentence_start callback error",
@@ -569,6 +572,10 @@ class Speaker:
                         envelope, frame_ms = result
                 pygame.mixer.music.load(io.BytesIO(data), "mp3")
                 pygame.mixer.music.play()
+                # The real playback start, captured in this thread right after
+                # the device was told to play (Step 16d: the mouth must use this,
+                # not the bubble-reveal time).
+                played_at = time.monotonic()
                 # Tags (and the lip-sync envelope) fire at the START of the
                 # sentence's audio (cached or not), from the playback thread.
                 # Interrupted generations are skipped by the gen check above and
@@ -576,7 +583,8 @@ class Speaker:
                 if self.on_sentence_start is not None and gen == self.gen:
                     try:
                         self.on_sentence_start(
-                            gen, text, mood, tags, envelope, frame_ms, t0)
+                            gen, text, mood, tags, envelope, frame_ms, t0,
+                            played_at, True)
                     except Exception:
                         logger.error("on_sentence_start callback error", exc_info=True)
                 while pygame.mixer.music.get_busy() and gen == self.gen:

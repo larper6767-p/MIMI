@@ -37,6 +37,15 @@ from avatar.vrm_animations import (
     VrmClip,
     load_animation_manifest,
 )
+from avatar.vrm_lipsync import (
+    DEFAULT_ATTACK_S,
+    DEFAULT_MOUTH_FLOOR,
+    DEFAULT_MOUTH_GAIN,
+    DEFAULT_MOUTH_MAX,
+    DEFAULT_RELEASE_S,
+    VrmMouthShaper,
+    smooth_toward,
+)
 from avatar.vrm_models import (
     TOUCH_ZONE_BONES,
     ensure_model_profile,
@@ -47,7 +56,7 @@ from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
 from behavior_state import BehaviorState
 from core.framing import Frame
-from lipsync import LipSyncTracker
+from lipsync import LipSyncTracker, index_envelope
 
 __all__ = [
     "VrmRenderer",
@@ -64,13 +73,9 @@ _DEFAULT_MODEL = _PROJECT_ROOT / "characters" / "MIMI2.vrm"
 # Live2D's body gestures fade in/out over this many seconds.  Step 12b uses
 # the same envelope for timed look/gesture intent offsets.
 _ACTION_FADE_S = 0.12
-# Live2D's lip-sync fallback when no envelope is available: a new random
-# mouth target every 75 ms, eased with the same attack/release alphas.
+# VRM lip sync fallback when audio exists but no envelope could be decoded:
+# a new random mouth target every 75 ms, capped at the configured mouth_max.
 _MOUTH_FLAP_INTERVAL_S = 0.075
-_MOUTH_ATTACK = 0.30
-_MOUTH_RELEASE = 0.08
-_MOUTH_FLAP_MIN = 0.5
-_MOUTH_FLAP_MAX = 0.92
 # Cursor gaze scales copied from Live2D's _tick_cursor.  Head intents are in
 # degrees; eye intents are normalized (-1..1) so half scale is 15 degrees of
 # lookAt at the map's 30-degree full scale.
@@ -284,6 +289,11 @@ class VrmRenderer:
         idle_clip_min_s: float = 12.0,
         idle_clip_max_s: float = 30.0,
         hit_probe_interval: float = 0.1,
+        mouth_max: float = DEFAULT_MOUTH_MAX,
+        mouth_gain: float = DEFAULT_MOUTH_GAIN,
+        mouth_floor: float = DEFAULT_MOUTH_FLOOR,
+        mouth_attack_s: float = DEFAULT_ATTACK_S,
+        mouth_release_s: float = DEFAULT_RELEASE_S,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -373,6 +383,10 @@ class VrmRenderer:
         self._mouth_current: float = 0.0
         self._mouth_target: float = 0.0
         self._mouth_noise_timer: float = 0.0
+        # True only when a sentence really had audio but no decodable
+        # envelope; a failed TTS must not flap the mouth.
+        self._mouth_audio_without_envelope: bool = False
+        self._mouth_visemes: dict[str, float] = {}
 
         # Behavior director / state.  The app supplies its shared BehaviorState;
         # a private state keeps the renderer usable in tests and previews.
@@ -400,6 +414,15 @@ class VrmRenderer:
         self._lip_sync_enabled = bool(lip_sync_enabled)
         self._lip_sync_offset_ms = float(lip_sync_offset_ms)
         self._lip = LipSyncTracker(offset_ms=self._lip_sync_offset_ms)
+        # Step 16d: VRM-specific shaping (cap/gate/dt-scaled smoothing).  The
+        # shared Live2D tracker above is untouched.
+        self._mouth_shaper = VrmMouthShaper(
+            mouth_max=mouth_max,
+            mouth_gain=mouth_gain,
+            mouth_floor=mouth_floor,
+            attack_s=mouth_attack_s,
+            release_s=mouth_release_s,
+        )
 
         # Cursor gaze target/current, normalised -1..1, eased like Live2D.
         self._cursor_x: float = 0.0
@@ -1270,12 +1293,18 @@ class VrmRenderer:
         self._actions = alive
 
     def _mouth_value(self, dt: float, now: float) -> float | None:
-        """Envelope-driven mouth, or Live2D's random flap fallback.
+        """Envelope-driven mouth, a capped flap, or a closed mouth.
 
-        The fallback runs while speaking whenever lip sync is off or no
-        envelope is installed, so speech is never shown with a closed mouth.
-        When not speaking it releases to zero and then stops emitting.
+        Step 16d rules:
+        * an installed envelope drives the VRM mouth shaper (cap + gate +
+          dt-scaled smoothing + viseme blend);
+        * audio without an envelope keeps a *capped* random flap;
+        * no audio at all (TTS failed, cue part, silence) keeps the mouth shut.
+
+        Returns the ``aa`` weight (or the flap value); the viseme weights are
+        stashed in ``self._mouth_visemes`` for ``set_intents``.
         """
+        self._mouth_visemes = {}
         if (
             self._speaking
             and self._lip_sync_enabled
@@ -1283,32 +1312,57 @@ class VrmRenderer:
             and self._lip.has_envelope
         ):
             pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
-            if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
-                value = 0.0
-            else:
-                value = self._lip.value_at(pos_ms)
-            if value is not None:
-                self._mouth_current = value
-                return value
+            raw: float | None = None
+            if not (
+                self._mouth_duration_ms > 0.0
+                and pos_ms > self._mouth_duration_ms
+            ):
+                raw = index_envelope(
+                    self._mouth_env,
+                    self._mouth_frame_ms,
+                    pos_ms,
+                    self._lip_sync_offset_ms,
+                )
+            frame = self._mouth_shaper.update(
+                raw, dt, set(self._expressions)
+            )
+            if frame.viseme and frame.viseme_weight > 0.0:
+                self._mouth_visemes[frame.viseme] = frame.viseme_weight
+            self._mouth_current = frame.total
+            return frame.open
 
-        # Random flap fallback (Live2D _tick_mouth).
-        if self._speaking:
+        # Audio exists but its envelope could not be decoded: keep a gentle
+        # flap, hard-capped at mouth_max so it can never look wide again.
+        if (
+            self._speaking
+            and self._lip_sync_enabled
+            and self._mouth_audio_without_envelope
+        ):
+            cap = self._mouth_shaper.mouth_max
             self._mouth_noise_timer += dt
             if self._mouth_noise_timer > _MOUTH_FLAP_INTERVAL_S:
                 self._mouth_noise_timer = 0.0
-                self._mouth_target = self._rng.uniform(
-                    _MOUTH_FLAP_MIN, _MOUTH_FLAP_MAX
-                )
-        else:
-            self._mouth_target = 0.0
+                self._mouth_target = self._rng.uniform(0.0, cap)
+            self._mouth_current = smooth_toward(
+                self._mouth_current,
+                self._mouth_target,
+                dt,
+                DEFAULT_ATTACK_S,
+                DEFAULT_RELEASE_S,
+            )
+            return min(cap, self._mouth_current)
 
-        alpha = (
-            _MOUTH_ATTACK
-            if self._mouth_target > self._mouth_current
-            else _MOUTH_RELEASE
+        # Not speaking, or no audio: release to exactly zero and stop.
+        self._mouth_target = 0.0
+        self._mouth_shaper.update(None, dt, set(self._expressions))
+        self._mouth_current = smooth_toward(
+            self._mouth_current,
+            0.0,
+            dt,
+            DEFAULT_ATTACK_S,
+            DEFAULT_RELEASE_S,
         )
-        self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
-        if not self._speaking and self._mouth_current < 1e-3:
+        if self._mouth_current < 1e-3:
             self._mouth_current = 0.0
             return None
         return self._mouth_current
@@ -1428,10 +1482,16 @@ class VrmRenderer:
         self._liveliness = _clamp(float(value), 0.0, 1.0)
         self._director.set_liveliness(self._liveliness)
 
-    def note_speech_start(self, text: str = "") -> None:
+    def note_speech_start(
+        self, text: str = "", started_at: float | None = None
+    ) -> None:
         self._interrupt_idle_clip()
         self._speaking = True
-        self._speech_started_at = self._clock()
+        # Step 16d: prefer the real audio-start timestamp captured by the
+        # playback thread; fall back to "now" for previews and older callers.
+        self._speech_started_at = (
+            self._clock() if started_at is None else float(started_at)
+        )
         if not self._director_enabled or self._behavior_state is None:
             return
         state = self._behavior_state
@@ -1451,6 +1511,8 @@ class VrmRenderer:
         self._mouth_env = list(env)
         self._mouth_frame_ms = float(frame_ms)
         self._mouth_duration_ms = 0.0
+        self._mouth_audio_without_envelope = False
+        self._mouth_shaper.reset()
         if not self._lip_sync_enabled:
             return
         if not self._mouth_env or self._mouth_frame_ms <= 0.0:
@@ -1462,10 +1524,13 @@ class VrmRenderer:
             len(self._mouth_env) * self._mouth_frame_ms
         )
 
-    def clear_mouth_envelope(self) -> None:
+    def clear_mouth_envelope(self, has_audio: bool = False) -> None:
         self._mouth_env = []
         self._mouth_frame_ms = 0.0
         self._mouth_duration_ms = 0.0
+        # has_audio=True means the sentence played sound but no envelope could
+        # be decoded; that is the only case that may keep the capped flap.
+        self._mouth_audio_without_envelope = bool(has_audio)
         self._lip.clear()
 
     def apply_body_actions(
@@ -1570,6 +1635,17 @@ class VrmRenderer:
             expression_layer=self._mood_expr_current,
         )
         pose_dict = pose.to_dict()
+        # Step 16d: add the deterministic viseme blend on top of the mapped aa
+        # weight.  The shaper already bounded aa + viseme by mouth_max.
+        if self._mouth_visemes:
+            expressions = pose_dict.setdefault("expressions", {})
+            for name, weight in self._mouth_visemes.items():
+                if name in self._expressions and weight > 0.0:
+                    expressions[name] = _clamp(
+                        float(expressions.get(name, 0.0)) + float(weight),
+                        0.0,
+                        1.0,
+                    )
         payload = (add, over, pose_dict)
         if self._last_intent_payload == payload:
             return
