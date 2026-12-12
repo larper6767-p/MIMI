@@ -68,6 +68,147 @@
         "curious",
         "head"
       ]
+    },
+    {
+      "name": "wave_big",
+      "file": "wave_big.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "wave",
+        "hello",
+        "greeting",
+        "big"
+      ]
+    },
+    {
+      "name": "point_forward",
+      "file": "point_forward.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "point",
+        "there",
+        "direction"
+      ]
+    },
+    {
+      "name": "shrug",
+      "file": "shrug.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "shrug",
+        "idk",
+        "maybe"
+      ]
+    },
+    {
+      "name": "hands_open_explain",
+      "file": "hands_open_explain.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "explain",
+        "open_hands",
+        "offer"
+      ]
+    },
+    {
+      "name": "think_chin",
+      "file": "think_chin.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "think",
+        "hmm",
+        "ponder"
+      ]
+    },
+    {
+      "name": "cheer",
+      "file": "cheer.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "cheer",
+        "yay",
+        "celebrate"
+      ]
+    },
+    {
+      "name": "hug_self",
+      "file": "hug_self.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "hug",
+        "arms_crossed",
+        "self_soothe"
+      ]
+    },
+    {
+      "name": "counting_fingers",
+      "file": "counting_fingers.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "count",
+        "counting",
+        "numbers"
+      ]
+    },
+    {
+      "name": "heart_hands",
+      "file": "heart_hands.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "heart",
+        "love"
+      ]
+    },
+    {
+      "name": "talking_1",
+      "file": "talking_1.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "talking",
+        "talk"
+      ]
+    },
+    {
+      "name": "talking_2",
+      "file": "talking_2.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "talking",
+        "talk"
+      ]
+    },
+    {
+      "name": "talking_3",
+      "file": "talking_3.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "talking",
+        "talk"
+      ]
     }
   ]
 }

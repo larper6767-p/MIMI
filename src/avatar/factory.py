@@ -277,6 +277,19 @@ def _build_vrm(
             ),
             idle_clip_min_s=float(vrm_cfg.get("idle_clip_min_s", 12.0)),
             idle_clip_max_s=float(vrm_cfg.get("idle_clip_max_s", 30.0)),
+            talking_gestures_enabled=bool(
+                vrm_cfg.get("talking_gestures_enabled", True)
+            ),
+            talking_gesture_min_s=float(
+                vrm_cfg.get("talking_gesture_min_s", 3.0)
+            ),
+            talking_gesture_max_s=float(
+                vrm_cfg.get("talking_gesture_max_s", 8.0)
+            ),
+            talking_gesture_gain=float(
+                vrm_cfg.get("talking_gesture_gain", 1.0)
+            ),
+            hand_poses_path=vrm_cfg.get("hand_poses_path"),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

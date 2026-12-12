@@ -128,9 +128,11 @@ class FakeVrmWidget:
         additive: dict[str, float] | None = None,
         override: dict[str, float] | None = None,
         pose: dict[str, Any] | None = None,
+        hand_pose: dict[str, Any] | None = None,
     ) -> None:
         self._record(
-            "set_intents", additive=additive, override=override, pose=pose
+            "set_intents", additive=additive, override=override, pose=pose,
+            hand_pose=hand_pose,
         )
 
     def set_mood(self, mood: str) -> None:

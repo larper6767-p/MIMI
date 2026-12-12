@@ -66,6 +66,10 @@
     "mouth_max": 0.55,
     "mouth_gain": 1.0,
     "mouth_floor": 0.0,
-    "lip_sync_offset_ms": 0.0
+    "lip_sync_offset_ms": 0.0,
+    "talking_gestures_enabled": true,
+    "talking_gesture_min_s": 3.0,
+    "talking_gesture_max_s": 8.0,
+    "talking_gesture_gain": 1.0
   }
 }

@@ -333,6 +333,13 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
             name for name in gesture_names
             if action_available(ba.gestures.get(name), caps)
         ]
+    else:
+        # Step 16e: motion-gated gestures (VRM clips) cannot be confirmed
+        # without caps, so leave them out of the legacy prompt.
+        gesture_names = [
+            name for name in gesture_names
+            if not action_motion_requires(ba.gestures.get(name))
+        ]
     moods  = ", ".join(mood_names) or "(none enabled)"
     fx     = ", ".join(fx_names) or "(none enabled)"
     looks  = ", ".join(look_names) or "(none enabled)"
@@ -398,6 +405,11 @@ def _parse_bracket(raw: str, ba: BodyActions) -> Optional[Tag]:
         kind, _, val = s.partition(":")
         kind = kind.strip().lower()
         val = val.strip()
+        # Step 16e: [count:3] is the counting gesture (the clip shows 1-2-3).
+        if kind == "count":
+            if val.isdigit() and "count" in ba.gestures:
+                return Tag("gesture", "count", raw)
+            return None
         if kind not in _KINDS:
             return None                       # unknown kind -> dropped silently
         if kind == "mood":
@@ -417,6 +429,9 @@ def _parse_bracket(raw: str, ba: BodyActions) -> Optional[Tag]:
         if kind == "gesture" and val.lower() == "wink":
             side = ba.resolve_wink(None)
             return Tag("wink", side, raw) if side else None
+        # Step 16e: [count:3] is a shortcut for the counting gesture.
+        if kind == "gesture" and val.isdigit() and "count" in pool:
+            val = "count"
         cfg = pool.get(val.lower())
         if cfg is None or not cfg.get("enabled", True):
             return None                       # unknown/disabled -> dropped
@@ -527,6 +542,16 @@ def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
     return intents, expression_any
 
 
+def action_motion_requires(cfg: Optional[Dict]) -> List[str]:
+    """Return the clip/motion names an action needs, if it is motion-gated."""
+    if not isinstance(cfg, dict):
+        return []
+    explicit = cfg.get("requires")
+    if not isinstance(explicit, dict):
+        return []
+    return _as_list(explicit.get("motion_any"))
+
+
 def action_available(cfg: Optional[Dict], caps) -> bool:
     """Whether an action's requirements are met by this renderer.
 
@@ -538,11 +563,23 @@ def action_available(cfg: Optional[Dict], caps) -> bool:
     registered ``blush`` expression, while a VRM model exposes it only as an
     expression.  An action with no requirements at all stays available for
     backwards compatibility.
+
+    ``motion_any`` (Step 16e) gates a gesture on a VRMA clip name or tag
+    reported in ``caps.gestures``.  With no caps we cannot know whether the
+    clip exists, so a motion-gated action is hidden: that keeps the legacy
+    ``caps=None`` prompt byte-identical.
     """
     if cfg is None:
         return False
+    motion_any = action_motion_requires(cfg)
+    if motion_any and caps is None:
+        return False
     if caps is None:
         return True
+    if motion_any:
+        available_motions = getattr(caps, "gestures", set()) or set()
+        if not any(name in available_motions for name in motion_any):
+            return False
     intents, expression_any = action_requires(cfg)
     if not intents and not expression_any:
         return True
