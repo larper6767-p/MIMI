@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "name": "Explain",
+  "tags": [
+    "explain",
+    "present",
+    "teach"
+  ],
+  "description": "One palm forward, weight on one leg, head slightly turned to the listener.",
+  "when_to_use": "Use while walking someone through an idea or pointing out a detail.",
+  "joints": {
+    "head.yaw": 8.0,
+    "head.roll": 3.0,
+    "neck.yaw": 4.0,
+    "chest.twist": 9.0,
+    "spine.twist": 5.0,
+    "hips.shift": 5.0,
+    "rightArm.raise": 40.0,
+    "rightArm.forward": 62.0,
+    "rightForearm.bend": 68.0,
+    "rightWrist.bend": 18.0,
+    "rightWrist.twist": -12.0,
+    "leftArm.raise": 14.0,
+    "leftArm.forward": 24.0,
+    "leftForearm.bend": 48.0,
+    "leftWrist.bend": 8.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "open"
+  },
+  "expressions": {
+    "happy": 0.25
+  },
+  "gaze": {
+    "yaw": 0.1,
+    "pitch": 0.0
+  }
+}

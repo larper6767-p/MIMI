@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "Shrug",
+  "tags": [
+    "shrug",
+    "unsure",
+    "dunno"
+  ],
+  "description": "Shoulders up, elbows bent, palms turned up.",
+  "when_to_use": "Use for uncertainty, a good-natured 'I don't know', or deflecting a question.",
+  "joints": {
+    "leftShoulder.raise": 20.0,
+    "rightShoulder.raise": 20.0,
+    "leftArm.raise": 16.0,
+    "leftArm.forward": 28.0,
+    "leftForearm.bend": 76.0,
+    "leftWrist.twist": 43.0,
+    "rightArm.raise": 16.0,
+    "rightArm.forward": 28.0,
+    "rightForearm.bend": 76.0,
+    "rightWrist.twist": -43.0,
+    "head.roll": 5.0,
+    "chest.lean": -3.0
+  },
+  "hands": {
+    "left": "open",
+    "right": "open"
+  },
+  "expressions": {
+    "relaxed": 0.3,
+    "surprised": 0.15
+  },
+  "gaze": {
+    "yaw": 0.0,
+    "pitch": 0.1
+  }
+}

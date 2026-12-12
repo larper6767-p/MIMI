@@ -8,7 +8,7 @@ bridge, and translates the pure-Python protocol into signals.  ``VrmRenderer``
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -245,6 +245,34 @@ class VrmWidget(QWebEngineView):
     def stop_clip(self) -> None:
         """Fade out the active VRMA clip."""
         self._send(Command.create("stop_clip"))
+
+    def play_pose_timeline(
+        self,
+        keys: Sequence[Mapping[str, Any]],
+        *,
+        loops: int = 1,
+        speed: float = 1.0,
+        fade_in_ms: float = 250.0,
+        fade_out_ms: float = 250.0,
+        max_speed: float = 540.0,
+        name: str = "",
+    ) -> None:
+        """Send expanded pose keys (relative bone degrees) to the page."""
+        payload: dict[str, Any] = {
+            "keys": [dict(key) for key in keys],
+            "loops": int(loops),
+            "speed": float(speed),
+            "fade_in_ms": float(fade_in_ms),
+            "fade_out_ms": float(fade_out_ms),
+            "max_speed": float(max_speed),
+        }
+        if name:
+            payload["name"] = str(name)
+        self._send(Command.create("play_pose_timeline", **payload))
+
+    def stop_pose(self, *, immediate: bool = False) -> None:
+        """Fade out (or immediately clear) the pose timeline layer."""
+        self._send(Command.create("stop_pose", immediate=bool(immediate)))
 
     def set_view(
         self,

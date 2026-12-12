@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "name": "Count one-two-three",
+  "tags": [
+    "count",
+    "counting",
+    "numbers",
+    "explain"
+  ],
+  "description": "Right hand counts one, two, three with the fingers.",
+  "when_to_use": "Use when enumerating points, counting items, or ticking off a list.",
+  "duration": 2.4,
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "One",
+        "tags": [
+          "count"
+        ],
+        "description": "Index finger up.",
+        "when_to_use": "Counting.",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "point"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Two",
+        "tags": [
+          "count"
+        ],
+        "description": "Index and middle up.",
+        "when_to_use": "Counting.",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": 3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "peace"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Three",
+        "tags": [
+          "count"
+        ],
+        "description": "Index, middle and ring up.",
+        "when_to_use": "Counting.",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": -2.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "three"
+        },
+        "expressions": {
+          "happy": 0.3
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "ease": "ease_in",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [
+          "count"
+        ],
+        "description": "Hand returns.",
+        "when_to_use": "Counting.",
+        "joints": {
+          "rightArm.raise": 6.0,
+          "rightArm.forward": 8.0,
+          "rightForearm.bend": 16.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

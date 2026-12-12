@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Think",
+  "tags": [
+    "think",
+    "pensive",
+    "considering"
+  ],
+  "description": "Head tilted, eyes up, right hand lifted toward the chin.",
+  "when_to_use": "Use when she is considering a question, remembering something, or buying time before answering.",
+  "joints": {
+    "head.pitch": 6.0,
+    "head.roll": -9.0,
+    "head.yaw": -6.0,
+    "neck.pitch": 3.0,
+    "chest.twist": -4.0,
+    "rightArm.raise": 55.0,
+    "rightArm.forward": 60.0,
+    "rightArm.twist": -8.0,
+    "rightForearm.bend": 130.0,
+    "rightWrist.bend": 12.0,
+    "rightWrist.twist": -8.0,
+    "hips.shift": 4.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "relaxed"
+  },
+  "expressions": {
+    "relaxed": 0.25
+  },
+  "gaze": {
+    "yaw": -0.15,
+    "pitch": 0.25
+  }
+}

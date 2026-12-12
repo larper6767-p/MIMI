@@ -25,6 +25,12 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from avatar.renderer import AvatarRenderer, Capabilities
 from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
+from avatar.body_spec import (
+    BodySpecError,
+    load_body_spec,
+    pose_to_bone_degrees,
+    validate_timeline,
+)
 from avatar.vrm_moods import (
     DEFAULT_MOODS_PATH,
     MoodSpec,
@@ -305,6 +311,7 @@ class VrmRenderer:
         mouth_release_s: float = DEFAULT_RELEASE_S,
         hand_poses_path: str | Path | None = None,
         hand_pose: str = "relaxed",
+        body_spec_path: str | Path | None = None,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -461,6 +468,14 @@ class VrmRenderer:
             else None
         )
         self._hand_pose_frame: dict[str, dict[str, float]] = {}
+
+        # Step 17: semantic body spec + pose timeline validation.
+        try:
+            self._body_spec = load_body_spec(body_spec_path)
+        except BodySpecError as exc:
+            logger.warning("[vrm] body spec unavailable: %s", exc)
+            self._body_spec = None
+        self._active_pose_name: str = ""
 
         # Cursor gaze target/current, normalised -1..1, eased like Live2D.
         self._cursor_x: float = 0.0
@@ -1814,6 +1829,7 @@ class VrmRenderer:
         self._last_touch_at = float(self._clock())
         self._interrupt_idle_clip()
         self._interrupt_talking_clip()
+        self.stop_pose()
         clip = self.clip_for_tag(str(name))
         if clip is not None and self.play_motion(clip.name, 1):
             return
@@ -1866,6 +1882,86 @@ class VrmRenderer:
 
     def motion_names(self) -> list[str]:
         return [clip.name for clip in self._clips]
+
+    def play_pose_timeline(
+        self,
+        timeline: Any,
+        *,
+        loops: int = 1,
+        speed: float = 1.0,
+        fade_in_ms: float = 250.0,
+        fade_out_ms: float = 250.0,
+        name: str = "",
+    ) -> bool:
+        """Validate a semantic timeline and send browser-ready bone keys.
+
+        Poses are relative to the rest pose.  Python expands the semantic
+        controls and hand poses once, so the page only interpolates degrees and
+        the Studio and pet share exactly the same numbers.
+        """
+        if self._body_spec is None:
+            logger.debug("[vrm] play_pose_timeline: body spec unavailable")
+            return False
+        play = getattr(self._widget, "play_pose_timeline", None)
+        if not callable(play):
+            logger.debug("[vrm] widget does not support pose timelines")
+            return False
+        expressions = set(self._expressions) if self._loaded_caps is not None else None
+        clean, warnings = validate_timeline(
+            timeline,
+            self._body_spec,
+            expressions=expressions,
+            hand_library=self._hand_library,
+        )
+        for warning in warnings:
+            logger.debug("[vrm] pose timeline: %s", warning)
+        keys = []
+        for key in clean.get("keys", []):
+            pose = key.get("pose") or {}
+            bones = pose_to_bone_degrees(
+                pose,
+                self._body_spec,
+                hand_library=self._hand_library,
+                available=self._humanoid_bones or None,
+            )
+            keys.append(
+                {
+                    "t": float(key.get("t", 0.0)),
+                    "ease": str(key.get("ease", "smooth")),
+                    "bones": bones,
+                    "expressions": dict(pose.get("expressions") or {}),
+                    "gaze": dict(pose.get("gaze") or {}),
+                }
+            )
+        if not keys:
+            return False
+        try:
+            play(
+                keys,
+                loops=max(0, int(loops)),
+                speed=max(0.05, float(speed)),
+                fade_in_ms=max(0.0, float(fade_in_ms)),
+                fade_out_ms=max(0.0, float(fade_out_ms)),
+                max_speed=float(self._body_spec.get("max_speed_deg_s", 540.0)),
+                name=str(name or clean.get("name") or ""),
+            )
+        except (AttributeError, TypeError, ValueError) as exc:
+            logger.warning("[vrm] play_pose_timeline failed: %s", exc)
+            return False
+        self._active_pose_name = str(name or clean.get("name") or "")
+        return True
+
+    def stop_pose(self, *, immediate: bool = False) -> None:
+        stop = getattr(self._widget, "stop_pose", None)
+        if callable(stop):
+            try:
+                stop(immediate=bool(immediate))
+            except (AttributeError, TypeError):
+                pass
+        self._active_pose_name = ""
+
+    def pose_is_playing(self) -> bool:
+        return bool(self._active_pose_name)
 
     def clip_for_tag(self, tag: str) -> VrmClip | None:
         """Return the first manifest clip matching a gesture/touch tag."""
