@@ -227,13 +227,21 @@ def test_mouth_follows_the_stored_envelope_and_closes_after_it():
     renderer._tick()
     frame = _latest(widget)
     mouth = float(frame["override"]["mouth.open"])
-    assert mouth > 0.3
-    assert frame["pose"]["expressions"]["aa"] == pytest.approx(mouth)
-    assert frame["pose"]["expressions"]["happy"] == pytest.approx(0.8)
+    expressions = frame["pose"]["expressions"]
+    viseme = next(
+        (w for n, w in expressions.items() if n in {"oh", "ou", "ih", "ee"}),
+        0.0,
+    )
+    # aa carries the main weight and a second shape is blended on top.
+    assert mouth + viseme > 0.3
+    assert expressions["aa"] == pytest.approx(mouth)
+    assert expressions["happy"] == pytest.approx(0.8)
 
-    # Past the end of the 700 ms envelope the mouth closes instead of sticking.
-    clock.advance(0.6)
-    renderer._tick()
+    # Past the end of the 700 ms envelope the mouth releases to exactly zero
+    # instead of sticking (dt-scaled release, so it takes a few ticks).
+    for _ in range(10):
+        clock.advance(0.1)
+        renderer._tick()
     frame = _latest(widget)
     assert frame["override"]["mouth.open"] == pytest.approx(0.0)
     assert frame["pose"]["expressions"]["aa"] == pytest.approx(0.0)
@@ -376,7 +384,7 @@ def test_wink_holds_one_eye_closed_while_the_other_blinks():
     assert min(right_values[4:]) == pytest.approx(1.0)
 
 
-def test_mouth_flap_fallback_when_lip_sync_is_off():
+def test_no_mouth_flap_when_lip_sync_is_off():
     renderer, widget, clock = _make_renderer(
         behavior_director_enabled=False,
         idle_enabled=False,
@@ -389,7 +397,8 @@ def test_mouth_flap_fallback_when_lip_sync_is_off():
         renderer._tick()
         override = _latest(widget)["override"] or {}
         mouth_values.append(float(override.get("mouth.open", 0.0)))
-    assert max(mouth_values) > 0.05
+    # Step 16d: no envelope and no audio-driven flap when lip sync is off.
+    assert max(mouth_values) == 0.0
 
 
 def test_lip_sync_offset_shifts_mouth_timing():

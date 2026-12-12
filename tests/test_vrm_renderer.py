@@ -974,3 +974,98 @@ def test_mimi2_expressions_are_only_presets():
         f"MIMI2 has unexpected custom expressions: {custom}. "
         "Update the preset list in this test."
     )
+
+
+# ── Step 16d: VRM mouth shaping ───────────────────────────────────────────────
+
+
+def _mouth_renderer(clock, **kwargs):
+    renderer, widget = _make_renderer(clock=clock, **kwargs)
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    return renderer, widget
+
+
+def test_no_flap_when_tts_failed_or_no_audio():
+    now = [0.0]
+    renderer, _ = _mouth_renderer(lambda: now[0])
+    renderer._speaking = True
+    renderer._mouth_audio_without_envelope = False
+    values = []
+    for _ in range(90):
+        now[0] += 1 / 30
+        values.append(renderer._mouth_value(1 / 30, now[0]))
+    # The old path flapped 0.5..0.92 here; now the mouth stays shut.
+    assert all(v is None or v == 0.0 for v in values)
+    assert renderer._mouth_current == 0.0
+
+
+def test_flap_only_for_audio_without_an_envelope_and_capped():
+    now = [0.0]
+    renderer, _ = _mouth_renderer(lambda: now[0], mouth_max=0.55)
+    renderer._speaking = True
+    renderer._mouth_audio_without_envelope = True
+    values = []
+    for _ in range(120):
+        now[0] += 1 / 30
+        values.append(renderer._mouth_value(1 / 30, now[0]))
+    assert max(values) > 0.0
+    assert max(values) <= 0.55 + 1e-9
+
+
+def test_envelope_drives_capped_mouth_and_visemes():
+    now = [100.0]
+    renderer, _ = _mouth_renderer(lambda: now[0], mouth_max=0.55)
+    renderer._speaking = True
+    renderer.note_speech_start("hello", started_at=100.0)
+    renderer.set_mouth_envelope([1.0] * 30, 33.0)
+    values = []
+    for _ in range(20):
+        now[0] += 1 / 30
+        values.append(renderer._mouth_value(1 / 30, now[0]))
+    assert max(values) <= 0.55 + 1e-9
+    assert max(values) > 0.2
+    # MIMI2 has oh/ou/ih/ee, so a non-aa viseme is blended in.
+    assert renderer._mouth_visemes
+    name, weight = next(iter(renderer._mouth_visemes.items()))
+    assert name in {"oh", "ou", "ih", "ee"}
+    assert weight > 0.0
+
+
+def test_mouth_closes_after_the_envelope_ends():
+    now = [100.0]
+    renderer, _ = _mouth_renderer(lambda: now[0])
+    renderer._speaking = True
+    renderer.note_speech_start("hi", started_at=100.0)
+    renderer.set_mouth_envelope([1.0] * 5, 33.0)
+    for _ in range(40):
+        now[0] += 1 / 30
+        renderer._mouth_value(1 / 30, now[0])
+    assert renderer._mouth_current == 0.0
+
+
+def test_viseme_weights_are_added_to_the_pose():
+    now = [0.0]
+    renderer, widget = _mouth_renderer(lambda: now[0])
+    renderer._mouth_visemes = {"oh": 0.12}
+    renderer.set_intents({}, {"mouth.open": 0.3})
+    call = [c for c in widget.calls if c[0] == "set_intents"][-1]
+    pose = call[2]["pose"]
+    assert pose["expressions"]["oh"] == pytest.approx(0.12)
+
+
+def test_viseme_is_skipped_when_the_model_lacks_it():
+    now = [0.0]
+    renderer, widget = _mouth_renderer(lambda: now[0])
+    renderer._expressions = ["aa"]
+    renderer._mouth_visemes = {"oh": 0.12}
+    renderer.set_intents({}, {"mouth.open": 0.3})
+    call = [c for c in widget.calls if c[0] == "set_intents"][-1]
+    assert "oh" not in call[2]["pose"].get("expressions", {})
+
+
+def test_speech_start_can_use_the_audio_thread_clock():
+    now = [500.0]
+    renderer, _ = _mouth_renderer(lambda: now[0])
+    renderer.note_speech_start("x", started_at=123.5)
+    assert renderer._speech_started_at == 123.5

@@ -5,6 +5,31 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16d: lip sync quality
+
+The VRM mouth now follows the voice with a narrower, steadier shape instead of
+flapping wide.
+
+- Measured a real recorded WAV (`assets/sfx/giggle_1.wav`) and a
+  syllable-modulated stand-in voice through `build_envelope`: the old path
+  peaked at 0.76/0.90 (30/60 fps) with 2.0/2.9 jitter per second; the new VRM
+  shaper peaks at 0.36/0.33 with 0.96/0.97 jitter.  For the longer speech-like
+  signal: max 0.92/0.97 -> 0.43/0.39, jitter 3.2/4.8 -> 1.6/1.7.
+- `avatar/vrm_lipsync.py` is VRM-only and pure: `vrm.mouth_max` (0.55),
+  `vrm.mouth_gain` (1.0), `vrm.mouth_floor` (0) and dt-scaled attack/release.
+  Silence is exactly 0; the documented worst single-tick change is 0.25.
+- The viseme blend is deterministic from the gated loudness band and only uses
+  `oh`/`ou`/`ih`/`ee` when the model has them; `aa + viseme <= mouth_max`.
+- The mouth clock now starts at the real playback time from the audio thread,
+  and `vrm.lip_sync_offset_ms` (0 by default, can be negative) tunes residual
+  latency.  `EVELYN_LIP_LOG=1` logs the GUI queue lag per sentence.
+- No more random flap when TTS failed or no audio exists; the capped flap is
+  kept only for real audio without a decodable envelope.
+- The shared Live2D lip-sync module and its golden tests are unchanged.
+- Perf unchanged: 48 FPS, 0 long tasks, 0 bounds recomputes in the Chromium
+  probe (the same probe measured 48 FPS before this change; this display idles
+  at ~48 in the headed browser).
+
 ## 2026-12 - VRM Phase 2, Step 16c: view controls and head-yaw diagnosis
 
 VRM view control now covers pan, cursor-anchored zoom, body presets, and a full

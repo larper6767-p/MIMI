@@ -322,6 +322,8 @@ _BREATH_PAUSE_HOLD = _CFG_COMMON.get("breath_pause_hold", [1.0, 1.5])
 # tunes audio-vs-mouth timing (positive = mouth lags audio) in milliseconds.
 _LIP_SYNC_ENABLED = bool(_CFG_COMMON.get("lip_sync_enabled", True))
 _LIP_SYNC_OFFSET_MS = float(_CFG_COMMON.get("lip_sync_offset_ms", 0.0))
+# One-line-per-sentence timing log for tuning VRM lip sync.
+_LIP_LOG = os.environ.get("EVELYN_LIP_LOG", "").strip() == "1"
 
 RELATIONSHIP_FILE = ROOT / "state" / "relationship.json"
 
@@ -2482,16 +2484,35 @@ class Pet(QWidget):
         rather than at generation time, the tags are applied to the Live2D model
         (look/gesture/wink/fx/clear), and the lip-sync envelope is installed so
         the mouth tracks the actual speech."""
-        if len(payload) >= 6:
+        if len(payload) >= 8:
+            gen, text, tags, envelope, frame_ms, t0, played_at, has_audio = payload
+        elif len(payload) >= 6:
             gen, text, tags, envelope, frame_ms, t0 = payload
+            played_at, has_audio = None, bool(envelope)
         else:
             gen, text, tags = payload
-            envelope, frame_ms, t0 = None, None, None
+            envelope, frame_ms, t0, played_at, has_audio = (
+                None, None, None, None, False,
+            )
         # 2c: each spoken sentence's audio start triggers a small speaking nod
         # (scaled by arousal + liveliness inside the widget).  Fires in the GUI
         # thread at playback start, including for the plain (no-tag) path.
         if self._use_live2d and hasattr(self.face, "note_speech_start"):
-            self.face.note_speech_start(text or "")
+            if self._is_vrm():
+                # Step 16d: start the mouth clock at the real playback start
+                # (captured in the audio thread), not at GUI reveal time.
+                self.face.note_speech_start(text or "", started_at=played_at)
+            else:
+                self.face.note_speech_start(text or "")
+        if self._is_vrm() and played_at is not None:
+            # One line per sentence so a real run can be used to tune
+            # vrm.lip_sync_offset_ms.  INFO when EVELYN_LIP_LOG=1, else DEBUG.
+            gui_lag_ms = (time.monotonic() - played_at) * 1000.0
+            logger.log(
+                logging.INFO if _LIP_LOG else logging.DEBUG,
+                "[lip] audio_start=%.3f gui_lag_ms=%.1f envelope=%s has_audio=%s",
+                played_at, gui_lag_ms, bool(envelope), bool(has_audio),
+            )
         # Phase 4a: install the decoded loudness envelope so _tick_mouth tracks
         # speech instead of the random flap.  Only when live2d + lip sync is on.
         if (self._use_live2d and envelope
@@ -2500,7 +2521,10 @@ class Pet(QWidget):
         elif (self._use_live2d and hasattr(self.face, "clear_mouth_envelope")):
             # No envelope for this clip (decode failed/idle) — drop any leftover
             # so the previous clip's timing never reapplies.
-            self.face.clear_mouth_envelope()
+            if self._is_vrm():
+                self.face.clear_mouth_envelope(has_audio=bool(has_audio))
+            else:
+                self.face.clear_mouth_envelope()
         if _BODY_CONTROL:
             # Bubble text reveals when the sentence's audio starts.
             if text:
@@ -3753,8 +3777,11 @@ def main():
     # audio start, and the tags drive the Live2D model.  The gen check in Speaker
     # discards interrupted generations.
     companion.speaker.on_sentence_start = (
-        lambda gen, text, mood, tags, envelope=None, frame_ms=None, t0=None:
-            bus.body.emit((gen, text, tags, envelope, frame_ms, t0))
+        lambda gen, text, mood, tags, envelope=None, frame_ms=None, t0=None,
+        played_at=None, has_audio=True:
+            bus.body.emit(
+                (gen, text, tags, envelope, frame_ms, t0, played_at, has_audio)
+            )
     )
     bus.body.connect(pet.on_body)
 
