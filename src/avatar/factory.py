@@ -242,7 +242,15 @@ def _build_vrm(
                 max_body_drift=float(budget_cfg.get("max_body_drift", 2.0)),
             ),
             lip_sync_enabled=bool(common.get("lip_sync_enabled", True)),
-            lip_sync_offset_ms=float(common.get("lip_sync_offset_ms", 0.0)),
+            lip_sync_offset_ms=float(
+                vrm_cfg.get(
+                    "lip_sync_offset_ms",
+                    common.get("lip_sync_offset_ms", 0.0),
+                )
+            ),
+            mouth_max=float(vrm_cfg.get("mouth_max", 0.55)),
+            mouth_gain=float(vrm_cfg.get("mouth_gain", 1.0)),
+            mouth_floor=float(vrm_cfg.get("mouth_floor", 0.0)),
             breath_pause_enabled=bool(common.get("breath_pause_enabled", True)),
             breath_pause_every=tuple(
                 common.get("breath_pause_every", (40.0, 90.0))

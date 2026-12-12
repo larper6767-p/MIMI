@@ -62,6 +62,10 @@
     },
     "idle_clips_enabled": true,
     "idle_clip_min_s": 12.0,
-    "idle_clip_max_s": 30.0
+    "idle_clip_max_s": 30.0,
+    "mouth_max": 0.55,
+    "mouth_gain": 1.0,
+    "mouth_floor": 0.0,
+    "lip_sync_offset_ms": 0.0
   }
 }

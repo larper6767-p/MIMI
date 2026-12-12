@@ -476,6 +476,27 @@ Step 16c VRM view controls and head-yaw diagnosis:
   0 long tasks, 0 bounds recomputes, apply ~0.08 ms, `vrm.update` ~0.5 ms,
   render ~0.9 ms per frame.
 
+Step 16d VRM lip sync:
+
+- `avatar/vrm_lipsync.py` is the VRM-only mouth shaper; the shared Live2D
+  `lipsync.py` path and its goldens are untouched.  It applies a hard cap
+  (`vrm.mouth_max`, default 0.55), a noise gate (`vrm.mouth_floor`, default 0),
+  a gain (`vrm.mouth_gain`, default 1) and dt-scaled attack/release time
+  constants, so 30 and 60 fps produce the same series within half a tick.
+- Silence closes to exactly 0 (a 0.004 snap) instead of resting at Live2D's
+  `min_open` 0.12.  The documented worst-case single-tick change is 0.25.
+- A deterministic viseme is blended on top of `aa`: the gated loudness band
+  picks `oh`, `ou`, `ih` or `ee` from a fixed cycle, skipping shapes the model
+  does not have.  `aa + viseme <= mouth_max`.
+- The mouth clock starts at `time.monotonic()` taken in the playback thread
+  right after `pygame.mixer.music.play()`, not at bubble reveal, and
+  `vrm.lip_sync_offset_ms` (default 0, may be negative) tunes the residual
+  device latency.  When absent, `common.lip_sync_offset_ms` applies instead.
+  `EVELYN_LIP_LOG=1` logs one line per sentence with the GUI queue lag.
+- A sentence with no envelope keeps a capped random flap **only** when real
+  audio played; a failed TTS, a cue part, or lip sync disabled keeps the mouth
+  closed.
+
 ---
 
 ## Startup sequence
