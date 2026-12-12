@@ -14,6 +14,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import {
+  VRMAnimationLoaderPlugin,
+  createVRMAnimationClip,
+} from '@pixiv/three-vrm-animation';
 
 const canvas = document.getElementById('vrm-canvas');
 const pageParams = new URLSearchParams(window.location.search);
@@ -45,6 +49,15 @@ let lastViewChangeAt = 0;
 let pendingProbe = null;
 let probeTimer = 0;
 const PROBE_DEBOUNCE_MS = 120;
+
+// Step 16: VRMA clips.  Clip data is model-independent and cached by name;
+// AnimationActions/Mixers are rebuilt for each loaded model.
+let animationMixer = null;
+let activeClipAction = null;
+let activeClipName = '';
+let clipFadeTimer = 0;
+const clipAnimations = new Map();
+const clipLoads = new Map();
 // Cached world-space bounds.  SkinnedMesh.computeBoundingBox() CPU-skins every
 // vertex, so it runs only once per load/rest-pose change; orbit/resize merely
 // re-project the cached corners.
@@ -132,7 +145,7 @@ function perfFlush(now) {
   for (const [type, count] of Object.entries(perfWindow.commands)) {
     commands[type] = +(count * 1000 / windowMs).toFixed(2);
   }
-  perfLog('frame', {
+  const summary = {
     fps: +(perfWindow.frames * 1000 / windowMs).toFixed(2),
     frames: perfWindow.frames,
     apply_pose_ms: +(perfWindow.applyMs / frames).toFixed(3),
@@ -150,7 +163,9 @@ function perfFlush(now) {
     canvas_css: [canvas.clientWidth, canvas.clientHeight],
     canvas_px: [canvas.width, canvas.height],
     gl_renderer: perfGlInfo ? perfGlInfo.renderer : '',
-  });
+  };
+  window.vrmPerfLatest = summary;
+  perfLog('frame', summary);
   perfWindow = emptyPerfWindow();
   perfWindow.started = now;
 }
@@ -244,6 +259,7 @@ scene.add(rimLight);
 
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
+loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
 let pendingSize = null;
 let sizeTimer = 0;
@@ -899,6 +915,18 @@ function disposeModel() {
   probeTimer = 0;
   intentPose = emptyIntentPose();
   activeIntentExpressions = new Set();
+  if (clipFadeTimer) {
+    clearTimeout(clipFadeTimer);
+    clipFadeTimer = 0;
+  }
+  if (animationMixer) {
+    animationMixer.removeEventListener('finished', onClipFinished);
+    animationMixer.stopAllAction();
+    animationMixer.uncacheRoot(vrm.scene);
+    animationMixer = null;
+  }
+  activeClipAction = null;
+  activeClipName = '';
   calibrationState = null;
   lastHit = null;
   modelBoundsCache = new THREE.Box3();
@@ -1105,6 +1133,57 @@ function applyRestPose(bones) {
   console.log('[vrm] rest pose stored:', applied, 'bones');
 }
 
+function applyLookAtAndExpressions(clearMissing = true) {
+  if (vrm.lookAt) {
+    vrm.lookAt.yaw = intentPose.look_at.yaw || 0;
+    vrm.lookAt.pitch = intentPose.look_at.pitch || 0;
+  }
+
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+  if (clearMissing) {
+    for (const name of activeIntentExpressions) {
+      manager.setValue(name, 0);
+    }
+  }
+  for (const [name, weight] of Object.entries(intentPose.expressions)) {
+    manager.setValue(name, weight);
+  }
+}
+
+function applyRestPoseBase() {
+  for (const [boneName, rest] of Object.entries(restPose)) {
+    try {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+      node.rotation.x = rest.x || 0;
+      node.rotation.y = rest.y || 0;
+      node.rotation.z = rest.z || 0;
+      node.rotation.order = 'XYZ';
+    } catch (err) {
+      // silent; already warned on first apply
+    }
+  }
+}
+
+const intentEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const intentQuat = new THREE.Quaternion();
+
+function applyIntentAdditive() {
+  for (const [boneName, offset] of Object.entries(intentPose.bones)) {
+    try {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+      intentEuler.set(offset.x || 0, offset.y || 0, offset.z || 0, 'XYZ');
+      intentQuat.setFromEuler(intentEuler);
+      node.quaternion.multiply(intentQuat);
+    } catch (err) {
+      // silent; already warned on first apply
+    }
+  }
+  applyLookAtAndExpressions(false);
+}
+
 function applyPoseFrame() {
   if (!vrm || !vrm.humanoid) return;
 
@@ -1126,21 +1205,138 @@ function applyPoseFrame() {
       // silent; already warned on first apply
     }
   }
+  applyLookAtAndExpressions(true);
+}
 
-  if (vrm.lookAt) {
-    vrm.lookAt.yaw = intentPose.look_at.yaw || 0;
-    vrm.lookAt.pitch = intentPose.look_at.pitch || 0;
+function applyAnimatedFrame(dt) {
+  if (!vrm || !vrm.humanoid) return;
+  // Order is deliberate: rest pose is the floor, the VRMA clip plays over it,
+  // and the director's procedural intents are added on top of the clip.
+  applyRestPoseBase();
+  if (animationMixer) animationMixer.update(dt);
+  applyIntentAdditive();
+}
+
+function loadClipAnimation(name, url) {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      url,
+      (gltf) => {
+        const animations = gltf.userData.vrmAnimations;
+        if (!animations || !animations.length) {
+          reject(new Error(`No VRMA animation found in ${url}`));
+          return;
+        }
+        clipAnimations.set(name, animations[0]);
+        resolve(animations[0]);
+      },
+      undefined,
+      (error) => reject(error || new Error(`Could not load ${url}`)),
+    );
+  });
+}
+
+function onClipFinished(event) {
+  if (!activeClipAction || event.action !== activeClipAction) return;
+  const name = activeClipName;
+  activeClipAction.fadeOut(0.25);
+  const finished = activeClipAction;
+  if (clipFadeTimer) clearTimeout(clipFadeTimer);
+  clipFadeTimer = window.setTimeout(() => {
+    clipFadeTimer = 0;
+    if (activeClipAction === finished) {
+      finished.stop();
+      activeClipAction = null;
+      activeClipName = '';
+    }
+  }, 300);
+  sendEvent('clip_finished', { name });
+}
+
+async function playClip(command) {
+  const name = String(command.name || '');
+  const loops = Math.max(0, Math.floor(Number(command.loops ?? 1)));
+  const url = resolveModelUrl(command.url || '');
+  if (!name || !url || !vrm) {
+    console.debug('[vrm] clip not started (missing name/url/model)', name);
+    return;
+  }
+  let animation = clipAnimations.get(name);
+  if (!animation) {
+    let pending = clipLoads.get(name);
+    if (!pending) {
+      pending = loadClipAnimation(name, url);
+      clipLoads.set(name, pending);
+    }
+    try {
+      animation = await pending;
+    } catch (err) {
+      clipLoads.delete(name);
+      reportError(`Could not load animation ${name}.`, String(err && err.message ? err.message : err));
+      return;
+    }
+  }
+  if (!vrm) return;
+
+  const missing = [];
+  for (const bone of animation.humanoidTracks.rotation.keys()) {
+    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.push(bone);
+  }
+  for (const bone of animation.humanoidTracks.translation.keys()) {
+    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.push(bone);
+  }
+  if (missing.length) {
+    console.debug(
+      '[vrm] clip', name, 'skips missing humanoid bones:', missing.join(', ')
+    );
   }
 
-  const manager = vrm.expressionManager;
-  if (manager) {
-    for (const name of activeIntentExpressions) {
-      manager.setValue(name, 0);
-    }
-    for (const [name, weight] of Object.entries(intentPose.expressions)) {
-      manager.setValue(name, weight);
-    }
+  const clip = createVRMAnimationClip(animation, vrm);
+  if (!clip || !clip.tracks.length) {
+    console.debug('[vrm] clip has no tracks usable by this model:', name);
+    return;
   }
+  if (!animationMixer) {
+    animationMixer = new THREE.AnimationMixer(vrm.scene);
+    animationMixer.addEventListener('finished', onClipFinished);
+  }
+  const action = animationMixer.clipAction(clip);
+  action.reset();
+  action.setEffectiveTimeScale(1);
+  action.setEffectiveWeight(1);
+  action.clampWhenFinished = true;
+  if (loops <= 1) action.setLoop(THREE.LoopOnce, 1);
+  else action.setLoop(THREE.LoopRepeat, loops);
+
+  if (activeClipAction && activeClipAction !== action) {
+    const previous = activeClipAction;
+    previous.fadeOut(0.25);
+    window.setTimeout(() => {
+      if (activeClipAction !== previous) previous.stop();
+    }, 300);
+  }
+  if (clipFadeTimer) {
+    clearTimeout(clipFadeTimer);
+    clipFadeTimer = 0;
+  }
+  activeClipAction = action;
+  activeClipName = name;
+  action.fadeIn(0.25).play();
+}
+
+function stopClip() {
+  const action = activeClipAction;
+  if (!action) return;
+  action.fadeOut(0.25);
+  if (clipFadeTimer) clearTimeout(clipFadeTimer);
+  clipFadeTimer = window.setTimeout(() => {
+    clipFadeTimer = 0;
+    if (activeClipAction === action) {
+      action.stop();
+      activeClipAction = null;
+      activeClipName = '';
+    }
+  }, 300);
 }
 
 function handleGesture(name, args) {
@@ -1239,6 +1435,12 @@ function handleCommand(raw) {
       setView(command.yaw, command.pitch, command.zoom);
       requestAnimationFrame(reportModelBounds);
       break;
+    case 'play_clip':
+      playClip(command);
+      break;
+    case 'stop_clip':
+      stopClip();
+      break;
     case 'set_perf':
       perfEnabled = Boolean(command.enabled);
       perfWindow = emptyPerfWindow();
@@ -1273,7 +1475,8 @@ function animate(now) {
   const dt = Math.min((now - lastFrameAt) / 1000.0, 0.1);
   lastFrameAt = now;
   const poseStart = perfEnabled ? performance.now() : 0;
-  applyPoseFrame();
+  if (activeClipAction) applyAnimatedFrame(dt);
+  else applyPoseFrame();
   const poseEnd = perfEnabled ? performance.now() : 0;
   if (vrm) vrm.update(dt);
   const updateEnd = perfEnabled ? performance.now() : 0;
@@ -1330,6 +1533,30 @@ window.vrmBoneScreenPoint = boneScreenPoint;
 window.vrmArmPoseSnapshot = armPoseSnapshot;
 window.vrmRaycast = raycastAt;
 window.vrmRaycastZoneAtBone = raycastZoneAtBone;
+window.vrmPlayClip = playClip;
+window.vrmStopClip = stopClip;
+window.vrmClipState = () => ({
+  name: activeClipName,
+  active: Boolean(activeClipAction),
+  weight: activeClipAction ? activeClipAction.getEffectiveWeight() : 0,
+  loaded: [...clipAnimations.keys()],
+});
+window.vrmClipTrackNames = (name) => {
+  const animation = clipAnimations.get(name);
+  if (!animation || !vrm) return [];
+  return createVRMAnimationClip(animation, vrm).tracks.map((track) => track.name);
+};
+window.vrmPauseClip = (paused) => {
+  if (activeClipAction) activeClipAction.paused = Boolean(paused);
+};
+window.vrmBoneQuaternion = (name) => {
+  const node = vrm && vrm.humanoid
+    ? vrm.humanoid.getNormalizedBoneNode(name)
+    : null;
+  return node
+    ? [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w]
+    : null;
+};
 window.vrmLastHit = null;
 
 sizeRenderer(window.innerWidth, window.innerHeight, true);

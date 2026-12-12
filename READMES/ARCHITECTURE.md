@@ -108,7 +108,7 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/vrm_models.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, validated user-model profiles, factory, nested config, VRM web protocol, Qt host and renderer |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/vrm_models.py`, `avatar/vrm_animations.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, validated user-model profiles, VRMA clip manifest, factory, nested config, VRM web protocol, Qt host and renderer |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
@@ -131,6 +131,7 @@ renderer-specific imports only when a renderer is requested.
 | `avatar/vrm_map.py` | Loads `config/avatar_maps/vrm.json` and translates intents to normalized-bone offsets, lookAt yaw/pitch, expression weights, and the auto-blink flag |
 | `avatar/vrm_moods.py` | Loads `config/vrm_moods.json` (Evelyn's mood vocabulary -> VRM presets plus non-eye intents), filters moods by loaded expressions, composes `clamp(mood + intent, 0, 1)`, and eases mood layers with Live2D's `1 - exp(-k*dt)` crossfade |
 | `avatar/vrm_models.py` | Trust boundary for user models: GLB magic/container and VRM extension validation, 200 MB limit, SHA-1 library import, calibration/licence profile JSON, recent-model state, and licence formatting.  Standard library only |
+| `avatar/vrm_animations.py` | Loads `assets/animations/manifest.json`, rejects non-redistributable licences, missing/escaping files, and duplicate clip names, and maps gesture/touch tags to clips.  Standard library only |
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
@@ -262,9 +263,10 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   the renderer stays offline.
 - `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
   and JavaScript.  Commands are `load_model`, `hit_test`, `set_intents`,
-  `set_mood`, `set_expression`, `play_gesture`, `set_frame`, `set_fps`,
-  `set_view`, `set_perf`, and `dispose`; events are `ready`, `loaded`, `error`,
-  `hit`, `frame_info`, `model_bounds`, `load_progress`, and `perf`.
+  `set_mood`, `set_expression`, `play_gesture`, `play_clip`, `stop_clip`,
+  `set_frame`, `set_fps`, `set_view`, `set_perf`, and `dispose`; events are
+  `ready`, `loaded`, `error`, `hit`, `frame_info`, `model_bounds`,
+  `load_progress`, `perf`, and `clip_finished`.
   `load_model` can carry the saved profile, the rest pose, and the source byte
   size (for progress); `hit` carries the mesh hit point, nearest bone, screen
   coordinates, and zone.
@@ -319,8 +321,10 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 
-three.js **0.186.0** and `@pixiv/three-vrm` **3.6.1** are vendored under
-`web/vendor/` with their MIT licence files.  three-vrm 3.6.1 declares a peer
+three.js **0.186.0**, `@pixiv/three-vrm` **3.6.1**, and
+`@pixiv/three-vrm-animation` **3.6.1** are vendored under `web/vendor/` with
+their MIT licence files.  three-vrm-animation provides the VRMA loader plugin
+and `createVRMAnimationClip`.  three-vrm 3.6.1 declares a peer
 dependency of `three >=0.137` and is developed against three 0.186.0.  Exact
 tarball metadata and SHA-256 hashes are recorded in `web/vendor/VERSIONS.md`.
 No CDN is used.
@@ -397,6 +401,30 @@ Step 15b VRM performance and stability:
   used by tests stay synchronous.
 - Orbit `set_view` commands are coalesced to one per animation frame, and
   `set_intents` is skipped when the composed frame is unchanged.
+
+Step 16 VRMA animations:
+
+- `web/vendor/three-vrm-animation` (3.6.1, MIT) registers
+  `VRMAnimationLoaderPlugin` on the existing `GLTFLoader`.  `play_clip` loads
+  a `.vrma` by URL, caches the model-independent `VRMAnimation`, builds an
+  `AnimationClip` for the current model with `createVRMAnimationClip`, and
+  crossfades it with `AnimationMixer`.
+- `assets/animations/manifest.json` records name, file, source, author,
+  licence, and tags for every committed clip.  `avatar/vrm_animations.py`
+  accepts only a redistribution allow-list of SPDX licences and resolves each
+  file inside the animation directory.  The six committed clips
+  (`idle_a`, `idle_b`, `wave`, `nod`, `shake`, `tilt`) are original procedural
+  pose keyframes authored by `tools/make_vrma_clips.py` under CC0-1.0.
+- Per frame with a clip active the order is: rest pose base -> mixer clip ->
+  director intent offsets (quaternion multiply) -> `vrm.update()`.  Intents are
+  therefore additive on top of the clip, and stopping/finishing the clip fades
+  back to the rest pose.  Bones missing from a dropped model are skipped by
+  three-vrm and logged by `avatar.js`.
+- Gesture tags that match a clip name or manifest tag play the clip; otherwise
+  the existing procedural intent path runs.  The Live2D `scene1` hotkey and
+  menu remain Live2D-only.
+- Mixamo FBX retargeting is not implemented: the vendored library only imports
+  VRMA.  It remains a follow-up.
 
 ---
 

@@ -813,6 +813,29 @@ a swap is rest-posed (arms down) and stays within 1e-4 m for 30 frames.  The old
 path rendered the new model before Python's post-`loaded` rest-pose command, so
 its first frame was a T-pose.
 
+## 17c. Step 16: VRMA animation clips
+
+`@pixiv/three-vrm-animation` 3.6.1 is vendored beside three-vrm.  Its
+`VRMAnimationLoaderPlugin` parses `.vrma` files and `createVRMAnimationClip`
+maps them onto the loaded model's normalized humanoid, skipping bones the model
+does not have.
+
+`assets/animations/manifest.json` lists six original CC0-1.0 clips authored by
+`tools/make_vrma_clips.py`: `idle_a`, `idle_b`, `wave`, `nod`, `shake`, `tilt`.
+`avatar/vrm_animations.py` rejects missing files, path escapes, duplicate names,
+and licences outside the redistribution allow-list.
+
+`VrmRenderer.play_motion(name, loops)` sends `play_clip` and returns True for a
+manifest clip; `loops=0` is infinite.  `motion_names()` returns the manifest
+names, and `clip_finished` clears `motion_is_playing()`.  The page uses an
+`AnimationMixer` with 0.25 s crossfades.  Frame order is rest pose -> clip ->
+additive director intents -> `vrm.update(dt)`, so procedural moods, blinks,
+lip sync, gaze, and gestures stay on top.
+
+Gesture tags matching a clip/tag use the clip; other tags keep the procedural
+path.  The Live2D `scene1` hotkey remains Live2D-only.  Mixamo FBX retargeting
+is a follow-up because the vendored animation library imports VRMA only.
+
 ## 18. Roadmap - Phase 3: Studio window (not started)
 
 A tray-launched **Studio window** starts Phase 3.  It is an editor built on the

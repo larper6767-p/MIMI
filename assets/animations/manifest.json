@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "clips": [
+    {
+      "name": "idle_a",
+      "file": "idle_a.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "idle"
+      ]
+    },
+    {
+      "name": "idle_b",
+      "file": "idle_b.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "idle"
+      ]
+    },
+    {
+      "name": "wave",
+      "file": "wave.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "wave",
+        "hello",
+        "greeting"
+      ]
+    },
+    {
+      "name": "nod",
+      "file": "nod.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "nod",
+        "yes",
+        "agree"
+      ]
+    },
+    {
+      "name": "shake",
+      "file": "shake.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "shake",
+        "no",
+        "disagree"
+      ]
+    },
+    {
+      "name": "tilt",
+      "file": "tilt.vrma",
+      "source": "Authored for Evelyn: procedural pose keyframes (this repository)",
+      "author": "Evelyn project",
+      "license": "CC0-1.0",
+      "tags": [
+        "tilt",
+        "curious",
+        "head"
+      ]
+    }
+  ]
+}

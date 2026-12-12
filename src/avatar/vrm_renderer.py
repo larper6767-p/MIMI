@@ -32,6 +32,11 @@ from avatar.vrm_moods import (
     ease_weights,
     load_vrm_moods,
 )
+from avatar.vrm_animations import (
+    VrmAnimationError,
+    VrmClip,
+    load_animation_manifest,
+)
 from avatar.vrm_models import (
     TOUCH_ZONE_BONES,
     ensure_model_profile,
@@ -270,6 +275,7 @@ class VrmRenderer:
         ) = None,
         load_progress_callback: Callable[[float], None] | None = None,
         perf_enabled: bool = False,
+        animations_manifest: str | Path | None = None,
         hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
@@ -313,6 +319,15 @@ class VrmRenderer:
         self._load_progress_callback = load_progress_callback
         self._perf_enabled = bool(perf_enabled)
         self._last_progress = -1.0
+        self._clips: list[VrmClip] = []
+        self._clips_by_name: dict[str, VrmClip] = {}
+        try:
+            self._clips = load_animation_manifest(animations_manifest)
+        except VrmAnimationError as exc:
+            logger.warning("[vrm] animation clips unavailable: %s", exc)
+        self._clips_by_name = {clip.name: clip for clip in self._clips}
+        self._active_motion = ""
+        self._motion_playing = False
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
         self._last_hit_at = -1e9
@@ -417,6 +432,12 @@ class VrmRenderer:
                 perf_signal.connect(self._on_perf)
             except (AttributeError, TypeError):
                 pass
+        clip_signal = getattr(self._widget, "clip_finished", None)
+        if clip_signal is not None:
+            try:
+                clip_signal.connect(self._on_clip_finished)
+            except (AttributeError, TypeError):
+                pass
         self._set_mood_target("idle", snap=True)
         self._widget.set_fps(self._fps)
 
@@ -513,6 +534,11 @@ class VrmRenderer:
         except Exception:
             logger.exception("[vrm] load-progress callback failed")
 
+    def _on_clip_finished(self, name: str) -> None:
+        if str(name) == self._active_motion:
+            self._motion_playing = False
+            self._active_motion = ""
+
     def _on_perf(self, payload: Mapping[str, Any]) -> None:
         if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
             return
@@ -522,6 +548,8 @@ class VrmRenderer:
 
     def _on_loaded(self, raw_caps: dict[str, Any]) -> None:
         self._last_intent_payload = None
+        self._active_motion = ""
+        self._motion_playing = False
         self._model_id = str(self._model_path)
         self._humanoid_bones = {
             str(name) for name in raw_caps.get("humanoidBones", [])
@@ -1298,6 +1326,10 @@ class VrmRenderer:
             if kind == "fx":
                 self._apply_fx_action(action)
                 continue
+            if kind == "gesture":
+                clip = self.clip_for_tag(str(action.get("name", "")))
+                if clip is not None and self.play_motion(clip.name, 1):
+                    continue
             if kind not in ("look", "gesture", "wink"):
                 continue
             duration = max(float(action.get("duration", 0.9) or 0.9), 0.2)
@@ -1384,23 +1416,58 @@ class VrmRenderer:
         )
 
     def play_touch_gesture(self, name: str) -> None:
-        # Same procedural content/startle envelopes as Live2D; the director
-        # folds them into the next tick's intent frame.
+        # A manifest clip wins when the touch/gesture tag exists; otherwise
+        # keep the existing procedural content/startle envelopes.
+        clip = self.clip_for_tag(str(name))
+        if clip is not None and self.play_motion(clip.name, 1):
+            return
         self._director.touch_gesture(str(name))
 
     def play_motion(self, name: str, loops: int = 1) -> bool:
-        # VRM motion3 files are not supported (Step 16 adds VRMA).
-        logger.debug("[vrm] play_motion(%r) ignored — motion3 not supported", name)
-        return False
+        """Play a manifest VRMA clip on the normalized humanoid.
+
+        The clip is the base layer; director intents stay additive on top.
+        ``loops=0`` means repeat forever, matching Live2D's motion contract.
+        """
+        clip = self._clips_by_name.get(str(name))
+        if clip is None:
+            logger.debug("[vrm] play_motion(%r): no such clip", name)
+            return False
+        play = getattr(self._widget, "play_clip", None)
+        if not callable(play):
+            logger.debug("[vrm] widget does not support VRMA playback")
+            return False
+        try:
+            play(clip.name, clip.path.as_uri(), max(0, int(loops)))
+        except (AttributeError, TypeError, ValueError, OSError) as exc:
+            logger.warning("[vrm] play_clip(%r) failed: %s", name, exc)
+            return False
+        self._active_motion = clip.name
+        self._motion_playing = True
+        return True
 
     def stop_motion(self) -> None:
-        pass  # no-op until Step 16
+        stop = getattr(self._widget, "stop_clip", None)
+        if callable(stop):
+            try:
+                stop()
+            except (AttributeError, TypeError):
+                pass
+        self._active_motion = ""
+        self._motion_playing = False
 
     def motion_is_playing(self) -> bool:
-        return False
+        return self._motion_playing
 
     def motion_names(self) -> list[str]:
-        return []  # Step 16 will add VRMA clips
+        return [clip.name for clip in self._clips]
+
+    def clip_for_tag(self, tag: str) -> VrmClip | None:
+        """Return the first manifest clip matching a gesture/touch tag."""
+        for clip in self._clips:
+            if clip.matches(tag):
+                return clip
+        return None
 
     def known_moods(self) -> list[str]:
         if self._loaded_caps is not None:

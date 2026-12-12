@@ -6,10 +6,12 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, hit_test, set_intents, set_mood, set_expression,
-    play_gesture, set_frame, set_fps, set_view, set_perf, dispose
+    play_gesture, play_clip, stop_clip, set_frame, set_fps, set_view, set_perf,
+    dispose
 
 JS -> Python events:
-    ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf
+    ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
+    clip_finished
 """
 
 from __future__ import annotations
@@ -239,6 +241,14 @@ _COMMAND_SCHEMA: dict[
         {"name": _string},
         {"args": _mapping},
     ),
+    "play_clip": (
+        {"name": _string, "url": _string},
+        {"loops": _int_in_range(0, 1000)},
+    ),
+    "stop_clip": (
+        {},
+        {},
+    ),
     "set_frame": (
         {"width": _positive_number, "height": _positive_number},
         {"x": _number, "y": _number},
@@ -312,6 +322,10 @@ _EVENT_SCHEMA: dict[
     "perf": (
         {"name": _string},
         {"data": _mapping},
+    ),
+    "clip_finished": (
+        {"name": _string},
+        {},
     ),
 }
 
