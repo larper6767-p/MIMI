@@ -594,8 +594,9 @@ unions them in world space, projects the corners through the camera, clamps
 them to the viewport, and sends `model_bounds` after load/resize/rest-pose and
 in each `frame_info` heartbeat.  `VrmWidget` forwards that event, and
 `VrmRenderer` caches it.  Before the first report (or before load) hit-testing
-stays permissive.  This is not bone-accurate: real head/body zones remain
-Step 15.
+stays permissive.  This was the Step 12b silhouette test; **Step 15 replaced
+the click test with a bone-mapped raycast** (section 17), while
+`model_bounds` remains a diagnostic heartbeat.
 
 Measured on MIMI2 at 800x1000: before the rest pose the box is **1.488984 m**
 wide in world space (**530.05 px** on screen).  The SkinnedMesh cache remains
@@ -740,7 +741,49 @@ Tests include a five-tick command-stream golden, the three required
 composition cases, a reload test, and prompt/capability checks.  The Live2D
 goldens are unchanged.
 
-## 17. Roadmap - Phase 3: Studio window (not started)
+## 17. Step 15: validated user models, profiles, auto-calibration, and hot-swap
+
+`avatar/vrm_models.py` is the standard-library-only trust boundary.  It
+validates a dropped/selected file before any renderer sees it:
+
+1. a regular `.vrm`, non-empty, at most **200 MB**;
+2. `glTF` magic and version 2, with a readable JSON chunk;
+3. a `VRM` or `VRMC_vrm` extension.
+
+Only the GLB header and JSON chunk are read; the binary payload is skipped and
+nothing from the file is executed.  Failures raise `VrmValidationError` with a
+stable code (`bad_magic`, `missing_vrm_extension`, `too_large`, ...) and the app
+shows the message in a bubble.
+
+Accepted files enter the local library as `characters/vrm/<sha1>.vrm`, with
+`<sha1>.profile.json` beside them.  Both are gitignored user state, so user
+models do not need Git LFS.  Recent paths are stored separately in
+`state/vrm_recent.json`; the last successfully loaded model is written to
+`config/avatar.json`.
+
+First-load calibration comes from normalized `head` and `hips` world Y.  The
+page saves framing (`top`, `bottom`, `center_x`, `center_z`, base distance),
+bone Y values, and the zone map into the profile, then reapplies framing on
+later loads and rest-pose/FOV updates.  Touch zones use a WebGL raycast:
+mesh hit point -> nearest humanoid bone -> `head`, `face`, or `shoulders`.
+Eye bones map to head, torso bones to face, and shoulder/arm bones to
+shoulders.  `VrmRenderer` caches the asynchronous hit result near the cursor,
+so `hit_test` and mouse routing stay synchronous and never block on WebGL.
+
+Hot-swap disposes the old page model, loads the validated copy with its
+profile, clears cached capabilities/body actions/hits, and invokes
+`PetCompanion.reload_body_actions(new_caps)` so both the BODY prompt and mood
+vocabulary match the new model.  The first load of a profile shows author,
+allowed uses, redistribution/modification, credit requirement, and
+violent/sexual flags; later loads do not repeat it.  The app, drop target,
+tray actions, renderer, and page all remain alive throughout.
+
+Tests: pure validator failures, import/hash/profile/recent round-trips,
+fake-widget swap plus prompt/mood rebuild, throttled raycast-hit caching, and a
+slow Playwright MIMI2 test for head/face/shoulder raycast zones (skipped with a
+reason when MIMI2 or Chromium is absent).
+
+## 18. Roadmap - Phase 3: Studio window (not started)
 
 A tray-launched **Studio window** starts Phase 3.  It is an editor built on the
 existing `web/vrm` page and the current intent/command layers, not a second

@@ -128,6 +128,88 @@ def test_mimi2_reports_real_capabilities_and_licence() -> None:
     assert license_info["sexual"] is True
 
 
+def _load_real_raycast_state() -> dict:
+    server, base = _serve()
+    try:
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch()
+            except Exception as exc:  # noqa: BLE001 - optional browser install
+                pytest.skip(f"Chromium unavailable: {exc}")
+            page = browser.new_page(viewport={"width": 800, "height": 1000})
+            page.goto(f"{base}/web/vrm/index.html", wait_until="domcontentloaded")
+            page.wait_for_function(
+                "() => typeof window.handleCommand === 'function'"
+            )
+            page.evaluate(
+                """([path,url]) => window.handleCommand(
+                    JSON.stringify({type:'load_model',path,url})
+                )""",
+                [str(_MIMI2), f"{base}/characters/MIMI2.vrm"],
+            )
+            page.wait_for_function(
+                "() => window.vrm && window.vrm.humanoid"
+                " && window.vrm.scene && window.vrm.scene.parent",
+                timeout=30000,
+            )
+            calibration = page.evaluate("() => window.vrmCalibration()")
+            head = page.evaluate(
+                "() => window.vrmRaycastZoneAtBone('head')"
+            )
+            head_top = page.evaluate(
+                """() => {
+                    const p = window.vrmBoneScreenPoint('head');
+                    return p ? window.vrmRaycast(p.x, p.y - 40) : null;
+                }"""
+            )
+            upper_chest = page.evaluate(
+                "() => window.vrmRaycastZoneAtBone('upperChest')"
+            )
+            shoulder = page.evaluate(
+                "() => window.vrmRaycastZoneAtBone('leftShoulder')"
+            )
+            browser.close()
+    finally:
+        server.shutdown()
+    return {
+        "calibration": calibration,
+        "head": head,
+        "head_top": head_top,
+        "upper_chest": upper_chest,
+        "shoulder": shoulder,
+    }
+
+
+def test_mimi2_raycast_maps_hit_points_to_bone_zones() -> None:
+    state = _load_real_raycast_state()
+    calibration = state["calibration"]
+    assert calibration is not None
+    assert calibration["head_y"] > calibration["hips_y"]
+    assert calibration["framing"]["top"] > calibration["framing"]["bottom"]
+    assert calibration["zone_bones"]["head"] == "head"
+    assert calibration["zone_bones"]["neck"] == "face"
+    assert calibration["zone_bones"]["leftShoulder"] == "shoulders"
+
+    head = state["head"]
+    assert head is not None and head["inside"] is True
+    assert head["bone"] == "head"
+    assert head["zone"] == "head"
+    assert len(head["position"]) == 3
+
+    head_top = state["head_top"]
+    assert head_top is not None and head_top["inside"] is True
+    assert head_top["zone"] == "head"
+
+    upper_chest = state["upper_chest"]
+    assert upper_chest is not None and upper_chest["inside"] is True
+    assert upper_chest["zone"] == "face"
+    assert upper_chest["bone"] in {"neck", "upperChest", "chest"}
+
+    shoulder = state["shoulder"]
+    assert shoulder is not None and shoulder["inside"] is True
+    assert shoulder["zone"] in {"shoulders", "face"}
+
+
 def test_mimi2_body_prompt_only_lists_supported_markers() -> None:
     raw = _load_real_capabilities()
     caps = capabilities_from_loaded(raw, load_vrm_map(_VRM_MAP), str(_MIMI2))

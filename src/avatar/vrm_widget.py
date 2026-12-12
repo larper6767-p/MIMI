@@ -80,6 +80,8 @@ class VrmWidget(QWebEngineView):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAutoFillBackground(False)
         self.setStyleSheet("background: transparent;")
+        # Model drops belong to the Pet window; the page must not swallow them.
+        self.setAcceptDrops(False)
 
         self.setPage(VrmPage(self))
         page = self.page()
@@ -115,21 +117,34 @@ class VrmWidget(QWebEngineView):
         """Capabilities reported by the last ``loaded`` event."""
         return dict(self._capabilities)
 
-    def load_model(self, path: str | Path) -> None:
-        """Ask the page to load ``path``; the file must be a real ``.vrm``."""
+    def load_model(
+        self,
+        path: str | Path,
+        profile: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Ask the page to load ``path``; the file must be a real ``.vrm``.
+
+        ``profile`` carries the saved Step-15 calibration/licence block.  The
+        page applies its framing before it reports ``loaded`` so a hot-swap
+        starts at the user's established framing instead of jumping.
+        """
         model = Path(path).expanduser().resolve()
         if not model.is_file():
             raise FileNotFoundError(f"VRM model not found: {model}")
         if model.suffix.lower() != ".vrm":
             raise ValueError(f"Not a .vrm file: {model}")
         self._model_path = model
-        self._send(
-            Command.create(
-                "load_model",
-                path=str(model),
-                url=model.as_uri(),
-            )
-        )
+        payload: dict[str, Any] = {
+            "path": str(model),
+            "url": model.as_uri(),
+        }
+        if profile:
+            payload["profile"] = dict(profile)
+        self._send(Command.create("load_model", **payload))
+
+    def probe_hit(self, x: float, y: float) -> None:
+        """Ask the page to raycast a widget-local point and emit ``hit``."""
+        self._send(Command.create("hit_test", x=float(x), y=float(y)))
 
     def set_intents(
         self,
@@ -204,6 +219,7 @@ class VrmWidget(QWebEngineView):
             target.setAttribute(
                 Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
             )
+            target.setAcceptDrops(False)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API
         super().showEvent(event)
@@ -262,7 +278,9 @@ class VrmWidget(QWebEngineView):
                 str(event.payload.get("detail", "")),
             )
         elif event.kind == "hit":
-            self.hit.emit(str(event.payload["bone"]), dict(event.payload))
+            self.hit.emit(
+                str(event.payload.get("bone", "")), dict(event.payload)
+            )
         elif event.kind == "frame_info":
             self.frame_info.emit(dict(event.payload))
         elif event.kind == "model_bounds":

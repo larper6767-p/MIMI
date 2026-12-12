@@ -21,6 +21,10 @@ config/avatar.json
 
 # Runtime state directory (Phase 2): all mutable user/runtime data.
 state/
+
+# Step 15: user-imported VRM files and their local calibration/licence profiles.
+# The bundled characters/MIMI2.vrm stays tracked; this folder is user state.
+characters/vrm/
 diagnose_out.txt
 probe_out.txt
 debug_out.txt

@@ -41,7 +41,7 @@ from PySide6.QtGui import QIcon, QGuiApplication, QWheelEvent, QRegion
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QSystemTrayIcon, QMenu,
-    QInputDialog, QMessageBox, QLineEdit,
+    QInputDialog, QMessageBox, QLineEdit, QFileDialog,
 )
 
 from she import VoiceCompanion
@@ -149,6 +149,15 @@ from avatar.factory import (
     configure_opengl_format, create_renderer, live2d_available,
 )
 from avatar.renderer import AvatarRenderer
+from avatar.vrm_models import (
+    DEFAULT_PROFILES_DIR,
+    VrmValidationError,
+    format_license,
+    import_vrm,
+    load_profile,
+    load_recent_models,
+    remember_recent_model,
+)
 from avatar.view import (
     DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView,
 )
@@ -1173,6 +1182,8 @@ class Pet(QWidget):
         self.on_click = on_click
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        # Step 15: dropping a .vrm anywhere on the pet hot-swaps the model.
+        self.setAcceptDrops(True)
 
         # ── Dynamic size state (replaces module-level constants) ──────────────
         self.face_size    = _INITIAL_SIZE
@@ -1284,6 +1295,8 @@ class Pet(QWidget):
                 "lean_sign": _LEAN_SIGN,
             },
             "root": ROOT,
+            "vrm_profiles_dir": DEFAULT_PROFILES_DIR,
+            "vrm_model_loaded": self._on_vrm_model_loaded,
             "idle_enabled": self._idle_enabled,
             "max_simultaneous_fx": body_actions().max_simultaneous_fx,
             "behavior_state": self.behavior_state,
@@ -1296,6 +1309,11 @@ class Pet(QWidget):
         self._use_live2d = self.face is not None
         if self.face is not None:
             self._live2d_moods = set(self.face.known_moods())
+            # Let model-file drops reach the Pet window instead of the page.
+            try:
+                self._face_widget().setAcceptDrops(False)
+            except (AttributeError, TypeError):
+                pass
 
         if self.face is None:
             self.face = FaceLabel(self)
@@ -1634,6 +1652,197 @@ class Pet(QWidget):
     def _is_vrm(self) -> bool:
         """Whether the active renderer is the VRM camera-view path."""
         return self.face is not None and hasattr(self.face, "set_view")
+
+    # ── Step 15: validated VRM loading / hot-swap / recent models ────────────
+
+    def _vrm_recent_path(self) -> Path:
+        return STATE_FILE.parent / "vrm_recent.json"
+
+    def recent_vrm_models(self) -> list[str]:
+        """Return recent model paths that still exist, newest first."""
+        paths: list[str] = []
+        for entry in load_recent_models(self._vrm_recent_path()):
+            try:
+                if Path(entry).is_file():
+                    paths.append(entry)
+            except OSError:
+                continue
+        return paths
+
+    @staticmethod
+    def _vrm_display_name(path: str | Path) -> str:
+        """Prefer the model/profile title over the SHA-1 library filename."""
+        model = Path(path)
+        profile = load_profile(model.with_suffix(".profile.json"))
+        return str(
+            profile.get("title")
+            or profile.get("source_name")
+            or model.name
+        )
+
+    def populate_recent_vrm_menu(self, menu: QMenu) -> None:
+        """Rebuild the tray's Recent models submenu from local state."""
+        menu.clear()
+        paths = self.recent_vrm_models()
+        if not paths:
+            empty = menu.addAction("No recent models")
+            empty.setEnabled(False)
+            return
+        for path in paths[:8]:
+            action = menu.addAction(
+                self._vrm_display_name(path),
+                lambda _checked=False, model=path: self.load_vrm_model(model),
+            )
+            action.setToolTip(path)
+
+    def pick_vrm_model(self) -> None:
+        """Ask for a .vrm file and load it through the validated path."""
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Load VRM model",
+            str(ROOT / "characters"),
+            "VRM models (*.vrm);;All files (*)",
+        )
+        if path:
+            self.load_vrm_model(path)
+
+    def load_vrm_model(self, path: str | Path) -> bool:
+        """Validate, import, and hot-swap a user VRM without a restart.
+
+        Validation happens before any copy/load: glTF magic, a real VRM /
+        VRMC_vrm extension, and the 200 MB size limit.  Rejections become a
+        visible bubble and never reach the web renderer.
+        """
+        if not self._is_vrm() or not hasattr(self.face, "swap_model"):
+            self.on_status(
+                "VRM model loading needs the VRM renderer; this session is "
+                "using sprites/Live2D.",
+                False,
+            )
+            return False
+        try:
+            imported = import_vrm(path, DEFAULT_PROFILES_DIR)
+        except VrmValidationError as exc:
+            logger.info("[vrm] rejected model %s: %s", path, exc)
+            self.on_status(f"Couldn't load model: {exc}", False)
+            self.hide_timer.start(8000)
+            return False
+        except Exception as exc:  # noqa: BLE001 - user-facing boundary
+            logger.exception("[vrm] could not import model %s", path)
+            self.on_status(f"Couldn't load model: {exc}", False)
+            self.hide_timer.start(8000)
+            return False
+
+        title = imported.file.title or imported.model_path.name
+        self.mood = "idle"
+        self.on_status(f"Loading model: {title}", False)
+        self.hide_timer.start(8000)
+        try:
+            ok = self.face.swap_model(
+                imported.model_path,
+                profile_path=imported.profile_path,
+                profile=imported.profile,
+            )
+        except Exception as exc:  # noqa: BLE001 - widget/page boundary
+            logger.exception("[vrm] swap failed for %s", imported.model_path)
+            self.on_status(f"Couldn't load model: {exc}", False)
+            self.hide_timer.start(8000)
+            return False
+        if not ok:
+            self.on_status("Couldn't hand the model to the renderer.", False)
+            self.hide_timer.start(8000)
+        return bool(ok)
+
+    def _remember_last_vrm_model(self, model_path: str | Path) -> None:
+        """Persist the last successfully loaded model in avatar.json."""
+        try:
+            model = Path(model_path).expanduser().resolve()
+            try:
+                stored = str(model.relative_to(ROOT))
+            except ValueError:
+                stored = str(model)
+            config = load_avatar_config(CONFIG_DIR)
+            config["renderer"] = "vrm"
+            config["model"] = stored
+            write_avatar_config(CONFIG_DIR, config)
+        except Exception as exc:  # noqa: BLE001 - non-fatal persistence
+            logger.warning("[vrm] could not persist last model: %s", exc)
+
+    def _on_vrm_model_loaded(
+        self,
+        caps,
+        *,
+        model_path: str | Path | None = None,
+        profile: dict | None = None,
+        first_load: bool = False,
+    ) -> None:
+        """Rebuild moods/BODY prompt after a load or restart-free swap."""
+        if caps is None:
+            return
+        # PetCompanion filters the BODY prompt from these capabilities; do both
+        # sides together so a swapped model never leaves stale moods/actions.
+        self._live2d_moods = set(getattr(caps, "moods", []) or [])
+        companion = _companion_ref
+        if companion is not None:
+            try:
+                companion.reload_body_actions(caps)
+            except Exception:
+                logger.exception("[vrm] BODY prompt rebuild failed")
+        self.mood = "idle"
+        try:
+            self.face.update_art("idle", False, crossfade=False)
+        except Exception:
+            pass
+
+        if model_path is not None:
+            self._remember_last_vrm_model(model_path)
+            try:
+                remember_recent_model(self._vrm_recent_path(), model_path)
+            except Exception as exc:
+                logger.warning("[vrm] could not save recent models: %s", exc)
+        title = str(
+            getattr(caps, "meta", {}).get("title")
+            or (Path(model_path).stem if model_path is not None else "model")
+        )
+        message = f"Model loaded: {title}"
+        if first_load:
+            message += "\n\n" + format_license(
+                getattr(caps, "meta", {}).get("license"), title=title
+            )
+        self.on_status(message, False)
+        self.hide_timer.start(max(5000, min(20000, 240 * len(message))))
+
+    @staticmethod
+    def _vrm_drop_paths(mime) -> list[str]:
+        if mime is None or not mime.hasUrls():
+            return []
+        paths: list[str] = []
+        for url in mime.urls():
+            if url.isLocalFile():
+                path = url.toLocalFile()
+                if path.lower().endswith(".vrm"):
+                    paths.append(path)
+        return paths
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._vrm_drop_paths(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._vrm_drop_paths(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:  # noqa: N802 - Qt API
+        paths = self._vrm_drop_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.load_vrm_model(paths[0])
 
     def _load_vrm_view(self) -> VrmView:
         try:
@@ -2750,6 +2959,18 @@ class Pet(QWidget):
         cfg = get_touch_config()
         return bool(cfg.enabled and self._use_live2d)
 
+    def _touch_zone_at(self, fx: float, fy: float, cfg) -> Optional[str]:
+        """Zone from the renderer: VRM raycast or Live2D frame-relative boxes."""
+        if self._is_vrm():
+            zone_at = getattr(self.face, "touch_zone_at", None)
+            if callable(zone_at):
+                return zone_at(fx, fy)
+            return None
+        f = self._touch_framing(cfg)
+        if f is None:
+            return None
+        return touch_find_zone(fx, fy, cfg, f)
+
     def _touch_arm(self, e, ctrl: bool) -> None:
         if not self._touch_usable():
             return
@@ -2757,10 +2978,9 @@ class Pet(QWidget):
         fx, fy = self._touch_face_pos(e)
         if fx is None:
             return
-        f = self._touch_framing(cfg)
-        if f is None:
+        if not self._is_vrm() and self._touch_framing(cfg) is None:
             return
-        zone = touch_find_zone(fx, fy, cfg, f)
+        zone = self._touch_zone_at(fx, fy, cfg)
         self._touch.press(cfg, fx, fy, time.monotonic(), zone, ctrl)
         if self._touch.armed and zone == "head" and not ctrl:
             self._touch_pat_timer.start()
@@ -2775,12 +2995,11 @@ class Pet(QWidget):
         fx, fy = self._touch_face_pos(e)
         if fx is None:
             return
-        f = self._touch_framing(cfg)
-        if f is None:
+        if not self._is_vrm() and self._touch_framing(cfg) is None:
             return
         if e.buttons() == Qt.NoButton:
             # Hover cursor: open hand over the head zone, arrow elsewhere.
-            zone = touch_find_zone(fx, fy, cfg, f)
+            zone = self._touch_zone_at(fx, fy, cfg)
             if zone != self._touch_hover_zone:
                 self._touch_hover_zone = zone
                 self.setCursor(
@@ -3360,6 +3579,14 @@ def main():
         turntable.toggled.connect(pet.set_vrm_turntable)
         view_menu.addAction(turntable)
         pet._vrm_turntable_action = turntable
+    if pet._is_vrm() and hasattr(pet, "pick_vrm_model"):
+        tray_menu.addAction("Load model...", pet.pick_vrm_model)
+        recent_menu = tray_menu.addMenu("Recent models")
+        pet.populate_recent_vrm_menu(recent_menu)
+        recent_menu.aboutToShow.connect(
+            lambda menu=recent_menu: pet.populate_recent_vrm_menu(menu)
+        )
+        pet._recent_vrm_menu = recent_menu
     mute_act = QAction("Mute voice", checkable=True)
     mute_act.toggled.connect(lambda on: setattr(companion.speaker, "enabled", not on))
     mute_act.setChecked(_restore_muted)

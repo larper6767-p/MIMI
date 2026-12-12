@@ -67,13 +67,16 @@ class FakeVrmWidget:
         self.ready = _Signal(self._ready_cbs)
         self.loaded = _Signal(self._loaded_cbs)
         self.error = _Signal(self._error_cbs)
+        self.hit = _Signal([])
         self.model_bounds = _Signal([])
 
     def _record(self, name, *args, **kwargs):
         self.calls.append((name, args, kwargs))
 
     def set_fps(self, fps): self._record("set_fps", fps)
-    def load_model(self, path): self._record("load_model", path)
+    def load_model(self, path, profile=None):
+        self._record("load_model", path, profile=profile)
+    def probe_hit(self, x, y): self._record("probe_hit", x, y)
     def width(self): return 400
     def height(self): return 600
     def set_intents(self, additive=None, override=None, pose=None):

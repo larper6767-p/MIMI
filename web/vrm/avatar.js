@@ -6,9 +6,10 @@
  * intents to normalized-bone/lookAt/expression offsets in Python; this file
  * applies that absolute pose on top of the configured rest pose every frame,
  * before vrm.update(dt).  Step 12b animates that stream at the configured FPS
- * and reports the projected model bounds for Python hit-testing.  Mood mapping
- * is owned by Python (config/vrm_moods.json); the page only applies the
- * resulting expression weights.
+ * and reports the projected model bounds for diagnostics.  Mood mapping is
+ * owned by Python (config/vrm_moods.json); the page only applies the resulting
+ * expression weights.  Step 15 calibrates framing from the humanoid head/hips
+ * bones and raycasts clicks onto the nearest bone's touch zone.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -30,6 +31,8 @@ let restPose = {};
 let intentPose = emptyIntentPose();
 let activeIntentExpressions = new Set();
 let autoBlinkEnabled = true;
+let calibrationState = null;
+let lastHit = null;
 
 function emptyIntentPose() {
   return {
@@ -85,6 +88,9 @@ let baseDistance = 2.6;
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
 camera.position.set(0, 1.35, 2.6);
 camera.lookAt(0, 1.0, 0);
+const raycaster = new THREE.Raycaster();
+const rayNdc = new THREE.Vector2();
+const boneScratch = new THREE.Vector3();
 
 try {
   renderer = new THREE.WebGLRenderer({
@@ -126,25 +132,118 @@ function sizeRenderer(width, height) {
   if (renderer) renderer.setSize(w, h, false);
 }
 
-function frameModel(model) {
+const ZONE_BONES = {
+  head: 'head',
+  leftEye: 'head',
+  rightEye: 'head',
+  jaw: 'face',
+  neck: 'face',
+  upperChest: 'face',
+  chest: 'face',
+  spine: 'face',
+  hips: 'face',
+  leftShoulder: 'shoulders',
+  rightShoulder: 'shoulders',
+  leftUpperArm: 'shoulders',
+  rightUpperArm: 'shoulders',
+  leftLowerArm: 'shoulders',
+  rightLowerArm: 'shoulders',
+  leftHand: 'shoulders',
+  rightHand: 'shoulders',
+};
+
+function boneWorldPosition(model, name) {
+  if (!model || !model.humanoid
+      || typeof model.humanoid.getNormalizedBoneNode !== 'function') {
+    return null;
+  }
+  const node = model.humanoid.getNormalizedBoneNode(name);
+  if (!node) return null;
+  model.scene.updateMatrixWorld(true);
+  return node.getWorldPosition(new THREE.Vector3());
+}
+
+function savedFraming(calibration) {
+  const framing = calibration && calibration.framing;
+  if (!framing || typeof framing !== 'object') return null;
+  const values = {
+    top: Number(framing.top),
+    bottom: Number(framing.bottom),
+    center_x: Number(framing.center_x),
+    center_z: Number(framing.center_z),
+  };
+  for (const value of Object.values(values)) {
+    if (!Number.isFinite(value)) return null;
+  }
+  if (values.top <= values.bottom) return null;
+  return values;
+}
+
+function frameModel(model, calibration = calibrationState) {
   const box = modelWorldBounds(model);
   if (box.isEmpty()) {
     reportError('The loaded model has no visible bounds.');
-    return;
+    return null;
   }
 
   const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  modelCenter.copy(center);
+  const boundsCenter = box.getCenter(new THREE.Vector3());
+  const head = boneWorldPosition(model, 'head');
+  const hips = boneWorldPosition(model, 'hips');
+  const saved = savedFraming(calibration);
+
+  let top;
+  let bottom;
+  let centerX;
+  let centerZ;
+  if (saved) {
+    top = saved.top;
+    bottom = saved.bottom;
+    centerX = saved.center_x;
+    centerZ = saved.center_z;
+  } else if (head && hips && Number.isFinite(head.y) && Number.isFinite(hips.y)
+      && head.y > hips.y) {
+    // Auto-calibration from the humanoid head/hips bones.  The head-to-hips
+    // distance is a stable body-scale measure; use it to include the feet and
+    // a little headroom even when the rest pose/tracking changes the arms.
+    const torso = head.y - hips.y;
+    top = head.y + torso * 0.18;
+    bottom = hips.y - torso * 1.85;
+    centerX = boundsCenter.x;
+    centerZ = boundsCenter.z;
+  } else {
+    top = box.max.y;
+    bottom = box.min.y;
+    centerX = boundsCenter.x;
+    centerZ = boundsCenter.z;
+  }
+
+  const verticalSpan = Math.max(top - bottom, size.y * 0.7, 0.1);
+  const horizontalSpan = Math.max(size.x, size.z, verticalSpan * 0.5);
   const fov = THREE.MathUtils.degToRad(camera.fov);
   // Account for depth as well as width: at a 3/4 view the silhouette uses
   // both X and Z extents.
-  const span = Math.max(size.x, size.z);
-  const fitHeight = (size.y * 0.56) / Math.tan(fov / 2);
-  const fitWidth = (span * 0.58) /
+  const fitHeight = (verticalSpan * 0.56) / Math.tan(fov / 2);
+  const fitWidth = (horizontalSpan * 0.58) /
     (Math.tan(fov / 2) * Math.max(camera.aspect, 0.01));
   baseDistance = Math.max(fitHeight, fitWidth, 1.0) * 1.35;
+  modelCenter.set(centerX, (top + bottom) / 2, centerZ);
+
+  calibrationState = {
+    height: size.y,
+    head_y: head ? head.y : null,
+    hips_y: hips ? hips.y : null,
+    framing: {
+      top,
+      bottom,
+      center_x: centerX,
+      center_z: centerZ,
+      base_distance: baseDistance,
+    },
+    zone_bones: { ...ZONE_BONES },
+  };
   applyView();
+  return calibrationState;
 }
 
 function applyView() {
@@ -344,6 +443,86 @@ function reportModelBounds() {
   if (bounds) sendEvent('model_bounds', bounds);
 }
 
+function nearestHumanoidBone(point) {
+  if (!vrm || !vrm.humanoid || !vrm.humanoid.humanBones) return '';
+  let bestName = '';
+  let bestDistance = Infinity;
+  vrm.scene.updateMatrixWorld(true);
+  for (const [name, entry] of Object.entries(vrm.humanoid.humanBones)) {
+    const node = entry && entry.node;
+    if (!node || typeof node.getWorldPosition !== 'function') continue;
+    node.getWorldPosition(boneScratch);
+    const distance = boneScratch.distanceToSquared(point);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestName = String(name);
+    }
+  }
+  return bestName;
+}
+
+function raycastAt(screenX, screenY) {
+  const x = Number(screenX);
+  const y = Number(screenY);
+  if (!vrm || !renderer || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  rayNdc.set((x / width) * 2.0 - 1.0, -((y / height) * 2.0 - 1.0));
+  camera.updateMatrixWorld(true);
+  vrm.scene.updateMatrixWorld(true);
+  raycaster.setFromCamera(rayNdc, camera);
+  const hits = raycaster.intersectObject(vrm.scene, true);
+
+  let data;
+  if (!hits.length) {
+    data = {
+      inside: false,
+      bone: '',
+      zone: '',
+      screen_x: x,
+      screen_y: y,
+    };
+  } else {
+    const hit = hits[0];
+    const bone = nearestHumanoidBone(hit.point);
+    data = {
+      inside: true,
+      bone,
+      zone: ZONE_BONES[bone] || '',
+      position: [hit.point.x, hit.point.y, hit.point.z],
+      distance: hit.distance,
+      screen_x: x,
+      screen_y: y,
+    };
+  }
+  lastHit = data;
+  window.vrmLastHit = data;
+  sendEvent('hit', data);
+  return data;
+}
+
+function boneScreenPoint(name) {
+  if (!vrm) return null;
+  const world = boneWorldPosition(vrm, String(name));
+  if (!world) return null;
+  camera.updateMatrixWorld(true);
+  world.project(camera);
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  return {
+    x: (world.x * 0.5 + 0.5) * width,
+    y: (-world.y * 0.5 + 0.5) * height,
+  };
+}
+
+function raycastZoneAtBone(name) {
+  const point = boneScreenPoint(name);
+  if (!point) return null;
+  return raycastAt(point.x, point.y);
+}
+
 function applyAutoBlink(enabled) {
   autoBlinkEnabled = Boolean(enabled);
   window.vrmAutoBlinkEnabled = autoBlinkEnabled;
@@ -408,6 +587,9 @@ function disposeModel() {
   restPose = {};
   intentPose = emptyIntentPose();
   activeIntentExpressions = new Set();
+  calibrationState = null;
+  lastHit = null;
+  window.vrmLastHit = null;
   applyAutoBlink(true);
   scene.remove(vrm.scene);
   try {
@@ -462,8 +644,13 @@ function loadModel(command) {
         object.frustumCulled = false;
       });
       scene.add(vrm.scene);
-      frameModel(vrm);
-      sendEvent('loaded', { capabilities: modelCapabilities(vrm) });
+      const saved = command.profile && command.profile.calibration
+        ? command.profile.calibration
+        : null;
+      const calibration = frameModel(vrm, saved);
+      const capabilities = modelCapabilities(vrm);
+      capabilities.calibration = calibration;
+      sendEvent('loaded', { capabilities });
       requestAnimationFrame(reportModelBounds);
     },
     (event) => {
@@ -555,15 +742,16 @@ function handleGesture(name, args) {
     case 'rest_pose':
       applyRestPose(args.bones || {});
       // The loaded event and first framing run on the T-pose box.  Re-frame
-      // from the fresh rest-pose bounds, then report the new hit-test box.
-      if (vrm) frameModel(vrm);
+      // from the fresh rest-pose bounds, keeping the calibrated head/hips
+      // framing, then report the new hit-test box.
+      if (vrm) frameModel(vrm, calibrationState);
       requestAnimationFrame(reportModelBounds);
       break;
     case 'camera':
       if (args && Number.isFinite(Number(args.fov))) {
         camera.fov = Math.max(20, Math.min(70, Number(args.fov)));
         camera.updateProjectionMatrix();
-        if (vrm) frameModel(vrm);
+        if (vrm) frameModel(vrm, calibrationState);
         requestAnimationFrame(reportModelBounds);
       }
       break;
@@ -602,6 +790,9 @@ function handleCommand(raw) {
   switch (command.type) {
     case 'load_model':
       loadModel(command);
+      break;
+    case 'hit_test':
+      raycastAt(command.x, command.y);
       break;
     case 'set_intents':
       if (command.pose) {
@@ -690,7 +881,17 @@ window.vrmModelScreenBounds = modelScreenBounds;
 window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
 window.vrmSetView = setView;
 window.vrmViewState = viewState;
-window.vrmCapabilities = () => (vrm ? modelCapabilities(vrm) : null);
+window.vrmCapabilities = () => {
+  if (!vrm) return null;
+  const capabilities = modelCapabilities(vrm);
+  capabilities.calibration = calibrationState;
+  return capabilities;
+};
+window.vrmCalibration = () => calibrationState;
+window.vrmBoneScreenPoint = boneScreenPoint;
+window.vrmRaycast = raycastAt;
+window.vrmRaycastZoneAtBone = raycastZoneAtBone;
+window.vrmLastHit = null;
 
 sizeRenderer(window.innerWidth, window.innerHeight);
 if (renderer) requestAnimationFrame(animate);

@@ -5,6 +5,35 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 15: validated model drops, profiles, and hot-swap
+
+The pet now accepts a user's `.vrm` file by drag-and-drop or from the tray,
+validates it before use, and swaps models without restarting the app.
+
+- `Pet` accepts VRM drops and the tray gained **Load model...** plus a
+  **Recent models** submenu.  `avatar/vrm_models.py` is the trust boundary:
+  it checks the GLB magic/container, reads only the JSON chunk, requires the
+  `VRM` or `VRMC_vrm` extension, and rejects files over 200 MB.  Nothing from
+  the file is executed.
+- Accepted files are copied to the gitignored `characters/vrm/<sha1>.vrm`
+  library.  Per-model state lives in `<sha1>.profile.json` (also ignored) and
+  holds auto-calibration, licence metadata, and the first-load marker.
+- The page auto-calibrates framing from the normalized `head`/`hips` bones on
+  first load, then reuses the saved framing.  Touch zones now come from a
+  WebGL raycast: hit point -> nearest humanoid bone -> `head`, `face`, or
+  `shoulders`, replacing the projected bounding-box `hit_test`.
+- Hot-swapping disposes the old page model, loads the validated copy with its
+  profile, rebuilds `Capabilities`, calls
+  `PetCompanion.reload_body_actions(new_caps)`, refreshes moods, and shows a
+  status bubble.  First loads also show author, allowed uses, credit
+  requirement, and violent/sexual flags.  The last model is written to
+  `avatar.json`; recents live in `state/vrm_recent.json`.
+- Tests: validator failures (bad magic, missing VRM extension, oversize),
+  profile/recent round-trips, a fake-widget swap that rebuilds the prompt and
+  moods, throttled raycast-hit caching, and a slow real-MIMI2 Playwright test
+  for calibrated head/face/shoulder zones with a skip reason when assets or
+  Chromium are missing.
+
 ## 2026-12 - VRM Phase 2, Step 14: Evelyn moods, crossfade, and intent composition
 
 The VRM renderer now speaks Evelyn's mood vocabulary instead of raw VRM preset

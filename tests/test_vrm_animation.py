@@ -99,6 +99,7 @@ class FakeVrmWidget:
         self.ready = _Signal()
         self.loaded = _Signal()
         self.error = _Signal()
+        self.hit = _Signal()
         self.model_bounds = _Signal()
 
     def _record(self, name: str, *args: Any, **kwargs: Any) -> None:
@@ -107,8 +108,11 @@ class FakeVrmWidget:
     def set_fps(self, fps: int) -> None:
         self._record("set_fps", fps)
 
-    def load_model(self, path: str) -> None:
-        self._record("load_model", path)
+    def load_model(self, path: str, profile: dict | None = None) -> None:
+        self._record("load_model", path, profile=profile)
+
+    def probe_hit(self, x: float, y: float) -> None:
+        self._record("probe_hit", x, y)
 
     def width(self) -> int:
         return 400
@@ -486,16 +490,30 @@ def test_idle_gain_peaks_stay_in_target_ranges():
     assert 0.5 <= peaks["upperChest"] <= 1.0
 
 
-def test_hit_test_uses_reported_model_bounds():
+def test_hit_test_uses_raycast_hit_events():
     renderer, widget, _ = _make_renderer()
-    assert renderer.hit_test(10, 10) is True  # permissive before first report
+    assert renderer.hit_test(10, 10) is True  # permissive before first result
 
-    widget.model_bounds.emit(
-        {"x": 100.0, "y": 50.0, "width": 200.0, "height": 400.0}
+    widget.hit.emit(
+        "head",
+        {
+            "inside": True,
+            "zone": "head",
+            "screen_x": 150.0,
+            "screen_y": 100.0,
+            "position": [0.0, 1.7, 0.0],
+        },
     )
     assert renderer.hit_test(150.0, 100.0) is True
-    assert renderer.hit_test(99.0, 100.0) is False
-    assert renderer.hit_test(150.0, 451.0) is False
+    assert renderer.touch_zone_at(150.0, 100.0) == "head"
+    assert renderer.hit_test(99.0, 100.0) is True  # stale probe: ask again
+
+    widget.hit.emit(
+        "",
+        {"inside": False, "zone": "", "screen_x": 150.0, "screen_y": 100.0},
+    )
+    assert renderer.hit_test(150.0, 100.0) is False
+    assert renderer.touch_zone_at(150.0, 100.0) is None
 
 
 def test_fps_changes_timer_interval():

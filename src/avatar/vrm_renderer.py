@@ -32,6 +32,12 @@ from avatar.vrm_moods import (
     ease_weights,
     load_vrm_moods,
 )
+from avatar.vrm_models import (
+    TOUCH_ZONE_BONES,
+    ensure_model_profile,
+    load_profile,
+    save_profile,
+)
 from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
 from behavior_state import BehaviorState
@@ -257,6 +263,12 @@ class VrmRenderer:
         view_pitch: float = DEFAULT_PITCH,
         view_zoom: float = DEFAULT_ZOOM,
         view_fov: float = DEFAULT_FOV,
+        profiles_dir: str | Path | None = None,
+        profile_path: str | Path | None = None,
+        model_loaded_callback: (
+            Callable[..., None] | None
+        ) = None,
+        hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -278,6 +290,29 @@ class VrmRenderer:
         self._humanoid_bones: set[str] = set()
         self._expressions: list[str] = []
         self._has_lookat: bool = False
+
+        # Step 15: validated model profile / calibration + raycast hit cache.
+        self._profiles_dir = (
+            Path(profiles_dir) if profiles_dir is not None else None
+        )
+        self._profile_path: Path | None = (
+            Path(profile_path) if profile_path is not None else None
+        )
+        self._profile: dict[str, Any] = (
+            load_profile(self._profile_path)
+            if self._profile_path is not None
+            else {}
+        )
+        self._profile_first_load = (
+            self._profile_path is not None
+            and not bool(self._profile.get("license_shown"))
+        )
+        self._model_loaded_callback = model_loaded_callback
+        self._hit_probe_interval = max(0.0, float(hit_probe_interval))
+        self._last_hit: dict[str, Any] | None = None
+        self._last_probe_at = -1e9
+        self._last_probe_pos: tuple[float, float] | None = None
+        self._sha1: str = ""
 
         # Lightweight animation state.
         self._scale: float = 1.0
@@ -348,6 +383,12 @@ class VrmRenderer:
         self._widget.loaded.connect(self._on_loaded)
         self._widget.error.connect(self._on_error)
         self._widget.ready.connect(self._on_ready)
+        hit_signal = getattr(self._widget, "hit", None)
+        if hit_signal is not None:
+            try:
+                hit_signal.connect(self._on_hit)
+            except (AttributeError, TypeError):
+                pass
         bounds_signal = getattr(self._widget, "model_bounds", None)
         if bounds_signal is not None:
             try:
@@ -359,10 +400,40 @@ class VrmRenderer:
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
+    def _ensure_profile(self) -> None:
+        """Resolve the profile path for the current model, if persistence is on."""
+        if self._profile_path is not None:
+            return
+        if self._profiles_dir is None:
+            return
+        try:
+            path, profile, _existed = ensure_model_profile(
+                self._model_path, self._profiles_dir
+            )
+        except (OSError, ValueError) as exc:
+            logger.debug("[vrm] profile unavailable for %s: %s", self._model_path, exc)
+            return
+        self._profile_path = path
+        self._profile = profile
+        self._profile_first_load = not bool(profile.get("license_shown"))
+
+    def _send_load_model(self) -> None:
+        try:
+            if self._profile:
+                self._widget.load_model(
+                    self._model_path, profile=self._profile
+                )
+            else:
+                self._widget.load_model(self._model_path)
+        except TypeError:
+            # Older/fake widgets do not accept the optional profile keyword.
+            self._widget.load_model(self._model_path)
+
     def _on_ready(self) -> None:
+        self._ensure_profile()
         logger.info("[vrm] page ready — loading model: %s", self._model_path)
         try:
-            self._widget.load_model(self._model_path)
+            self._send_load_model()
         except Exception as exc:
             logger.error("[vrm] load_model failed: %s", exc)
 
@@ -399,6 +470,42 @@ class VrmRenderer:
             license_info["avatarPermission"],
             license_info["licenseUrl"],
         )
+        # Step 15: capture the page's auto-calibration (head/hips framing and
+        # touch-zone bone map) in the model profile, and show licence metadata
+        # only on the first successful load.
+        first_load = bool(self._profile_first_load)
+        calibration = raw_caps.get("calibration")
+        if isinstance(calibration, Mapping):
+            self._profile["calibration"] = dict(calibration)
+            self._loaded_caps.meta["calibration"] = dict(calibration)
+        if not self._profile.get("license"):
+            self._profile["license"] = dict(license_info)
+        self._profile.setdefault("version", 1)
+        if not self._sha1:
+            self._sha1 = str(self._profile.get("sha1", "") or "")
+        if first_load:
+            self._profile["license_shown"] = True
+        if self._profile_path is not None:
+            try:
+                save_profile(self._profile_path, self._profile)
+            except (OSError, TypeError, ValueError) as exc:
+                logger.warning(
+                    "[vrm] could not save profile %s: %s",
+                    self._profile_path,
+                    exc,
+                )
+        if self._model_loaded_callback is not None:
+            try:
+                self._model_loaded_callback(
+                    self._loaded_caps,
+                    model_path=Path(self._model_path),
+                    profile=dict(self._profile),
+                    first_load=first_load,
+                )
+            except Exception:
+                logger.exception("[vrm] model-loaded callback failed")
+        self._profile_first_load = False
+
         self._apply_rest_pose()
         self._send_view()
         self._last_tick_at = self._clock()
@@ -422,6 +529,151 @@ class VrmRenderer:
             self._model_bounds = None
             return
         self._model_bounds = (x, y, width, height)
+
+    def _on_hit(self, bone: str, payload: Mapping[str, Any] | None = None) -> None:
+        """Cache the page's latest raycast result for hit_test/touch zones."""
+        data = payload if isinstance(payload, Mapping) else {}
+        try:
+            screen_x = float(data.get("screen_x", 0.0))
+            screen_y = float(data.get("screen_y", 0.0))
+        except (TypeError, ValueError):
+            return
+        if not (math.isfinite(screen_x) and math.isfinite(screen_y)):
+            return
+        try:
+            distance = float(data.get("distance", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            distance = 0.0
+        inside = bool(data.get("inside", True))
+        bone_name = str(bone or data.get("bone", ""))
+        zone = str(data.get("zone", "") or "") or TOUCH_ZONE_BONES.get(
+            bone_name, ""
+        )
+        self._last_hit = {
+            "bone": bone_name,
+            "zone": zone,
+            "inside": inside,
+            "screen_x": screen_x,
+            "screen_y": screen_y,
+            "position": list(data.get("position", []) or []),
+            "distance": distance,
+        }
+
+    def _nearby_hit(
+        self, local_x: float, local_y: float, tolerance: float = 32.0
+    ) -> dict[str, Any] | None:
+        hit = self._last_hit
+        if hit is None:
+            return None
+        if (
+            abs(float(hit["screen_x"]) - float(local_x)) <= tolerance
+            and abs(float(hit["screen_y"]) - float(local_y)) <= tolerance
+        ):
+            return hit
+        return None
+
+    def probe_hit(self, local_x: float, local_y: float) -> None:
+        """Ask the page to raycast a widget-local point (asynchronous)."""
+        probe = getattr(self._widget, "probe_hit", None)
+        if not callable(probe) or self._loaded_caps is None:
+            return
+        try:
+            probe(float(local_x), float(local_y))
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+    def _maybe_probe_hit(self, local_x: float, local_y: float) -> None:
+        now = float(self._clock())
+        last_pos = self._last_probe_pos
+        if (
+            last_pos is not None
+            and now - self._last_probe_at < self._hit_probe_interval
+            and abs(last_pos[0] - local_x) < 2.0
+            and abs(last_pos[1] - local_y) < 2.0
+        ):
+            return
+        self._last_probe_at = now
+        self._last_probe_pos = (float(local_x), float(local_y))
+        self.probe_hit(local_x, local_y)
+
+    def touch_zone_at(self, local_x: float, local_y: float) -> str | None:
+        """Return the raycast touch zone at a widget-local point.
+
+        The raycast itself is asynchronous; hover movement keeps the cache warm,
+        so a click can use the last result and never blocks the GUI thread.
+        """
+        if self._loaded_caps is None:
+            return None
+        hit = self._nearby_hit(local_x, local_y)
+        if hit is None:
+            self._maybe_probe_hit(local_x, local_y)
+            return None
+        if not hit.get("inside"):
+            return None
+        zone = str(hit.get("zone", "") or "")
+        return zone or None
+
+    def swap_model(
+        self,
+        model_path: str | Path,
+        *,
+        profile_path: str | Path | None = None,
+        profile: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Dispose the current page model and load another without a restart."""
+        model = Path(model_path).expanduser()
+        if not model.is_file() or model.suffix.lower() != ".vrm":
+            raise ValueError(f"Not a loadable .vrm file: {model}")
+        try:
+            self._widget.dispose()
+        except Exception as exc:
+            logger.debug("[vrm] dispose before swap failed: %s", exc)
+
+        self._model_path = model.resolve()
+        if profile_path is not None:
+            self._profile_path = Path(profile_path)
+        elif self._profiles_dir is not None:
+            self._profile_path = None
+        else:
+            self._profile_path = None
+        if profile is not None:
+            self._profile = dict(profile)
+            self._profile_first_load = not bool(
+                self._profile.get("license_shown")
+            )
+        elif self._profile_path is not None:
+            self._profile = load_profile(self._profile_path)
+            self._profile_first_load = not bool(
+                self._profile.get("license_shown")
+            )
+        else:
+            self._profile = {}
+            self._profile_first_load = False
+        if self._profile_path is None and self._profiles_dir is not None:
+            self._ensure_profile()
+
+        # Invalidate everything derived from the previous model.
+        self._loaded_caps = None
+        self._model_id = ""
+        self._humanoid_bones = set()
+        self._expressions = []
+        self._has_lookat = False
+        self._actions.clear()
+        self._last_hit = None
+        self._model_bounds = None
+        self._sha1 = str(self._profile.get("sha1", "") or "")
+        self._set_mood_target("idle", snap=True)
+        try:
+            self._send_load_model()
+        except Exception as exc:
+            logger.error("[vrm] swap load_model failed: %s", exc)
+            return False
+        return True
+
+    def set_model_loaded_callback(
+        self, callback: Callable[..., None] | None
+    ) -> None:
+        self._model_loaded_callback = callback
 
     def _send_view(self) -> None:
         view = self._view.clamped()
@@ -486,6 +738,7 @@ class VrmRenderer:
         y = _clamp((height / 2.0 - float(local.y())) / half_h, -1.0, 1.0)
         self._cursor_x = x
         self._cursor_y = y
+        self._maybe_probe_hit(float(local.x()), float(local.y()))
 
     # ── animation timer ───────────────────────────────────────────────────────
 
@@ -815,18 +1068,20 @@ class VrmRenderer:
         return None  # not measurable without a JS round-trip
 
     def hit_test(self, local_x: float, local_y: float) -> bool:
-        """Hit-test the model's screen-space bounding box.
+        """Raycast hit-test at a widget-local point.
 
-        The page reports a projected bounds rectangle after each load/resize and
-        in its frame_info heartbeat.  That is deliberately a first step: it
-        rejects clicks outside the model without a synchronous WebGL readback;
-        real bone zones arrive in Step 15.  Before the first bounds report we
-        stay permissive so a click during loading still works.
+        Step 15 replaces the old projected-bounding-box test with the page's
+        mesh raycast.  The browser result is asynchronous, so this uses the most
+        recent result near the click and asks the page for a fresh one; before
+        any result exists it stays permissive so a click during loading works.
         """
-        if self._loaded_caps is None or self._model_bounds is None:
+        if self._loaded_caps is None:
             return True
-        x, y, width, height = self._model_bounds
-        return x <= local_x <= x + width and y <= local_y <= y + height
+        hit = self._nearby_hit(local_x, local_y)
+        if hit is None:
+            self._maybe_probe_hit(local_x, local_y)
+            return True
+        return bool(hit.get("inside"))
 
     def feed_cursor(self, local_x: float, local_y: float) -> None:
         """Point the eyes at a widget-local cursor position.
@@ -834,6 +1089,9 @@ class VrmRenderer:
         Stores a blended target only; the next animation tick adds it to the
         frame, so cursor movement never emits an out-of-band command.  Intent
         values are normalized -1..1 (``eyes.x +`` = character's left).
+
+        The same cursor movement also refreshes the asynchronous raycast cache
+        used by ``hit_test`` and the touch zones.
         """
         try:
             width = float(self._widget.width())
@@ -848,6 +1106,7 @@ class VrmRenderer:
         self._cursor_y = _clamp(
             (height / 2.0 - float(local_y)) / (height / 2.0), -1.0, 1.0
         )
+        self._maybe_probe_hit(float(local_x), float(local_y))
 
     def set_idle_enabled(self, enabled: bool) -> None:
         self._idle_enabled = bool(enabled)

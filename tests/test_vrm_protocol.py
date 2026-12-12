@@ -35,6 +35,7 @@ def test_load_model_round_trips_as_json() -> None:
         "load_model",
         path=r"C:\Users\me\Models\MIMI2.vrm",
         url="file:///C:/Users/me/Models/MIMI2.vrm",
+        profile={"calibration": {"head_y": 1.6, "hips_y": 0.9}},
     )
 
     encoded = command.to_json()
@@ -45,6 +46,7 @@ def test_load_model_round_trips_as_json() -> None:
 @pytest.mark.parametrize(
     ("kind", "payload"),
     [
+        ("hit_test", {"x": 120.0, "y": 240.0}),
         ("set_intents", {
             "additive": {"head.yaw": 8.0, "eyes.x": 0.4},
             "override": {"mouth.open": 0.5},
@@ -76,7 +78,22 @@ def test_all_command_types_validate(kind: str, payload: dict) -> None:
         ("ready", {"protocol": 1, "renderer": "vrm"}),
         ("loaded", {"capabilities": {"metaVersion": "1", "expressions": ["happy"]}}),
         ("error", {"message": "load failed", "detail": "HTTP 404"}),
-        ("hit", {"bone": "head", "position": [0.1, 1.2, 0.3], "distance": 2.5}),
+        ("hit", {
+            "bone": "head",
+            "position": [0.1, 1.2, 0.3],
+            "distance": 2.5,
+            "inside": True,
+            "zone": "head",
+            "screen_x": 300.0,
+            "screen_y": 120.0,
+        }),
+        ("hit", {
+            "bone": "",
+            "inside": False,
+            "zone": "",
+            "screen_x": 5.0,
+            "screen_y": 6.0,
+        }),
         ("frame_info", {
             "fps": 59.8,
             "draw_calls": 12,
