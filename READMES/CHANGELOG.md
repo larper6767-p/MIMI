@@ -5,6 +5,51 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16c: view controls and head-yaw diagnosis
+
+VRM view control now covers pan, cursor-anchored zoom, body presets, and a full
+over-the-top orbit, and the head no longer spins during a clip fade.
+
+- **Diagnosis (a):** measured the head/neck chain relative to the chest in a
+  real Chromium page.  Idle 0°/0°; cursor far left/right ±12° yaw; top/bottom
+  ±10° pitch; corner 12.2°/9.9° with 1.6° roll.  Camera yaw 90° and 180° do not
+  change head-relative angles.  Clip peaks sampled at the render rate:
+  idle_a 2.1°/1.0°, idle_b 0.0°/1.5°, wave 4.0°/0.0°, nod 0°/14.1°,
+  shake 6.0°/0° (18° at full per-frame rate), tilt 0°/15.2° roll.  The worst
+  composed case (shake + maximum intents) briefly reached **131° yaw / 79°
+  roll** because the additive intent was multiplied into the mixer's fade
+  "original state" and got squared; this is the reported head spin.
+- Fixed the root cause: reset every rest/intent bone before the mixer, capture
+  rest as the mixer's original state before `play()`, and cross-fade clip
+  switches with weights summing to 1.  A documented final clamp, applied after
+  clips and intents, caps the head at ±50° yaw / ±35° pitch relative to the
+  chest.  Across 1820 sampled frames of repeated clips with maximum intents the
+  clamp held at exactly 50°/35° and never exceeded it.
+- Controls (VRM only; Live2D dispatch is unchanged): **Shift-drag** pans the
+  model in screen space (world pan stored in framing units, clamped to 0.4 and
+  saved with the view); **Ctrl-drag or Alt-drag** orbits.  Ctrl+click still
+  pokes until the pointer moves more than 4 px, then cancels the touch and
+  orbits.
+- Wheel zoom now anchors on the point under the cursor using the nearest
+  projected humanoid bone (no skinned-mesh raycast) and the exact
+  fixed-point dolly `T' = P + (T - P) * factor`.  Pitch is limited to ±80°,
+  keyboard zoom reaches 0.08× the framing distance, and the near plane scales
+  with distance so the face does not clip.  `hit_test` still works zoomed in.
+- Tray **View** adds **Full body / Upper body / Face / Hands** presets (320 ms
+  smoothstep tween in the existing animation loop) and **Reset view** also
+  clears pan.  The page emits `view_state` so Python persists zoom-to-cursor and
+  preset results.  The tray startup help line documents the new gestures.
+- Protocol adds `zoom_at` and `view_preset`, extends `set_view` with
+  pan/ease, and adds the `view_state` event.  Unit tests cover pan/orbit/zoom
+  math, clamps, input dispatch, and the Ctrl+click threshold; a slow Playwright
+  test verifies the cursor point stays fixed within 1.5 px, the Face preset
+  centres the head, the pitch and head clamps, pan reset, and a zoomed hit test.
+- Perf with a looping idle clip and orbit/pan/zoom/preset commands at ~18/s
+  (800×900 CSS, Intel D3D11): **48 FPS**, 0 long tasks, 0 bounds recomputes,
+  apply ~0.08 ms, `vrm.update` ~0.5 ms, render ~0.9 ms per frame.  48 FPS is the
+  idle baseline for this display; the previous 60 FPS runs used a different
+  display mode.
+
 ## 2026-12 - VRM Phase 2, Step 16b: idle VRMA scheduler
 
 VRM mode now cycles its authored idle clips while genuinely idle.

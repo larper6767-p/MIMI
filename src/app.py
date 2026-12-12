@@ -162,7 +162,7 @@ from avatar.vrm_models import (
     remember_recent_model,
 )
 from avatar.view import (
-    DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView,
+    DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView,
 )
 
 # Large VRM imports (validate + SHA-1 + copy) run on a worker thread so the
@@ -1240,8 +1240,10 @@ class Pet(QWidget):
         self._vrm_import_ref = None
         self._vrm_perf_enabled = os.environ.get("EVELYN_VRM_PERF", "").strip() == "1"
         self._orbiting = False
+        self._orbit_pending = False
         self._orbit_press_cursor = QPoint()
         self._orbit_start_view = self._vrm_view
+        self._vrm_view_fov = float(_CFG_VRM_CAMERA.get("fov", DEFAULT_FOV))
         self._turntable_timer = QTimer(
             self, interval=50, timeout=self._turntable_step
         )
@@ -1343,6 +1345,7 @@ class Pet(QWidget):
             "vrm_profiles_dir": DEFAULT_PROFILES_DIR,
             "vrm_model_loaded": self._on_vrm_model_loaded,
             "vrm_load_progress": self._on_vrm_load_progress,
+            "vrm_view_changed": self._on_vrm_view_changed,
             "vrm_perf": os.environ.get("EVELYN_VRM_PERF", "").strip() == "1",
             "idle_enabled": self._idle_enabled,
             "max_simultaneous_fx": body_actions().max_simultaneous_fx,
@@ -1965,13 +1968,18 @@ class Pet(QWidget):
         return _default_vrm_view()
 
     def set_vrm_view(
-        self, view: VrmView, persist: bool = True, coalesce: bool = False
+        self,
+        view: VrmView,
+        persist: bool = True,
+        coalesce: bool = False,
+        ease_ms: float = 0.0,
     ) -> None:
-        """Apply and (optionally) persist the VRM orbit view.
+        """Apply and (optionally) persist the VRM orbit/pan view.
 
-        ``coalesce`` is used by the orbit drag: many mouse-move events collapse
-        into one page command per animation frame instead of flooding the
-        WebChannel/JS with redundant work.
+        ``coalesce`` is used by the orbit/pan drag: many mouse-move events
+        collapse into one page command per animation frame instead of flooding
+        the WebChannel/JS with redundant work.  ``ease_ms`` drives the page-side
+        tween for reset/preset jumps.
         """
         self._vrm_view = view.clamped()
         if self._is_vrm():
@@ -1981,23 +1989,46 @@ class Pet(QWidget):
                     self._vrm_view_timer.start()
             else:
                 self._pending_vrm_view = None
-                self.face.set_view(
-                    self._vrm_view.yaw,
-                    self._vrm_view.pitch,
-                    self._vrm_view.zoom,
-                )
+                self._send_vrm_view(self._vrm_view, ease_ms)
         if persist:
             self._save_state_debounced()
+
+    def _send_vrm_view(self, view: VrmView, ease_ms: float = 0.0) -> None:
+        if not self._is_vrm():
+            return
+        self.face.set_view(
+            view.yaw,
+            view.pitch,
+            view.zoom,
+            view.pan_x,
+            view.pan_y,
+            view.pan_z,
+            ease_ms,
+        )
 
     def _flush_vrm_view(self) -> None:
         view = self._pending_vrm_view
         self._pending_vrm_view = None
         if view is None or not self._is_vrm():
             return
-        self.face.set_view(view.yaw, view.pitch, view.zoom)
+        self._send_vrm_view(view)
+
+    def _on_vrm_view_changed(self, view: VrmView) -> None:
+        """Adopt a view the page computed (zoom-to-cursor or a preset tween)."""
+        self._vrm_view = view.clamped()
+        self._save_state_debounced()
+
+    def focus_vrm_preset(self, name: str) -> None:
+        """Frame a body region in VRM mode (full_body/upper_body/face/hands)."""
+        if not self._is_vrm():
+            return
+        try:
+            self.face.focus_preset(name)
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] focus preset unavailable: %s", name)
 
     def reset_vrm_view(self) -> None:
-        self.set_vrm_view(_default_vrm_view())
+        self.set_vrm_view(_default_vrm_view(), ease_ms=260)
 
     def set_vrm_turntable(self, enabled: bool) -> None:
         self._vrm_turntable = bool(enabled)
@@ -2719,21 +2750,38 @@ class Pet(QWidget):
             # Phase 2b: any pointer contact with the pet is an interaction.
             if self.behavior_state is not None:
                 self.behavior_state.interact()
-            # Check for Alt/Shift pan modifier
+            # Step 16c VRM controls: Alt- or Ctrl-drag orbits, Shift-drag pans.
+            # Live2D keeps its original Alt/Shift model-frame pan unchanged.
             mods = e.modifiers()
-            if (mods & Qt.AltModifier) or (mods & Qt.ShiftModifier):
-                if self._is_vrm():
-                    # VRM: Alt/Shift-drag orbits the camera; never touches the
-                    # Live2D frame or its pixels-per-unit.
+            alt = bool(mods & Qt.AltModifier)
+            ctrl = bool(mods & Qt.ControlModifier)
+            shift = bool(mods & Qt.ShiftModifier)
+            self._orbit_pending = False
+            if self._is_vrm() and (alt or ctrl or shift):
+                self._orbit_start_view = self._vrm_view
+                self._orbit_press_cursor = e.globalPosition().toPoint()
+                self._pan_press_cursor = self._orbit_press_cursor
+                if ctrl and not alt:
+                    # Ctrl+click must keep today's poke; only start orbiting
+                    # once the pointer has actually moved (Step 16c).
+                    self._orbiting = False
+                    self._panning = False
+                    self._orbit_pending = True
+                    self._touch_arm(e, True)
+                elif shift and not (alt or ctrl):
+                    # Shift-drag pans the model in screen space.
+                    self._orbiting = False
+                    self._panning = True
+                else:
+                    # Alt (or Ctrl+Alt) orbits immediately.
                     self._orbiting = True
                     self._panning = False
-                    self._orbit_press_cursor = e.globalPosition().toPoint()
-                    self._orbit_start_view = self._vrm_view
-                else:
-                    self._panning = True
-                    self._pan_press_cursor   = e.globalPosition().toPoint()
-                    self._pan_press_offset_x = self._model_offset_x
-                    self._pan_press_offset_y = self._model_offset_y
+            elif (alt or shift) and not self._is_vrm():
+                self._orbiting = False
+                self._panning = True
+                self._pan_press_cursor   = e.globalPosition().toPoint()
+                self._pan_press_offset_x = self._model_offset_x
+                self._pan_press_offset_y = self._model_offset_y
             else:
                 self._orbiting = False
                 self._panning = False
@@ -2748,7 +2796,7 @@ class Pet(QWidget):
                 else:
                     # Feature 13 Stage A: classify the press (Ctrl+click poke /
                     # head-hold pat).  Alt/Shift bypass us and keep native pan.
-                    self._touch_arm(e, bool(mods & Qt.ControlModifier))
+                    self._touch_arm(e, ctrl)
             # No hover raycasts while a drag/orbit/resize is in progress.
             setter = getattr(self.face, "set_probe_suppressed", None)
             if callable(setter):
@@ -2807,15 +2855,43 @@ class Pet(QWidget):
         super().leaveEvent(e)
 
     def mouseMoveEvent(self, e):
-        # Feature 13 Stage A: hover cursor over zones + still-hold tracking.
-        # Inert when the feature is disabled or in sprite mode; the ordinary
-        # drag/pan/eye-tracking flow below is completely untouched.
-        self._touch_move(e)
+        if e.buttons() & Qt.LeftButton and self._orbit_pending and self._is_vrm():
+            delta = e.globalPosition().toPoint() - self._orbit_press_cursor
+            if delta.manhattanLength() <= 4:
+                # Still a click, not an orbit: keep the poke armed.
+                return
+            self._orbit_pending = False
+            self._orbiting = True
+            # The press stopped being a click; never also fire the poke, and
+            # do not let this move be classified as a Live2D drag.
+            self._touch.cancel()
+            self._touch_pat_timer.stop()
+        else:
+            # Feature 13 Stage A: hover cursor over zones + still-hold tracking.
+            # Inert when the feature is disabled or in sprite mode; the ordinary
+            # drag/pan/eye-tracking flow below is completely untouched.
+            self._touch_move(e)
         if e.buttons() & Qt.LeftButton:
             if self._orbiting and self._is_vrm():
                 delta = e.globalPosition().toPoint() - self._orbit_press_cursor
                 self.set_vrm_view(
                     self._orbit_start_view.orbited(delta.x(), delta.y()),
+                    persist=False,
+                    coalesce=True,
+                )
+                self._moved = True
+                return
+            if self._panning and self._is_vrm():
+                # Shift-drag pans the model with the cursor (Step 16c).  The
+                # conversion lives in VrmView so it is unit-tested.
+                delta = e.globalPosition().toPoint() - self._pan_press_cursor
+                self.set_vrm_view(
+                    self._orbit_start_view.panned_screen(
+                        delta.x(),
+                        delta.y(),
+                        float(self._face_height_px),
+                        self._vrm_view_fov,
+                    ),
                     persist=False,
                     coalesce=True,
                 )
@@ -2874,6 +2950,7 @@ class Pet(QWidget):
         setter = getattr(self.face, "set_probe_suppressed", None)
         if callable(setter):
             setter(False)
+        self._orbit_pending = False
         if self._orbiting:
             self._orbiting = False
             self._panning = False
@@ -2932,8 +3009,21 @@ class Pet(QWidget):
         step = 1 if delta_y > 0 else -1
 
         if self._is_vrm() and not (mods & Qt.ControlModifier):
-            # VRM: wheel zooms the orbit camera (never the Live2D frame).
-            self.set_vrm_view(self._vrm_view.zoomed(step))
+            # VRM: wheel zooms toward the point under the cursor (Step 16c).
+            # The page owns the bone projection and sends the resulting view
+            # back, so the app just persists it.
+            face = self._face_widget()
+            local = e.position()
+            fx = local.x() - face.x()
+            fy = local.y() - face.y()
+            zoom_at = getattr(self.face, "zoom_at", None)
+            if callable(zoom_at):
+                try:
+                    zoom_at(fx, fy, step)
+                except (AttributeError, TypeError):
+                    self.set_vrm_view(self._vrm_view.zoomed(step))
+            else:
+                self.set_vrm_view(self._vrm_view.zoomed(step))
             e.accept()
             return
 
@@ -3714,6 +3804,17 @@ def main():
                 ),
             )
         view_menu.addSeparator()
+        for label, preset in (
+            ("Full body", "full_body"),
+            ("Upper body", "upper_body"),
+            ("Face", "face"),
+            ("Hands", "hands"),
+        ):
+            view_menu.addAction(
+                label,
+                lambda _=False, name=preset: pet.focus_vrm_preset(name),
+            )
+        view_menu.addSeparator()
         view_menu.addAction("Reset view", pet.reset_vrm_view)
         turntable = QAction("Turntable", checkable=True)
         turntable.toggled.connect(pet.set_vrm_turntable)
@@ -3880,6 +3981,12 @@ def main():
         f"{config.persona['name']} is ready.  "
         f"Hotkey: {args.hotkey}  |  left-click face  |  right-click for menu  |  tray to quit."
     )
+    if _FACE_RENDERER == "vrm":
+        print(
+            "VRM view: Alt/Ctrl-drag orbits  |  Shift-drag pans  |  "
+            "wheel zooms toward the cursor  |  tray View: Full body / Upper body / "
+            "Face / Hands / Reset view."
+        )
     sys.exit(app.exec())
 
 

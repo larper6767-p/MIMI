@@ -36,6 +36,7 @@ from avatar.vrm_renderer import (  # noqa: E402
     capabilities_from_loaded,
     load_vrm_map,
 )
+from avatar.view import VrmView  # noqa: E402
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -70,6 +71,7 @@ class FakeVrmWidget:
         self.hit = _Signal([])
         self.model_bounds = _Signal([])
         self.clip_finished = _Signal([])
+        self.view_state = _Signal([])
 
     def _record(self, name, *args, **kwargs):
         self.calls.append((name, args, kwargs))
@@ -91,8 +93,13 @@ class FakeVrmWidget:
         self._record("play_gesture", name, args=args)
     def set_frame(self, width, height, x=None, y=None):
         self._record("set_frame", width, height, x=x, y=y)
-    def set_view(self, yaw, pitch, zoom):
-        self._record("set_view", yaw, pitch, zoom)
+    def set_view(self, yaw, pitch, zoom, pan_x=0.0, pan_y=0.0,
+                 pan_z=0.0, ease_ms=0.0):
+        self._record("set_view", yaw, pitch, zoom, pan_x, pan_y, pan_z, ease_ms)
+    def view_preset(self, name):
+        self._record("view_preset", name)
+    def zoom_at(self, x, y, steps):
+        self._record("zoom_at", x, y, steps)
     def play_clip(self, name, url, loops=1):
         self._record("play_clip", name, url, loops)
     def stop_clip(self):
@@ -659,13 +666,52 @@ def test_gesture_tag_with_a_clip_uses_the_clip():
 
 def test_set_view_clamps_and_forwards_to_widget():
     renderer, widget = _make_renderer()
-    renderer.set_view(400.0, -100.0, 99.0)
+    renderer.set_view(400.0, -100.0, 99.0, 0.5, -0.25, 0.1, 120.0)
     calls = [c for c in widget.calls if c[0] == "set_view"]
     assert calls
-    yaw, pitch, zoom = calls[-1][1]
+    yaw, pitch, zoom, pan_x, pan_y, pan_z, ease_ms = calls[-1][1]
     assert yaw == pytest.approx(40.0)
-    assert pitch == pytest.approx(-35.0)
+    assert pitch == pytest.approx(-80.0)
     assert zoom == pytest.approx(2.2)
+    # VrmView clamps the pan vector to PAN_LIMIT (0.4 framing distances).
+    scale = 0.4 / math.hypot(0.5, -0.25, 0.1)
+    assert (pan_x, pan_y, pan_z) == pytest.approx(
+        (0.5 * scale, -0.25 * scale, 0.1 * scale)
+    )
+    assert ease_ms == pytest.approx(120.0)
+
+
+def test_view_press_preset_and_zoom_at_forward_to_the_widget():
+    renderer, widget = _make_renderer()
+    renderer.focus_preset("face")
+    assert widget.calls[-1] == ("view_preset", ("face",), {})
+    renderer.zoom_at(120.0, 240.0, 2)
+    assert widget.calls[-1] == ("zoom_at", (120.0, 240.0, 2), {})
+
+
+def test_view_state_event_updates_the_shared_view_and_callback():
+    changes: list[VrmView] = []
+    renderer, widget = _make_renderer(view_changed_callback=changes.append)
+    widget.view_state.emit(
+        {
+            "yaw": 30.0,
+            "pitch": 10.0,
+            "zoom": 0.2,
+            "pan_x": 0.1,
+            "pan_y": -0.05,
+            "pan_z": 0.02,
+        }
+    )
+    assert renderer.view == VrmView(30.0, 10.0, 0.2, 0.1, -0.05, 0.02)
+    assert changes[-1] == renderer.view
+
+
+def test_view_state_event_ignores_non_mapping_payloads():
+    renderer, widget = _make_renderer()
+    before = renderer.view
+    renderer._on_view_state(None)  # type: ignore[arg-type]
+    renderer._on_view_state("nope")  # type: ignore[arg-type]
+    assert renderer.view == before
 
 
 def test_body_enabled_queues_timed_intent_offsets():

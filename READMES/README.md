@@ -100,7 +100,7 @@ never reads the old `marin_memories` vector collection.
 | Wake word | Say `hello eve` when enabled |
 | Menu | Right-click the pet; tray icon has show/hide, mute, quit |
 | Screen vision | `Ctrl+Alt+S` when enabled in `config/vision.yaml` |
-| Resize / frame | `Ctrl+wheel` resizes; `Alt+wheel` zooms; `Alt`/`Shift` drag pans |
+| Resize / frame | `Ctrl+wheel` resizes.  **Live2D:** `Alt+wheel` zooms and `Alt`/`Shift` drag pans.  **VRM:** the wheel zooms toward the cursor, `Shift`-drag pans, `Ctrl`/`Alt`-drag orbits, and tray **View** has Full body / Upper body / Face / Hands and Reset view |
 | CLI commands | `/remember`, `/forget`, `/mute`, `/volume`, `/speed`, `/reload`, `/stats`, `/t`, `/quit` |
 
 The speech bubble stays on the left of the model, with a 2 px gap. It never

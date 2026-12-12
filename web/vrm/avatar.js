@@ -217,9 +217,43 @@ const scene = new THREE.Scene();
 scene.background = null;
 
 // Orbit view: yaw 0 = front, positive yaw moves the camera toward her left.
-const viewState = { yaw: 11, pitch: 3, zoom: 1 };
+// ``panX/panY/panZ`` are a world-space offset from the framing centre in units
+// of ``baseDistance`` (the calibrated full-body distance), applied along the
+// camera's screen-right, screen-up and view direction.  Keeping the offset in
+// framing units makes it resolution independent and lets zoom-to-cursor keep
+// the point under the mouse fixed in 3D (the depth term is ``panZ``).
+const viewState = {
+  yaw: 11, pitch: 3, zoom: 1, panX: 0, panY: 0, panZ: 0,
+};
+const VIEW_PITCH_LIMIT = 80.0;
+const VIEW_ZOOM_MIN = 0.08;
+const VIEW_ZOOM_MAX = 2.2;
+const VIEW_PAN_LIMIT = 0.4;
+const VIEW_TWEEN_MS = 320;
+// Step 16c: the final look-at clamp.  The neck+head chain is allowed to turn
+// this far relative to the chest; anything beyond is clamped after clips and
+// intents are composed (a clip can add head motion the Python intent map
+// cannot see).
+const HEAD_YAW_LIMIT_DEG = 50.0;
+const HEAD_PITCH_LIMIT_DEG = 35.0;
+
 const modelCenter = new THREE.Vector3(0, 1.0, 0);
 let baseDistance = 2.6;
+let viewTween = null;
+
+const viewDirection = new THREE.Vector3(0, 0, 1);
+const viewRight = new THREE.Vector3(1, 0, 0);
+const viewUp = new THREE.Vector3(0, 1, 0);
+const viewTarget = new THREE.Vector3(0, 1.0, 0);
+const focusScratch = new THREE.Vector3();
+const focusProjected = new THREE.Vector3();
+
+const headWorldQuat = new THREE.Quaternion();
+const chestWorldQuat = new THREE.Quaternion();
+const relativeQuat = new THREE.Quaternion();
+const desiredWorldQuat = new THREE.Quaternion();
+const parentWorldQuat = new THREE.Quaternion();
+const relativeEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
 camera.position.set(0, 1.35, 2.6);
@@ -419,38 +453,273 @@ function frameModel(model, calibration = calibrationState) {
   return calibrationState;
 }
 
-function applyView() {
+function clampNumber(value, lo, hi) {
+  return value < lo ? lo : value > hi ? hi : value;
+}
+
+function wrapDegrees(value) {
+  return ((value + 180) % 360 + 360) % 360 - 180;
+}
+
+function updateViewBasis() {
   const yaw = THREE.MathUtils.degToRad(viewState.yaw);
   const pitch = THREE.MathUtils.degToRad(viewState.pitch);
   const cosPitch = Math.cos(pitch);
-  const direction = new THREE.Vector3(
+  viewDirection.set(
     Math.sin(yaw) * cosPitch,
     Math.sin(pitch),
     Math.cos(yaw) * cosPitch,
   );
+  viewRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  viewUp.crossVectors(viewDirection, viewRight).normalize();
+}
+
+function viewTargetFromState(state = viewState) {
+  updateViewBasis();
+  return viewTarget.copy(modelCenter)
+    .addScaledVector(viewRight, (state.panX || 0) * baseDistance)
+    .addScaledVector(viewUp, (state.panY || 0) * baseDistance)
+    .addScaledVector(viewDirection, (state.panZ || 0) * baseDistance);
+}
+
+function applyView() {
   const distance = baseDistance * viewState.zoom;
-  camera.position.copy(modelCenter).addScaledVector(direction, distance);
+  const target = viewTargetFromState();
+  camera.position.copy(target).addScaledVector(viewDirection, distance);
   camera.up.set(0, 1, 0);
-  camera.lookAt(modelCenter);
-  camera.near = Math.max(distance / 100.0, 0.01);
+  camera.lookAt(target);
+  // Close focus needs a proportional near plane; the old fixed 0.05 clipped
+  // the face at the new 0.08x minimum distance.
+  camera.near = Math.max(distance / 100.0, 0.005);
   camera.far = Math.max(distance * 10.0, 10.0);
   camera.updateProjectionMatrix();
 }
 
-function setView(yaw, pitch, zoom) {
-  const wrap = (value) => ((value + 180) % 360 + 360) % 360 - 180;
-  const nextYaw = Number(yaw);
-  const nextPitch = Number(pitch);
-  const nextZoom = Number(zoom);
-  if (Number.isFinite(nextYaw)) viewState.yaw = wrap(nextYaw);
-  if (Number.isFinite(nextPitch)) {
-    viewState.pitch = Math.max(-35, Math.min(50, nextPitch));
+function clampViewObject(state) {
+  const next = { ...state };
+  if (Number.isFinite(Number(next.yaw))) {
+    next.yaw = wrapDegrees(Number(next.yaw));
   }
-  if (Number.isFinite(nextZoom)) {
-    viewState.zoom = Math.max(0.45, Math.min(2.2, nextZoom));
+  if (Number.isFinite(Number(next.pitch))) {
+    next.pitch = clampNumber(Number(next.pitch), -VIEW_PITCH_LIMIT, VIEW_PITCH_LIMIT);
   }
+  if (Number.isFinite(Number(next.zoom))) {
+    next.zoom = clampNumber(Number(next.zoom), VIEW_ZOOM_MIN, VIEW_ZOOM_MAX);
+  }
+  const panX = Number(next.panX) || 0;
+  const panY = Number(next.panY) || 0;
+  const panZ = Number(next.panZ) || 0;
+  const length = Math.hypot(panX, panY, panZ);
+  const scale = length > VIEW_PAN_LIMIT ? VIEW_PAN_LIMIT / length : 1;
+  next.panX = panX * scale;
+  next.panY = panY * scale;
+  next.panZ = panZ * scale;
+  return next;
+}
+
+function setView(yaw, pitch, zoom, panX, panY, panZ, easeMs) {
+  const next = clampViewObject({
+    yaw: Number.isFinite(Number(yaw)) ? Number(yaw) : viewState.yaw,
+    pitch: Number.isFinite(Number(pitch)) ? Number(pitch) : viewState.pitch,
+    zoom: Number.isFinite(Number(zoom)) ? Number(zoom) : viewState.zoom,
+    panX: Number.isFinite(Number(panX)) ? Number(panX) : viewState.panX,
+    panY: Number.isFinite(Number(panY)) ? Number(panY) : viewState.panY,
+    panZ: Number.isFinite(Number(panZ)) ? Number(panZ) : viewState.panZ,
+  });
   lastViewChangeAt = performance.now();
+  const duration = Number(easeMs);
+  if (Number.isFinite(duration) && duration > 0) {
+    startViewTween(next, duration);
+  } else {
+    viewTween = null;
+    Object.assign(viewState, next);
+    if (vrm) applyView();
+  }
+}
+
+function lerpAngle(from, to, t) {
+  let delta = wrapDegrees(to - from);
+  return from + delta * t;
+}
+
+function startViewTween(target, durationMs) {
+  viewTween = {
+    from: { ...viewState },
+    to: clampViewObject(target),
+    start: performance.now(),
+    duration: Math.max(1, Number(durationMs) || VIEW_TWEEN_MS),
+  };
   if (vrm) applyView();
+}
+
+function stepViewTween(now) {
+  if (!viewTween) return false;
+  const elapsed = now - viewTween.start;
+  const t = Math.min(1, Math.max(0, elapsed / viewTween.duration));
+  // Smoothstep gives a short ease-in/ease-out with no allocations.
+  const k = t * t * (3 - 2 * t);
+  const from = viewTween.from;
+  const to = viewTween.to;
+  viewState.yaw = lerpAngle(from.yaw, to.yaw, k);
+  viewState.pitch = from.pitch + (to.pitch - from.pitch) * k;
+  viewState.zoom = from.zoom + (to.zoom - from.zoom) * k;
+  viewState.panX = from.panX + (to.panX - from.panX) * k;
+  viewState.panY = from.panY + (to.panY - from.panY) * k;
+  viewState.panZ = from.panZ + (to.panZ - from.panZ) * k;
+  applyView();
+  if (t >= 1) {
+    viewTween = null;
+    sendViewState(to);
+  }
+  return true;
+}
+
+function sendViewState(state = viewState) {
+  sendEvent('view_state', {
+    yaw: state.yaw,
+    pitch: state.pitch,
+    zoom: state.zoom,
+    pan_x: state.panX,
+    pan_y: state.panY,
+    pan_z: state.panZ,
+  });
+}
+
+// Step 16c: cheap zoom-to-cursor.  We project a small set of humanoid bones
+// (cached world positions, updated once for this wheel event) instead of
+// raycasting the skinned meshes, which the 15b performance rule forbids.
+const FOCUS_BONES = [
+  'head', 'neck', 'chest', 'upperChest', 'spine', 'hips',
+  'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm',
+  'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand',
+  'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg',
+  'leftFoot', 'rightFoot',
+];
+
+function boneWorldPositionByName(name) {
+  if (!vrm || !vrm.humanoid) return null;
+  const node = vrm.humanoid.getNormalizedBoneNode(name);
+  if (!node) return null;
+  return node.getWorldPosition(new THREE.Vector3());
+}
+
+function focusPointAt(x, y) {
+  if (!vrm || !vrm.humanoid) return modelCenter.clone();
+  // Bone world matrices are from the last rendered frame; reading them (and
+  // their ancestors) is far cheaper than a full scene update or a raycast.
+  camera.updateMatrixWorld(true);
+  const width = canvas.clientWidth || window.innerWidth || 1;
+  const height = canvas.clientHeight || window.innerHeight || 1;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const name of FOCUS_BONES) {
+    const node = vrm.humanoid.getNormalizedBoneNode(name);
+    if (!node) continue;
+    node.getWorldPosition(focusScratch);
+    focusProjected.copy(focusScratch).project(camera);
+    if (focusProjected.z < -1 || focusProjected.z > 1) continue;
+    const sx = (focusProjected.x * 0.5 + 0.5) * width;
+    const sy = (-focusProjected.y * 0.5 + 0.5) * height;
+    const distance = Math.hypot(sx - x, sy - y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = (best || new THREE.Vector3()).copy(focusScratch);
+    }
+  }
+  const accept = Math.max(width, height) * 0.45;
+  return best && bestDistance <= accept ? best : modelCenter.clone();
+}
+
+function setPanFromWorldTarget(worldTarget) {
+  updateViewBasis();
+  const offset = focusScratch
+    .copy(worldTarget)
+    .sub(modelCenter)
+    .divideScalar(Math.max(baseDistance, 1e-6));
+  viewState.panX = offset.dot(viewRight);
+  viewState.panY = offset.dot(viewUp);
+  viewState.panZ = offset.dot(viewDirection);
+}
+
+function zoomAt(x, y, steps) {
+  if (!vrm) return;
+  applyView();
+  const oldZoom = viewState.zoom;
+  const targetZoom = clampNumber(
+    oldZoom * Math.pow(0.9, Number(steps) || 0), VIEW_ZOOM_MIN, VIEW_ZOOM_MAX,
+  );
+  const factor = targetZoom / oldZoom;
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-6) return;
+  const focus = focusPointAt(Number(x), Number(y));
+  const currentTarget = viewTarget.clone();
+  // Exact fixed-point dolly: P + (T - P) * f keeps P on the same view ray.
+  const nextTarget = focus
+    .clone()
+    .multiplyScalar(1 - factor)
+    .addScaledVector(currentTarget, factor);
+  viewState.zoom = targetZoom;
+  setPanFromWorldTarget(nextTarget);
+  Object.assign(viewState, clampViewObject(viewState));
+  viewTween = null;
+  lastViewChangeAt = performance.now();
+  applyView();
+  requestAnimationFrame(reportModelBounds);
+  sendViewState();
+}
+
+function applyViewPreset(name) {
+  if (!vrm || !vrm.humanoid) return;
+  vrm.scene.updateMatrixWorld(true);
+  const head = boneWorldPositionByName('head');
+  const neck = boneWorldPositionByName('neck');
+  const hips = boneWorldPositionByName('hips');
+  const leftHand = boneWorldPositionByName('leftHand');
+  const rightHand = boneWorldPositionByName('rightHand');
+
+  let target = modelCenter.clone();
+  let radius = 0.0;
+  if (name === 'upper_body' && head && hips) {
+    target = head.clone().add(hips).multiplyScalar(0.5);
+    radius = head.distanceTo(hips) * 0.75;
+  } else if (name === 'face' && head) {
+    target = head.clone();
+    const headSize = neck ? head.distanceTo(neck) : 0.11;
+    radius = Math.max(headSize * 1.25, 0.06);
+  } else if (name === 'hands' && (leftHand || rightHand)) {
+    if (leftHand && rightHand) {
+      target = leftHand.clone().add(rightHand).multiplyScalar(0.5);
+      radius = Math.max(leftHand.distanceTo(rightHand) * 0.7, 0.12);
+    } else {
+      target = (leftHand || rightHand).clone();
+      radius = 0.14;
+    }
+  }
+
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const tanHalf = Math.max(Math.tan(fov / 2), 1e-3);
+  let zoom = 1.0;
+  if (radius > 0) {
+    const fitHeight = radius / tanHalf;
+    const fitWidth = radius / (tanHalf * Math.max(camera.aspect, 0.01));
+    zoom = (Math.max(fitHeight, fitWidth) * 1.15) / Math.max(baseDistance, 1e-6);
+  }
+  updateViewBasis();
+  const offset = target
+    .clone()
+    .sub(modelCenter)
+    .divideScalar(Math.max(baseDistance, 1e-6));
+  const next = clampViewObject({
+    yaw: viewState.yaw,
+    pitch: viewState.pitch,
+    zoom,
+    panX: offset.dot(viewRight),
+    panY: offset.dot(viewUp),
+    panZ: offset.dot(viewDirection),
+  });
+  lastViewChangeAt = performance.now();
+  startViewTween(next, VIEW_TWEEN_MS);
+  sendViewState(next);
+  requestAnimationFrame(reportModelBounds);
 }
 
 const PRESET_EXPRESSIONS = new Set([
@@ -1151,19 +1420,35 @@ function applyLookAtAndExpressions(clearMissing = true) {
   }
 }
 
-function applyRestPoseBase() {
-  for (const [boneName, rest] of Object.entries(restPose)) {
-    try {
-      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
-      if (!node) continue;
-      node.rotation.x = rest.x || 0;
-      node.rotation.y = rest.y || 0;
-      node.rotation.z = rest.z || 0;
-      node.rotation.order = 'XYZ';
-    } catch (err) {
-      // silent; already warned on first apply
-    }
+function restAxesFor(boneName) {
+  return restPose[boneName] || { x: 0, y: 0, z: 0 };
+}
+
+// Reset every bone the rest pose or the intent layer drives.  The clip mixer
+// only writes bones its tracks mention; without this reset, multiply-adding
+// the intent every frame would compound on any untouched bone.  It also gives
+// the mixer a rest-pose "original state" to fade to/from, so a 0.25 s fade
+// cannot blend toward a pose that already contains the intent (the Step 16c
+// head-spin root cause).
+function resetIntentBonesToRest() {
+  if (!vrm || !vrm.humanoid) return;
+  const names = new Set([
+    ...Object.keys(restPose),
+    ...Object.keys(intentPose.bones),
+  ]);
+  for (const boneName of names) {
+    const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+    if (!node) continue;
+    const rest = restAxesFor(boneName);
+    node.rotation.x = rest.x || 0;
+    node.rotation.y = rest.y || 0;
+    node.rotation.z = rest.z || 0;
+    node.rotation.order = 'XYZ';
   }
+}
+
+function applyRestPoseBase() {
+  resetIntentBonesToRest();
 }
 
 const intentEuler = new THREE.Euler(0, 0, 0, 'XYZ');
@@ -1215,6 +1500,57 @@ function applyAnimatedFrame(dt) {
   applyRestPoseBase();
   if (animationMixer) animationMixer.update(dt);
   applyIntentAdditive();
+}
+
+function headAnglesRelativeToChest() {
+  if (!vrm || !vrm.humanoid) return null;
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  const chest = vrm.humanoid.getNormalizedBoneNode('chest')
+    || vrm.humanoid.getNormalizedBoneNode('upperChest');
+  if (!head || !chest) return null;
+  vrm.scene.updateMatrixWorld(true);
+  head.getWorldQuaternion(headWorldQuat);
+  chest.getWorldQuaternion(chestWorldQuat);
+  relativeQuat.copy(chestWorldQuat).invert().multiply(headWorldQuat);
+  relativeEuler.setFromQuaternion(relativeQuat, 'YXZ');
+  return {
+    yaw: THREE.MathUtils.radToDeg(relativeEuler.y),
+    pitch: THREE.MathUtils.radToDeg(relativeEuler.x),
+    roll: THREE.MathUtils.radToDeg(relativeEuler.z),
+  };
+}
+
+// Step 16c final clamp: compose clips + intents first, then cap the head/neck
+// chain's world orientation relative to the chest.  The Python intent map
+// cannot see a clip's head keys, and the clip fade used to square the intent
+// for a frame; this bounds the visible result either way.
+function clampHeadRelativeToChest() {
+  if (!vrm || !vrm.humanoid) return;
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  const chest = vrm.humanoid.getNormalizedBoneNode('chest')
+    || vrm.humanoid.getNormalizedBoneNode('upperChest');
+  if (!head || !chest || !head.parent) return;
+  head.updateWorldMatrix(true, false);
+  chest.updateWorldMatrix(true, false);
+  head.getWorldQuaternion(headWorldQuat);
+  chest.getWorldQuaternion(chestWorldQuat);
+  relativeQuat.copy(chestWorldQuat).invert().multiply(headWorldQuat);
+  relativeEuler.setFromQuaternion(relativeQuat, 'YXZ');
+  const yaw = THREE.MathUtils.radToDeg(relativeEuler.y);
+  const pitch = THREE.MathUtils.radToDeg(relativeEuler.x);
+  const clampedYaw = clampNumber(yaw, -HEAD_YAW_LIMIT_DEG, HEAD_YAW_LIMIT_DEG);
+  const clampedPitch = clampNumber(pitch, -HEAD_PITCH_LIMIT_DEG, HEAD_PITCH_LIMIT_DEG);
+  if (clampedYaw === yaw && clampedPitch === pitch) return;
+  relativeEuler.set(
+    THREE.MathUtils.degToRad(clampedPitch),
+    THREE.MathUtils.degToRad(clampedYaw),
+    relativeEuler.z,
+    'YXZ',
+  );
+  relativeQuat.setFromEuler(relativeEuler);
+  desiredWorldQuat.copy(chestWorldQuat).multiply(relativeQuat);
+  head.parent.getWorldQuaternion(parentWorldQuat).invert();
+  head.quaternion.copy(parentWorldQuat).multiply(desiredWorldQuat).normalize();
 }
 
 function loadClipAnimation(name, url) {
@@ -1301,6 +1637,10 @@ async function playClip(command) {
     animationMixer.addEventListener('finished', onClipFinished);
   }
   const action = animationMixer.clipAction(clip);
+  // Capture the rest pose as the mixer's "original state" before the action
+  // activates.  Otherwise a fade blends toward the last intent-added pose and
+  // the additive layer visibly doubles the head turn (Step 16c diagnosis).
+  resetIntentBonesToRest();
   action.reset();
   action.setEffectiveTimeScale(1);
   action.setEffectiveWeight(1);
@@ -1308,20 +1648,28 @@ async function playClip(command) {
   if (loops <= 1) action.setLoop(THREE.LoopOnce, 1);
   else action.setLoop(THREE.LoopRepeat, loops);
 
-  if (activeClipAction && activeClipAction !== action) {
-    const previous = activeClipAction;
-    previous.fadeOut(0.25);
-    window.setTimeout(() => {
-      if (activeClipAction !== previous) previous.stop();
-    }, 300);
-  }
+  const previous = activeClipAction && activeClipAction !== action
+    ? activeClipAction
+    : null;
   if (clipFadeTimer) {
     clearTimeout(clipFadeTimer);
     clipFadeTimer = 0;
   }
   activeClipAction = action;
   activeClipName = name;
-  action.fadeIn(0.25).play();
+  if (previous) {
+    // Cross-fade the two actions so their weights sum to 1 for the whole
+    // transition; the mixer then never falls back to its original state.
+    action.play();
+    action.crossFadeFrom(previous, 0.25, false);
+    window.setTimeout(() => {
+      if (activeClipAction !== previous) previous.stop();
+    }, 320);
+  } else {
+    // The authored clips start at identity, so a first-frame weight of 1 has
+    // no visible pop and avoids the <1 weight "blend to original" path.
+    action.play();
+  }
 }
 
 function stopClip() {
@@ -1432,8 +1780,17 @@ function handleCommand(raw) {
       targetFps = Math.max(1, Math.min(240, command.fps));
       break;
     case 'set_view':
-      setView(command.yaw, command.pitch, command.zoom);
+      setView(
+        command.yaw, command.pitch, command.zoom,
+        command.pan_x, command.pan_y, command.pan_z, command.ease_ms,
+      );
       requestAnimationFrame(reportModelBounds);
+      break;
+    case 'zoom_at':
+      zoomAt(command.x, command.y, command.steps);
+      break;
+    case 'view_preset':
+      applyViewPreset(String(command.name || 'full_body'));
       break;
     case 'play_clip':
       playClip(command);
@@ -1474,9 +1831,11 @@ function animate(now) {
 
   const dt = Math.min((now - lastFrameAt) / 1000.0, 0.1);
   lastFrameAt = now;
+  stepViewTween(now);
   const poseStart = perfEnabled ? performance.now() : 0;
   if (activeClipAction) applyAnimatedFrame(dt);
   else applyPoseFrame();
+  clampHeadRelativeToChest();
   const poseEnd = perfEnabled ? performance.now() : 0;
   if (vrm) vrm.update(dt);
   const updateEnd = perfEnabled ? performance.now() : 0;
@@ -1541,6 +1900,21 @@ window.vrmClipState = () => ({
   weight: activeClipAction ? activeClipAction.getEffectiveWeight() : 0,
   loaded: [...clipAnimations.keys()],
 });
+window.vrmViewState = () => ({ ...viewState });
+window.vrmHeadAngles = () => headAnglesRelativeToChest();
+window.vrmProjectBone = (name) => {
+  if (!vrm || !vrm.humanoid) return null;
+  const node = vrm.humanoid.getNormalizedBoneNode(name);
+  if (!node) return null;
+  const width = canvas.clientWidth || window.innerWidth || 1;
+  const height = canvas.clientHeight || window.innerHeight || 1;
+  const point = node.getWorldPosition(new THREE.Vector3()).project(camera);
+  return {
+    x: (point.x * 0.5 + 0.5) * width,
+    y: (-point.y * 0.5 + 0.5) * height,
+    z: point.z,
+  };
+};
 window.vrmClipTrackNames = (name) => {
   const animation = clipAnimations.get(name);
   if (!animation || !vrm) return [];
