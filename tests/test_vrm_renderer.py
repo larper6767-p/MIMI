@@ -82,9 +82,11 @@ class FakeVrmWidget:
     def probe_hit(self, x, y): self._record("probe_hit", x, y)
     def width(self): return 400
     def height(self): return 600
-    def set_intents(self, additive=None, override=None, pose=None):
+    def set_intents(self, additive=None, override=None, pose=None,
+                    hand_pose=None):
         self._record(
-            "set_intents", additive=additive, override=override, pose=pose
+            "set_intents", additive=additive, override=override, pose=pose,
+            hand_pose=hand_pose,
         )
     def set_mood(self, mood): self._record("set_mood", mood)
     def set_expression(self, name, weight=1.0):
@@ -369,9 +371,14 @@ def test_motion_is_playing_returns_false():
 
 def test_motion_names_lists_manifest_clips():
     renderer, _ = _make_renderer()
-    assert set(renderer.motion_names()) == {
-        "idle_a", "idle_b", "wave", "nod", "shake", "tilt",
-    }
+    names = set(renderer.motion_names())
+    assert {"idle_a", "idle_b", "wave", "nod", "shake", "tilt"} <= names
+    # Step 16e arm gestures ride the same manifest.
+    assert {
+        "wave_big", "point_forward", "shrug", "hands_open_explain",
+        "think_chin", "cheer", "hug_self", "counting_fingers",
+        "heart_hands", "talking_1", "talking_2", "talking_3",
+    } <= names
 
 
 def test_play_motion_contract_for_vrma_clip():
@@ -768,6 +775,8 @@ def _idle_renderer(**kwargs):
         "idle_clips_enabled": True,
         "idle_clip_min_s": 5.0,
         "idle_clip_max_s": 5.0,
+        # Idle-scheduler tests stay focused; talking gestures have their own.
+        "talking_gestures_enabled": False,
     }
     options.update(kwargs)
     renderer, widget = _make_renderer(
@@ -851,6 +860,128 @@ def test_idle_clips_respect_set_idle_enabled_false():
     clock.advance(20.0)
     renderer._tick()
     assert len(_played_clips(widget)) == 1
+
+
+# ── talking gesture scheduler (Step 16e) ─────────────────────────────────────
+
+
+def _talking_renderer(**kwargs):
+    clock = _Clock()
+    options = {
+        "idle_clips_enabled": False,
+        "talking_gestures_enabled": True,
+        "talking_gesture_min_s": 5.0,
+        "talking_gesture_max_s": 5.0,
+    }
+    options.update(kwargs)
+    renderer, widget = _make_renderer(
+        clock=clock,
+        cursor_follow=False,
+        behavior_director_enabled=False,
+        **options,
+    )
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    renderer.note_speech_start("hello there")
+    return renderer, widget, clock
+
+
+def _talking_clips(widget: FakeVrmWidget) -> list[str]:
+    return [
+        name for name in _played_clips(widget) if name.startswith("talking")
+    ]
+
+
+def test_talking_gesture_fires_after_the_interval():
+    renderer, widget, clock = _talking_renderer()
+    renderer._tick()
+    clock.advance(4.9)
+    renderer._tick()
+    assert _talking_clips(widget) == []
+    clock.advance(0.2)
+    renderer._tick()
+    assert len(_talking_clips(widget)) == 1
+
+
+def test_talking_gesture_does_not_play_when_not_speaking():
+    renderer, widget, clock = _talking_renderer()
+    renderer.update_art("idle", False, crossfade=False)
+    for _ in range(40):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _talking_clips(widget) == []
+
+
+def test_talking_gesture_is_not_repeated_back_to_back():
+    renderer, widget, clock = _talking_renderer(
+        talking_gesture_min_s=1.0, talking_gesture_max_s=1.0
+    )
+    names: list[str] = []
+    for _ in range(6):
+        renderer._tick()
+        clock.advance(1.1)
+        renderer._tick()
+        played = _talking_clips(widget)
+        if not played:
+            continue
+        name = played[-1]
+        names.append(name)
+        widget.clip_finished.emit(name)
+    assert len(names) >= 3
+    assert all(a != b for a, b in zip(names, names[1:]))
+
+
+def test_talking_gestures_disabled_by_config():
+    renderer, widget, clock = _talking_renderer(
+        talking_gestures_enabled=False
+    )
+    for _ in range(30):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _talking_clips(widget) == []
+
+
+def test_talking_gesture_is_skipped_right_after_touch():
+    renderer, widget, clock = _talking_renderer()
+    renderer.play_touch_gesture("nod")
+    widget.clip_finished.emit("nod")
+    for _ in range(2):
+        clock.advance(0.5)
+        renderer._tick()
+    assert _talking_clips(widget) == []
+    for _ in range(10):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _talking_clips(widget)
+
+
+def test_talking_gesture_is_skipped_during_a_body_tag_clip():
+    renderer, widget, clock = _talking_renderer()
+    now = clock()
+    renderer._actions.append(
+        {
+            "kind": "look",
+            "name": "left",
+            "mode": "add",
+            "intents": {"head.yaw": 4.0},
+            "start": now,
+            "ends_at": now + 30.0,
+        }
+    )
+    for _ in range(12):
+        clock.advance(1.0)
+        renderer._tick()
+    assert _talking_clips(widget) == []
+
+
+def test_talking_gesture_is_interrupted_by_touch():
+    renderer, widget, clock = _talking_renderer()
+    renderer._tick()
+    clock.advance(5.1)
+    renderer._tick()
+    assert renderer._talking_clip_active
+    renderer.play_touch_gesture("nod")
+    assert renderer._talking_clip_active is False
 
 
 # ── snapshot publisher / body log ─────────────────────────────────────────────
@@ -1069,3 +1200,39 @@ def test_speech_start_can_use_the_audio_thread_clock():
     renderer, _ = _mouth_renderer(lambda: now[0])
     renderer.note_speech_start("x", started_at=123.5)
     assert renderer._speech_started_at == 123.5
+
+
+# ── Step 16e: hand poses ─────────────────────────────────────────────────────
+
+
+def test_hand_pose_layer_forwarded_to_the_widget():
+    now = [0.0]
+    renderer, widget = _make_renderer(clock=lambda: now[0])
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    # The sample capability payload lists body bones only; add the fingers the
+    # real MIMI2 reports.
+    renderer._humanoid_bones |= {"leftIndexProximal", "rightIndexProximal"}
+    assert renderer.set_hand_pose("fist") is True
+    for _ in range(40):
+        now[0] += 1 / 30
+        renderer._tick()
+    call = [c for c in widget.calls if c[0] == "set_intents"][-1]
+    hand = call[2]["hand_pose"]
+    assert hand
+    assert "leftIndexProximal" in hand
+    assert hand["leftIndexProximal"]["z"] > 0.0
+
+
+def test_hand_pose_skips_a_model_without_finger_bones():
+    now = [0.0]
+    renderer, widget = _make_renderer(clock=lambda: now[0])
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    renderer._humanoid_bones = {"head", "neck", "chest"}
+    renderer.set_hand_pose("fist")
+    for _ in range(10):
+        now[0] += 1 / 30
+        renderer._tick()
+    call = [c for c in widget.calls if c[0] == "set_intents"][-1]
+    assert not call[2]["hand_pose"]

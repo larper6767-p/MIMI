@@ -5,6 +5,33 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16e: arm and hand gestures
+
+Evelyn now uses real arms and hands, with finger poses and gestures tied to what
+she says.
+
+- Measured the finger-curl axis and sign on `MIMI2.vrm`: local `+Z` moves every
+  fingertip toward the palm on both hands.  `config/vrm_hand_poses.json` holds
+  `relaxed`, `open`, `fist`, `point`, `peace`, `thumbs_up`, `ok`, and `three`
+  as curl data; `avatar/vrm_hands.py` expands them to anatomical bones,
+  skips missing fingers, and eases between poses at 30 and 60 fps identically.
+- New CC0-1.0 procedural clips with real 30-96° arm range: `wave_big`,
+  `point_forward`, `shrug`, `hands_open_explain`, `think_chin`, `cheer`,
+  `hug_self`, `counting_fingers`, `heart_hands`, and `talking_1..3`.  Each has
+  source/author/licence in the manifest, finger keyframes where useful, and a
+  numeric check that the hands clear the head (>= 50 mm) and chest (>= 40 mm).
+- Finger poses are a separate additive layer that skips bones a playing clip
+  animates, so clips and poses never fight.  A per-arm-joint clamp (UpperArm
+  170°, LowerArm 160°, Hand 85°) runs every frame; the Step 16c head clamp is
+  unchanged.
+- Body tags `[wave]`, `[shrug]`, `[point]`, `[think]`, `[cheer]`, `[count:3]`,
+  `[heart]`, `[hug]`, and `[explain]` play the clips only on a renderer that
+  advertises them, so the Live2D and `caps=None` prompts stay byte-identical.
+- While speaking, a small `talking` gesture plays every 3-8 s (config-gated by
+  `vrm.talking_gestures_*`), never repeating the same clip twice in a row, and
+  is suppressed by touch or a body-tag clip.
+- Perf with a gesture playing: 48 FPS, 0 long tasks, 0 bounds recomputes.
+
 ## 2026-12 - VRM Phase 2, Step 16d: lip sync quality
 
 The VRM mouth now follows the voice with a narrower, steadier shape instead of

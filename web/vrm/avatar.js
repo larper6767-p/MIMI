@@ -54,6 +54,11 @@ const PROBE_DEBOUNCE_MS = 120;
 // AnimationActions/Mixers are rebuilt for each loaded model.
 let animationMixer = null;
 let activeClipAction = null;
+let activeClipTrackNodes = null;
+let handPoseTarget = {};
+// Bones the hand-pose layer has ever driven: they must be reset to rest each
+// frame even after the target drops them (otherwise a cleared pose sticks).
+const handPoseManaged = new Set();
 let activeClipName = '';
 let clipFadeTimer = 0;
 const clipAnimations = new Map();
@@ -236,6 +241,15 @@ const VIEW_TWEEN_MS = 320;
 // cannot see).
 const HEAD_YAW_LIMIT_DEG = 50.0;
 const HEAD_PITCH_LIMIT_DEG = 35.0;
+// Step 16e: per-arm-joint safety table (degrees, absolute Euler component).
+// Generous enough for every authored gesture, tight enough to stop a flipped
+// elbow or a shoulder driven past anatomical range.
+const ARM_JOINT_LIMITS = {
+  UpperArm: { x: 170.0, y: 170.0, z: 170.0 },
+  LowerArm: { x: 160.0, y: 160.0, z: 160.0 },
+  Hand: { x: 85.0, y: 85.0, z: 85.0 },
+};
+const armClampEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 
 const modelCenter = new THREE.Vector3(0, 1.0, 0);
 let baseDistance = 2.6;
@@ -1435,6 +1449,7 @@ function resetIntentBonesToRest() {
   const names = new Set([
     ...Object.keys(restPose),
     ...Object.keys(intentPose.bones),
+    ...handPoseManaged,
   ]);
   for (const boneName of names) {
     const node = vrm.humanoid.getNormalizedBoneNode(boneName);
@@ -1469,12 +1484,57 @@ function applyIntentAdditive() {
   applyLookAtAndExpressions(false);
 }
 
+// Step 16e: finger poses are data (config/vrm_hand_poses.json), already
+// eased by the renderer.  They are additive like the intent layer, but skip
+// any bone the active clip animates so clip and pose never fight.
+function setHandPose(handPose) {
+  handPoseTarget = {};
+  if (!handPose || typeof handPose !== 'object') return;
+  for (const [bone, axes] of Object.entries(handPose)) {
+    if (!axes || typeof axes !== 'object') continue;
+    const copy = {};
+    for (const axis of ['x', 'y', 'z']) {
+      const value = Number(axes[axis]);
+      if (Number.isFinite(value)) copy[axis] = value;
+    }
+    handPoseTarget[bone] = copy;
+    handPoseManaged.add(bone);
+  }
+}
+
+function applyHandPose() {
+  const entries = Object.entries(handPoseTarget);
+  if (!entries.length || !vrm || !vrm.humanoid) return;
+  for (const [boneName, offset] of entries) {
+    try {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+      if (activeClipTrackNodes && activeClipTrackNodes.has(node.name)) continue;
+      intentEuler.set(offset.x || 0, offset.y || 0, offset.z || 0, 'XYZ');
+      intentQuat.setFromEuler(intentEuler);
+      node.quaternion.multiply(intentQuat);
+    } catch (err) {
+      // silent; already warned on first apply
+    }
+  }
+}
+
+function clipTrackNodeNames(clip) {
+  const names = new Set();
+  for (const track of clip.tracks || []) {
+    const dot = track.name.lastIndexOf('.');
+    names.add(dot >= 0 ? track.name.slice(0, dot) : track.name);
+  }
+  return names;
+}
+
 function applyPoseFrame() {
   if (!vrm || !vrm.humanoid) return;
 
   const names = new Set([
     ...Object.keys(restPose),
     ...Object.keys(intentPose.bones),
+    ...handPoseManaged,
   ]);
   for (const boneName of names) {
     try {
@@ -1490,6 +1550,7 @@ function applyPoseFrame() {
       // silent; already warned on first apply
     }
   }
+  applyHandPose();
   applyLookAtAndExpressions(true);
 }
 
@@ -1500,6 +1561,7 @@ function applyAnimatedFrame(dt) {
   applyRestPoseBase();
   if (animationMixer) animationMixer.update(dt);
   applyIntentAdditive();
+  applyHandPose();
 }
 
 function headAnglesRelativeToChest() {
@@ -1553,6 +1615,25 @@ function clampHeadRelativeToChest() {
   head.quaternion.copy(parentWorldQuat).multiply(desiredWorldQuat).normalize();
 }
 
+function clampArmJoints() {
+  if (!vrm || !vrm.humanoid) return;
+  for (const side of ['left', 'right']) {
+    for (const joint of ['UpperArm', 'LowerArm', 'Hand']) {
+      const node = vrm.humanoid.getNormalizedBoneNode(side + joint);
+      if (!node) continue;
+      const limits = ARM_JOINT_LIMITS[joint];
+      const e = node.rotation;
+      const x = clampNumber(e.x, -THREE.MathUtils.degToRad(limits.x), THREE.MathUtils.degToRad(limits.x));
+      const y = clampNumber(e.y, -THREE.MathUtils.degToRad(limits.y), THREE.MathUtils.degToRad(limits.y));
+      const z = clampNumber(e.z, -THREE.MathUtils.degToRad(limits.z), THREE.MathUtils.degToRad(limits.z));
+      if (x !== e.x || y !== e.y || z !== e.z) {
+        armClampEuler.set(x, y, z, 'XYZ');
+        node.quaternion.setFromEuler(armClampEuler);
+      }
+    }
+  }
+}
+
 function loadClipAnimation(name, url) {
   return new Promise((resolve, reject) => {
     loader.load(
@@ -1584,6 +1665,7 @@ function onClipFinished(event) {
       finished.stop();
       activeClipAction = null;
       activeClipName = '';
+      activeClipTrackNodes = null;
     }
   }, 300);
   sendEvent('clip_finished', { name });
@@ -1657,6 +1739,7 @@ async function playClip(command) {
   }
   activeClipAction = action;
   activeClipName = name;
+  activeClipTrackNodes = clipTrackNodeNames(clip);
   if (previous) {
     // Cross-fade the two actions so their weights sum to 1 for the whole
     // transition; the mixer then never falls back to its original state.
@@ -1683,6 +1766,7 @@ function stopClip() {
       action.stop();
       activeClipAction = null;
       activeClipName = '';
+      activeClipTrackNodes = null;
     }
   }, 300);
 }
@@ -1760,6 +1844,7 @@ function handleCommand(raw) {
           command.override || {},
         );
       }
+      setHandPose(command.hand_pose);
       break;
     case 'set_mood':
       console.debug('[vrm] mood', command.mood);
@@ -1836,6 +1921,7 @@ function animate(now) {
   if (activeClipAction) applyAnimatedFrame(dt);
   else applyPoseFrame();
   clampHeadRelativeToChest();
+  clampArmJoints();
   const poseEnd = perfEnabled ? performance.now() : 0;
   if (vrm) vrm.update(dt);
   const updateEnd = perfEnabled ? performance.now() : 0;
@@ -1902,6 +1988,20 @@ window.vrmClipState = () => ({
 });
 window.vrmViewState = () => ({ ...viewState });
 window.vrmHeadAngles = () => headAnglesRelativeToChest();
+window.vrmHandPose = () => JSON.parse(JSON.stringify(handPoseTarget));
+window.vrmArmAngles = () => {
+  if (!vrm || !vrm.humanoid) return null;
+  const out = {};
+  for (const side of ['left', 'right']) {
+    for (const joint of ['UpperArm', 'LowerArm', 'Hand']) {
+      const node = vrm.humanoid.getNormalizedBoneNode(side + joint);
+      if (!node) continue;
+      out[side + joint] = [node.rotation.x, node.rotation.y, node.rotation.z]
+        .map((v) => THREE.MathUtils.radToDeg(v));
+    }
+  }
+  return out;
+};
 window.vrmProjectBone = (name) => {
   if (!vrm || !vrm.humanoid) return null;
   const node = vrm.humanoid.getNormalizedBoneNode(name);

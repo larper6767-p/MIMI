@@ -21,9 +21,14 @@ from avatar.vrm_animations import (  # noqa: E402
 
 def test_committed_manifest_clips_are_redistributable():
     clips = load_animation_manifest()
-    assert {clip.name for clip in clips} == {
-        "idle_a", "idle_b", "wave", "nod", "shake", "tilt",
-    }
+    names = {clip.name for clip in clips}
+    # Step 16e adds the arm gestures; the original six must stay.
+    assert {"idle_a", "idle_b", "wave", "nod", "shake", "tilt"} <= names
+    assert {
+        "wave_big", "point_forward", "shrug", "hands_open_explain",
+        "think_chin", "cheer", "hug_self", "counting_fingers",
+        "heart_hands", "talking_1", "talking_2", "talking_3",
+    } <= names
     for clip in clips:
         assert clip.license in REDISTRIBUTABLE_LICENSES
         assert clip.source

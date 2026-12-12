@@ -1,0 +1,41 @@
+{
+  "_comment": "VRM hand poses (Step 16e). The curl axis/sign was MEASURED numerically on MIMI2.vrm: rotating each finger joint about local +Z moves the distal joint toward the palm (palm-normal projection), on BOTH hands, for all five fingers. 'curl' in each pose is 0..1 per finger; the resulting joint angle is curl * joint_max_deg, so the values are degrees with anatomical left/right bones expanded from the side prefix. Models missing finger bones simply skip them.",
+  "version": 1,
+  "measured_on": "MIMI2.vrm",
+  "axis": "z",
+  "sign": 1.0,
+  "joint_max_deg": {
+    "ThumbMetacarpal": 15.0,
+    "ThumbProximal": 25.0,
+    "ThumbDistal": 30.0,
+    "Proximal": 50.0,
+    "Intermediate": 55.0,
+    "Distal": 35.0
+  },
+  "poses": {
+    "relaxed": {
+      "Thumb": 0.15, "Index": 0.25, "Middle": 0.28, "Ring": 0.30, "Little": 0.32
+    },
+    "open": {
+      "Thumb": 0.0, "Index": 0.0, "Middle": 0.0, "Ring": 0.0, "Little": 0.0
+    },
+    "fist": {
+      "Thumb": 0.75, "Index": 0.9, "Middle": 0.95, "Ring": 0.95, "Little": 0.95
+    },
+    "point": {
+      "Thumb": 0.5, "Index": 0.0, "Middle": 0.9, "Ring": 0.95, "Little": 0.95
+    },
+    "peace": {
+      "Thumb": 0.45, "Index": 0.0, "Middle": 0.0, "Ring": 0.9, "Little": 0.9
+    },
+    "thumbs_up": {
+      "Thumb": 0.0, "Index": 0.9, "Middle": 0.95, "Ring": 0.95, "Little": 0.95
+    },
+    "ok": {
+      "Thumb": 0.55, "Index": 0.55, "Middle": 0.1, "Ring": 0.1, "Little": 0.1
+    },
+    "three": {
+      "Thumb": 0.25, "Index": 0.0, "Middle": 0.0, "Ring": 0.9, "Little": 0.9
+    }
+  }
+}

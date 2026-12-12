@@ -37,6 +37,11 @@ from avatar.vrm_animations import (
     VrmClip,
     load_animation_manifest,
 )
+from avatar.vrm_hands import (
+    HandPoseBlender,
+    HandPoseError,
+    load_hand_poses,
+)
 from avatar.vrm_lipsync import (
     DEFAULT_ATTACK_S,
     DEFAULT_MOUTH_FLOOR,
@@ -288,12 +293,18 @@ class VrmRenderer:
         idle_clips_enabled: bool = False,
         idle_clip_min_s: float = 12.0,
         idle_clip_max_s: float = 30.0,
+        talking_gestures_enabled: bool = True,
+        talking_gesture_min_s: float = 3.0,
+        talking_gesture_max_s: float = 8.0,
+        talking_gesture_gain: float = 1.0,
         hit_probe_interval: float = 0.1,
         mouth_max: float = DEFAULT_MOUTH_MAX,
         mouth_gain: float = DEFAULT_MOUTH_GAIN,
         mouth_floor: float = DEFAULT_MOUTH_FLOOR,
         mouth_attack_s: float = DEFAULT_ATTACK_S,
         mouth_release_s: float = DEFAULT_RELEASE_S,
+        hand_poses_path: str | Path | None = None,
+        hand_pose: str = "relaxed",
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -356,6 +367,20 @@ class VrmRenderer:
         self._idle_next_at: float | None = None
         self._idle_last_clip = ""
         self._idle_clip_active = False
+        # Step 16e talking gestures: small hand clips while she speaks.
+        self._talking_gestures_enabled = bool(talking_gestures_enabled)
+        self._talking_min_s = max(0.1, float(talking_gesture_min_s))
+        self._talking_max_s = max(
+            self._talking_min_s, float(talking_gesture_max_s)
+        )
+        self._talking_gain = max(0.1, float(talking_gesture_gain))
+        self._talking_clip_names = [
+            clip.name for clip in self._clips if clip.matches("talking")
+        ]
+        self._talking_next_at: float | None = None
+        self._talking_last_clip = ""
+        self._talking_clip_active = False
+        self._last_touch_at = -1e9
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
         self._last_hit_at = -1e9
@@ -423,6 +448,19 @@ class VrmRenderer:
             attack_s=mouth_attack_s,
             release_s=mouth_release_s,
         )
+
+        # Step 16e: named finger poses, expanded from measured data.
+        try:
+            self._hand_library = load_hand_poses(hand_poses_path)
+        except HandPoseError as exc:
+            logger.warning("[vrm] hand poses unavailable: %s", exc)
+            self._hand_library = None
+        self._hand_blender = (
+            HandPoseBlender(self._hand_library, hand_pose)
+            if self._hand_library is not None
+            else None
+        )
+        self._hand_pose_frame: dict[str, dict[str, float]] = {}
 
         # Cursor gaze target/current, normalised -1..1, eased like Live2D.
         self._cursor_x: float = 0.0
@@ -597,6 +635,16 @@ class VrmRenderer:
             self._active_motion = ""
             self._idle_next_at = float(self._clock()) + self._idle_delay()
             return
+        if self._talking_clip_active and clip_name == self._active_motion:
+            self._talking_clip_active = False
+            self._motion_playing = False
+            self._active_motion = ""
+            self._talking_next_at = (
+                float(self._clock()) + self._talking_delay()
+                if self._speaking
+                else None
+            )
+            return
         if clip_name == self._active_motion:
             self._motion_playing = False
             self._active_motion = ""
@@ -662,6 +710,74 @@ class VrmRenderer:
         self._idle_clip_active = True
         self._idle_last_clip = name
         self._idle_next_at = None
+
+    # ── talking gesture scheduler (Step 16e) ─────────────────────────────────
+
+    def _talking_delay(self) -> float:
+        return float(
+            self._rng.uniform(self._talking_min_s, self._talking_max_s)
+            / self._talking_gain
+        )
+
+    def _talking_base_allowed(self, now: float) -> bool:
+        return bool(
+            self._talking_gestures_enabled
+            and self._loaded_caps is not None
+            and self._speaking
+            and not self._actions
+            and bool(self._talking_clip_names)
+            and (now - self._last_touch_at) >= 1.5
+        )
+
+    def _stop_talking_clip(self, now: float, *, schedule: bool) -> None:
+        if not self._talking_clip_active:
+            return
+        self._talking_clip_active = False
+        self._motion_playing = False
+        self._active_motion = ""
+        stop = getattr(self._widget, "stop_clip", None)
+        if callable(stop):
+            try:
+                stop()
+            except (AttributeError, TypeError):
+                pass
+        self._talking_next_at = (
+            now + self._talking_delay() if schedule and self._speaking else None
+        )
+
+    def _interrupt_talking_clip(self) -> None:
+        self._stop_talking_clip(float(self._clock()), schedule=True)
+
+    def _service_talking_gestures(self, now: float) -> None:
+        if not self._talking_base_allowed(now):
+            if self._talking_clip_active:
+                self._stop_talking_clip(now, schedule=False)
+            self._talking_next_at = None
+            return
+        if self._talking_next_at is None:
+            self._talking_next_at = now + self._talking_delay()
+            return
+        if self._talking_clip_active or self._motion_playing:
+            return
+        if self._idle_clip_active:
+            return
+        if now < self._talking_next_at:
+            return
+        choices = [
+            name
+            for name in self._talking_clip_names
+            if name != self._talking_last_clip
+        ]
+        if not choices:
+            self._talking_next_at = now + self._talking_delay()
+            return
+        name = self._rng.choice(choices)
+        if not self.play_motion(name, 1):
+            self._talking_next_at = now + self._talking_delay()
+            return
+        self._talking_clip_active = True
+        self._talking_last_clip = name
+        self._talking_next_at = None
 
     def _on_perf(self, payload: Mapping[str, Any]) -> None:
         if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
@@ -1099,6 +1215,7 @@ class VrmRenderer:
             self._poll_cursor()
         self._advance_mood(dt)
         self._service_idle_clips(now)
+        self._service_talking_gestures(now)
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -1110,9 +1227,18 @@ class VrmRenderer:
         mood vocabulary comes from ``config/vrm_moods.json`` and is filtered to
         the preset expressions this model actually reports.
         """
-        return capabilities_from_loaded(
+        caps = capabilities_from_loaded(
             raw, self._map, self._model_id, self._moods
         )
+        # Step 16e: advertises which gesture clips/tags this renderer can play,
+        # so motion-gated body tags are offered only where they exist.
+        if self._clips:
+            motions = set(caps.gestures)
+            for clip in self._clips:
+                motions.add(clip.name)
+                motions.update(clip.tags)
+            caps.gestures = motions
+        return caps
 
     def _apply_rest_pose(self) -> None:
         """Send rest-pose bone rotations to JS after model load.
@@ -1209,6 +1335,15 @@ class VrmRenderer:
         mouth = self._mouth_value(dt, now)
         if mouth is not None:
             override["mouth.open"] = mouth
+
+        # Step 16e: finger poses are a separate additive layer (JSON keeps them
+        # out of the semantic intent map).  JS skips any finger a clip animates.
+        if self._hand_blender is not None:
+            self._hand_pose_frame = self._hand_blender.update(
+                dt, set(self._humanoid_bones)
+            )
+        else:
+            self._hand_pose_frame = {}
 
         # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
         # pitch at 12/10 degrees, eyes at half scale of their normalized range.
@@ -1376,6 +1511,10 @@ class VrmRenderer:
             self._interrupt_idle_clip()
         self._set_mood_target(mood, snap=not crossfade)
         self._speaking = bool(mouth_open)
+        if not self._speaking:
+            self._stop_talking_clip(
+                float(self._clock()), schedule=False
+            )
         self._widget.set_mood(mood)
 
     def apply_frame(
@@ -1486,6 +1625,8 @@ class VrmRenderer:
         self, text: str = "", started_at: float | None = None
     ) -> None:
         self._interrupt_idle_clip()
+        if not self._speaking:
+            self._talking_next_at = None
         self._speaking = True
         # Step 16d: prefer the real audio-start timestamp captured by the
         # playback thread; fall back to "now" for previews and older callers.
@@ -1546,12 +1687,16 @@ class VrmRenderer:
             return
         if actions:
             self._interrupt_idle_clip()
+            self._interrupt_talking_clip()
         now = float(self._clock())
         for action in actions:
             kind = str(action.get("kind", ""))
             if kind == "clear":
                 self._actions.clear()
                 self._director.touch_gesture("")
+                continue
+            if kind == "hand":
+                self.set_hand_pose(str(action.get("name", "")))
                 continue
             if kind == "fx":
                 self._apply_fx_action(action)
@@ -1654,12 +1799,21 @@ class VrmRenderer:
             additive=add or None,
             override=over or None,
             pose=pose_dict,
+            hand_pose=self._hand_pose_frame or None,
         )
+
+    def set_hand_pose(self, name: str) -> bool:
+        """Request a named hand pose (relaxed/open/fist/point/...)."""
+        if self._hand_blender is None:
+            return False
+        return self._hand_blender.set_pose(str(name))
 
     def play_touch_gesture(self, name: str) -> None:
         # A manifest clip wins when the touch/gesture tag exists; otherwise
         # keep the existing procedural content/startle envelopes.
+        self._last_touch_at = float(self._clock())
         self._interrupt_idle_clip()
+        self._interrupt_talking_clip()
         clip = self.clip_for_tag(str(name))
         if clip is not None and self.play_motion(clip.name, 1):
             return

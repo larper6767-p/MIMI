@@ -227,6 +227,7 @@ _COMMAND_SCHEMA: dict[
             "additive": _number_map,
             "override": _number_map,
             "pose": _pose,
+            "hand_pose": _bone_offsets,
         },
     ),
     "set_mood": (

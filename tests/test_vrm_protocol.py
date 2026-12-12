@@ -72,6 +72,12 @@ def test_load_model_round_trips_as_json() -> None:
             "pan_z": 0.05,
             "ease_ms": 320.0,
         }),
+        ("set_intents", {
+            "hand_pose": {
+                "leftIndexProximal": {"z": 0.3},
+                "rightThumbDistal": {"z": -0.2},
+            },
+        }),
         ("zoom_at", {"x": 300.0, "y": 220.0, "steps": 1}),
         ("view_preset", {"name": "face"}),
         ("dispose", {}),
@@ -179,6 +185,14 @@ def test_wrong_field_types_are_rejected() -> None:
         Command.create("zoom_at", x=0, y=0, steps=500)
     with pytest.raises(ProtocolError, match="field 'name'"):
         Command.create("view_preset", name=3)
+    with pytest.raises(ProtocolError, match="unknown axis"):
+        Command.create(
+            "set_intents", hand_pose={"leftIndexProximal": {"w": 1.0}}
+        )
+    with pytest.raises(ProtocolError, match="finite number"):
+        Command.create(
+            "set_intents", hand_pose={"leftIndexProximal": {"z": "x"}}
+        )
 
 
 def test_perf_and_progress_messages_validate() -> None:
