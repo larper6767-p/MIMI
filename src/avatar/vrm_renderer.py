@@ -13,14 +13,23 @@ from __future__ import annotations
 
 import logging
 import math
+import random
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QCoreApplication, QTimer, Qt
+from PySide6.QtGui import QCursor, QGuiApplication
+
 from avatar.renderer import AvatarRenderer, Capabilities
+from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
 from avatar.vrm_widget import VrmWidget
+from behavior_director import BehaviorDirector, MotionBudget
+from behavior_state import BehaviorState
 from core.framing import Frame
+from lipsync import LipSyncTracker
 
 __all__ = ["VrmRenderer", "build_rest_pose_args", "load_vrm_map"]
 
@@ -28,6 +37,61 @@ logger = logging.getLogger(__name__)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_MODEL = _PROJECT_ROOT / "characters" / "MIMI2.vrm"
+
+# Live2D's body gestures fade in/out over this many seconds.  Step 12b uses
+# the same envelope for timed look/gesture intent offsets.
+_ACTION_FADE_S = 0.12
+# Live2D's lip-sync fallback when no envelope is available: a new random
+# mouth target every 75 ms, eased with the same attack/release alphas.
+_MOUTH_FLAP_INTERVAL_S = 0.075
+_MOUTH_ATTACK = 0.30
+_MOUTH_RELEASE = 0.08
+_MOUTH_FLAP_MIN = 0.5
+_MOUTH_FLAP_MAX = 0.92
+# Cursor gaze scales copied from Live2D's _tick_cursor.  Head intents are in
+# degrees; eye intents are normalized (-1..1) so half scale is 15 degrees of
+# lookAt at the map's 30-degree full scale.
+_CURSOR_HEAD_YAW_DEG = 12.0
+_CURSOR_HEAD_PITCH_DEG = 10.0
+_CURSOR_EYE_SCALE = 0.5
+# A tiny mood-coloured mouth tint is the only expression lip sync applies.
+# Full mood expressions are still Step 14's job.
+_MOOD_MOUTH_TINT: dict[str, float] = {
+    "happy": 0.35,
+    "glad": 0.35,
+    "joyful": 0.35,
+    "excited": 0.35,
+    "love": 0.45,
+    "relaxed": 0.15,
+    "curious": 0.10,
+    "embarrassed": 0.10,
+    "aroused": 0.15,
+    "sad": -0.30,
+    "angry": -0.25,
+    "mad": -0.25,
+}
+
+
+def _clamp(value: float, lo: float, hi: float) -> float:
+    return lo if value < lo else hi if value > hi else value
+
+
+def _coerce_motion_budget(value: Any) -> MotionBudget:
+    """Accept a MotionBudget, the config dict, or nothing."""
+    if isinstance(value, MotionBudget):
+        return value
+    if isinstance(value, Mapping):
+        kwargs = {
+            name: float(value[name])
+            for name in ("max_head_angle", "max_eye_offset", "max_body_drift")
+            if name in value
+        }
+        try:
+            return MotionBudget(**kwargs)
+        except (TypeError, ValueError):
+            logger.warning("[vrm] invalid motion budget %r; using defaults", value)
+    return MotionBudget()
+
 
 def build_rest_pose_args(
     map_data: Mapping[str, Any] | VrmMap,
@@ -77,14 +141,37 @@ class VrmRenderer:
         map_path: str | Path | None = None,
         fps: int = 30,
         body_enabled: bool = True,
+        *,
+        behavior_state: BehaviorState | None = None,
+        liveliness: float = 0.7,
+        behavior_director_enabled: bool = True,
+        idle_enabled: bool = True,
+        motion_budget: MotionBudget | Mapping[str, Any] | None = None,
+        lip_sync_enabled: bool = True,
+        lip_sync_offset_ms: float = 0.0,
+        breath_pause_enabled: bool = True,
+        breath_pause_every: Sequence[float] = (40.0, 90.0),
+        breath_pause_hold: Sequence[float] = (1.0, 1.5),
+        snapshot_publisher: Callable[[], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        rng: random.Random | None = None,
+        start_timer: bool = True,
+        cursor_follow: bool = True,
+        cursor_provider: Callable[[], Any] | None = None,
+        view_yaw: float = DEFAULT_YAW,
+        view_pitch: float = DEFAULT_PITCH,
+        view_zoom: float = DEFAULT_ZOOM,
+        view_fov: float = DEFAULT_FOV,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
         self._map = load_vrm_map(map_path)
-        self._fps = max(1, int(fps))
+        self._fps = max(1, min(240, int(fps)))
         self._body_enabled = bool(body_enabled)
         self._body_log_enabled = False
-        self._snapshot_publisher: Callable[[], None] | None = None
+        self._snapshot_publisher = snapshot_publisher
+        self._clock = clock
+        self._rng = rng if rng is not None else random.Random()
 
         # State set by the loaded event.
         self._loaded_caps: Capabilities | None = None
@@ -99,12 +186,72 @@ class VrmRenderer:
         self._current_mood: str = "neutral"
         self._mouth_env: list[float] = []
         self._mouth_frame_ms: float = 0.0
+        self._mouth_duration_ms: float = 0.0
         self._speaking: bool = False
+        self._speech_started_at: float | None = None
+        self._mouth_tint: float = 0.0
+        self._mouth_current: float = 0.0
+        self._mouth_target: float = 0.0
+        self._mouth_noise_timer: float = 0.0
+
+        # Behavior director / state.  The app supplies its shared BehaviorState;
+        # a private state keeps the renderer usable in tests and previews.
+        self._behavior_state = (
+            behavior_state
+            if behavior_state is not None
+            else BehaviorState(rng=random.Random(self._rng.random()))
+        )
+        self._fallback_state = BehaviorState(
+            rng=random.Random(self._rng.random())
+        )
+        self._director_enabled = bool(behavior_director_enabled)
+        self._idle_enabled = bool(idle_enabled)
+        self._liveliness = _clamp(float(liveliness), 0.0, 1.0)
+        self._director = BehaviorDirector(
+            rng=self._rng,
+            budget=_coerce_motion_budget(motion_budget),
+            liveliness=self._liveliness,
+            breath_pause_enabled=bool(breath_pause_enabled),
+            breath_pause_every=tuple(breath_pause_every),
+            breath_pause_hold=tuple(breath_pause_hold),
+        )
+
+        # Lip sync (wall-clock based; the VRM page cannot read pygame's clock).
+        self._lip_sync_enabled = bool(lip_sync_enabled)
+        self._lip_sync_offset_ms = float(lip_sync_offset_ms)
+        self._lip = LipSyncTracker(offset_ms=self._lip_sync_offset_ms)
+
+        # Cursor gaze target/current, normalised -1..1, eased like Live2D.
+        self._cursor_x: float = 0.0
+        self._cursor_y: float = 0.0
+        self._cursor_cur_x: float = 0.0
+        self._cursor_cur_y: float = 0.0
+        self._cursor_follow = bool(cursor_follow)
+        self._cursor_provider = cursor_provider or QCursor.pos
+
+        # Orbit camera view, shared with the app/tray through VrmView.
+        self._view = VrmView(view_yaw, view_pitch, view_zoom).clamped()
+        self._view_fov = float(view_fov)
+
+        # Timed body actions (look / gesture / wink) in semantic intents.
+        self._actions: list[dict[str, Any]] = []
+        self._model_bounds: tuple[float, float, float, float] | None = None
+
+        # QTimer drives composition at the configured fps after a model loads.
+        self._timer: QTimer | None = None
+        self._start_timer_enabled = bool(start_timer)
+        self._last_tick_at = self._clock()
 
         # Connect widget signals.
         self._widget.loaded.connect(self._on_loaded)
         self._widget.error.connect(self._on_error)
         self._widget.ready.connect(self._on_ready)
+        bounds_signal = getattr(self._widget, "model_bounds", None)
+        if bounds_signal is not None:
+            try:
+                bounds_signal.connect(self._on_model_bounds)
+            except (AttributeError, TypeError):
+                pass
         self._widget.set_fps(self._fps)
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
@@ -124,16 +271,145 @@ class VrmRenderer:
         self._expressions = [str(name) for name in raw_caps.get("expressions", [])]
         self._has_lookat = bool(raw_caps.get("hasLookAt", False))
         self._loaded_caps = self._build_capabilities(raw_caps)
+        materials = raw_caps.get("materials")
         logger.info(
-            "[vrm] loaded: id=%s expressions=%d has_lookat=%s",
+            "[vrm] loaded: id=%s expressions=%d has_lookat=%s materials=%r",
             Path(self._model_id).name,
             len(self._expressions),
             self._has_lookat,
+            materials if isinstance(materials, Mapping) else {},
         )
         self._apply_rest_pose()
+        self._send_view()
+        self._last_tick_at = self._clock()
+        self._start_timer()
 
     def _on_error(self, message: str, detail: str) -> None:
         logger.error("[vrm] error: %s%s", message, f" — {detail}" if detail else "")
+
+    def _on_model_bounds(self, payload: Mapping[str, Any]) -> None:
+        """Cache the page's model screen-space bounding box for hit_test."""
+        try:
+            x = float(payload["x"])
+            y = float(payload["y"])
+            width = float(payload["width"])
+            height = float(payload["height"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if not all(math.isfinite(v) for v in (x, y, width, height)):
+            return
+        if width <= 0.0 or height <= 0.0:
+            self._model_bounds = None
+            return
+        self._model_bounds = (x, y, width, height)
+
+    def _send_view(self) -> None:
+        view = self._view.clamped()
+        self._view = view
+        try:
+            self._widget.set_view(view.yaw, view.pitch, view.zoom)
+            self._widget.play_gesture("camera", args={"fov": self._view_fov})
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    def set_view(
+        self, yaw: float, pitch: float, zoom: float
+    ) -> None:
+        """Set the orbit view and forward it to the page."""
+        self._view = VrmView(yaw, pitch, zoom).clamped()
+        try:
+            self._widget.set_view(
+                self._view.yaw, self._view.pitch, self._view.zoom
+            )
+        except (AttributeError, TypeError):
+            logger.debug("[vrm] widget does not support set_view yet")
+
+    @property
+    def view(self) -> VrmView:
+        return self._view
+
+    def _poll_cursor(self) -> None:
+        """Follow the global cursor even when the web view gets no mouse events."""
+        try:
+            global_pos = self._cursor_provider()
+        except Exception:
+            return
+        if global_pos is None:
+            return
+        try:
+            local = self._widget.mapFromGlobal(global_pos)
+        except (AttributeError, TypeError):
+            # The widget cannot report its screen position (e.g. a headless
+            # fake); leave the last explicit feed_cursor target alone.
+            return
+        try:
+            width = float(self._widget.width())
+            height = float(self._widget.height())
+        except (AttributeError, TypeError, ValueError):
+            return
+        if width <= 0.0 or height <= 0.0:
+            return
+
+        half_w = width / 2.0
+        half_h = height / 2.0
+        try:
+            screen = QGuiApplication.screenAt(global_pos)
+            if screen is None:
+                screen = self._widget.screen()
+            geometry = screen.availableGeometry()
+            half_w = max(float(geometry.width()) / 2.0, 1.0)
+            half_h = max(float(geometry.height()) / 2.0, 1.0)
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+        x = _clamp((float(local.x()) - width / 2.0) / half_w, -1.0, 1.0)
+        y = _clamp((height / 2.0 - float(local.y())) / half_h, -1.0, 1.0)
+        self._cursor_x = x
+        self._cursor_y = y
+
+    # ── animation timer ───────────────────────────────────────────────────────
+
+    def _ensure_timer(self) -> QTimer:
+        if self._timer is None:
+            timer = QTimer()
+            timer.setTimerType(Qt.TimerType.PreciseTimer)
+            timer.timeout.connect(self._tick_animation)
+            self._timer = timer
+        self._timer.setInterval(max(1, round(1000.0 / self._fps)))
+        return self._timer
+
+    def _start_timer(self) -> None:
+        # Unit tests construct the renderer without a QApplication; they drive
+        # _tick_animation directly with a fake clock.
+        if not self._start_timer_enabled or QCoreApplication.instance() is None:
+            return
+        try:
+            timer = self._ensure_timer()
+            timer.start()
+        except Exception as exc:  # pragma: no cover - platform/Qt failure
+            logger.warning("[vrm] could not start animation timer: %s", exc)
+
+    def _tick_animation(self) -> None:
+        try:
+            self._tick()
+        except Exception:
+            logger.exception("[vrm] animation tick failed")
+
+    def _tick(self) -> None:
+        """Compose and send exactly one absolute intent frame."""
+        if self._loaded_caps is None:
+            self._last_tick_at = self._clock()
+            return
+        now = float(self._clock())
+        last = self._last_tick_at
+        self._last_tick_at = now
+        dt = _clamp(now - last, 0.0, 0.1)
+        if dt <= 0.0:
+            dt = 1.0 / self._fps
+        if self._cursor_follow:
+            self._poll_cursor()
+        additive, override = self._compose_intents(dt, now)
+        self.set_intents(additive, override)
 
     def _build_capabilities(self, raw: dict[str, Any]) -> Capabilities:
         """Translate the ``loaded`` event payload into ``Capabilities``.
@@ -167,6 +443,7 @@ class VrmRenderer:
                 "humanoid_bones": list(raw.get("humanoidBones", [])),
                 "spring_bone_count": int(raw.get("springBoneCount", 0)),
                 "height": float(raw.get("height", 0.0)),
+                "materials": raw.get("materials", {}),
             },
         )
 
@@ -182,6 +459,189 @@ class VrmRenderer:
             self._widget.play_gesture("rest_pose", args={"bones": pose})
             logger.debug("[vrm] rest pose sent: %d bones", len(pose))
 
+    # ── one-frame intent composition ──────────────────────────────────────────
+
+    def _compose_intents(
+        self, dt: float, now: float
+    ) -> tuple[dict[str, float], dict[str, float]]:
+        """Build the layered intent frame for this tick.
+
+        Order is director/blink → timed body actions → lip sync → cursor.  The
+        map clamps every value and ``set_intents`` emits the single command.
+        """
+        additive: dict[str, float] = {}
+        override: dict[str, float] = {}
+
+        state = self._fallback_state
+        if self._director_enabled:
+            state = self._behavior_state or self._fallback_state
+            state.update(dt)
+            state.set_speaking(self._speaking)
+            if self._snapshot_publisher is not None:
+                try:
+                    self._snapshot_publisher()
+                except Exception:
+                    logger.exception("[vrm] snapshot publisher failed")
+
+        self._director.set_wink_side(self._active_wink_side(now))
+        # Keep the director advancing even when idle is off so blinks and touch
+        # gestures still work.  Zero liveliness removes the idle drift while the
+        # event layers (nod / touch / lean) stay independent of `motion`.
+        apply_motion = self._director_enabled
+        self._director.set_liveliness(
+            self._liveliness if (apply_motion and self._idle_enabled) else 0.0
+        )
+        frame = self._director.update(
+            dt,
+            state,
+            idle_gain=self._map.idle_gain if self._idle_enabled else None,
+        )
+        if apply_motion:
+            additive.update(frame.additive)
+            override.update(frame.override)
+            self._fold_director_eye_deltas(additive)
+
+        # Blink is a short reflex and stays active even when idle motion is off.
+        left, right = frame.blink
+        if left is not None:
+            override["eye.left.open"] = left
+        if right is not None:
+            override["eye.right.open"] = right
+
+        self._fold_action_intents(additive, override, now)
+
+        mouth = self._mouth_value(dt, now)
+        if mouth is not None:
+            override["mouth.open"] = mouth
+            if self._speaking and abs(self._mouth_tint) > 1e-4:
+                override["mouth.smile"] = self._mouth_tint
+
+        # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
+        # pitch at 12/10 degrees, eyes at half scale of their normalized range.
+        ease = 1.0 - math.exp(-10.0 * dt)
+        self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
+        self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
+        if abs(self._cursor_cur_x) > 1e-6:
+            additive["head.yaw"] = (
+                additive.get("head.yaw", 0.0)
+                + self._cursor_cur_x * _CURSOR_HEAD_YAW_DEG
+            )
+            additive["eyes.x"] = (
+                additive.get("eyes.x", 0.0)
+                + self._cursor_cur_x * _CURSOR_EYE_SCALE
+            )
+        if abs(self._cursor_cur_y) > 1e-6:
+            additive["head.pitch"] = (
+                additive.get("head.pitch", 0.0)
+                + self._cursor_cur_y * _CURSOR_HEAD_PITCH_DEG
+            )
+            additive["eyes.y"] = (
+                additive.get("eyes.y", 0.0)
+                + self._cursor_cur_y * _CURSOR_EYE_SCALE
+            )
+
+        return additive, override
+
+    @staticmethod
+    def _fold_director_eye_deltas(additive: dict[str, float]) -> None:
+        """Turn the director's touch-gesture eye deltas into open intents.
+
+        BehaviorDirector emits ``raw.ParamEyeLOpen`` deltas (negative = softer,
+        positive = wider).  The semantic intent is absolute openness, so add the
+        delta to the neutral 1.0 baseline before the VRM map inverts it.
+        """
+        for raw_name, intent in (
+            ("raw.ParamEyeLOpen", "eye.left.open"),
+            ("raw.ParamEyeROpen", "eye.right.open"),
+        ):
+            if raw_name in additive:
+                delta = additive.pop(raw_name)
+                additive[intent] = additive.get(intent, 1.0) + delta
+
+    def _active_wink_side(self, now: float) -> str | None:
+        for action in self._actions:
+            if action.get("kind") == "wink" and action["ends_at"] > now:
+                side = action.get("side")
+                return side if side in ("left", "right") else None
+        return None
+
+    def _fold_action_intents(
+        self,
+        additive: dict[str, float],
+        override: dict[str, float],
+        now: float,
+    ) -> None:
+        alive: list[dict[str, Any]] = []
+        for action in self._actions:
+            if action["ends_at"] <= now:
+                continue
+            alive.append(action)
+            start = float(action["start"])
+            ends_at = float(action["ends_at"])
+            total = ends_at - start
+            if total <= 0.0:
+                env = 1.0
+            else:
+                env = min(
+                    1.0,
+                    (now - start) / _ACTION_FADE_S,
+                    (ends_at - now) / _ACTION_FADE_S,
+                )
+            env = _clamp(env, 0.0, 1.0)
+            intents = action.get("intents") or {}
+            if action.get("mode") == "override":
+                for name, value in intents.items():
+                    override[str(name)] = float(value) * env
+            else:
+                for name, value in intents.items():
+                    key = str(name)
+                    additive[key] = additive.get(key, 0.0) + float(value) * env
+        self._actions = alive
+
+    def _mouth_value(self, dt: float, now: float) -> float | None:
+        """Envelope-driven mouth, or Live2D's random flap fallback.
+
+        The fallback runs while speaking whenever lip sync is off or no
+        envelope is installed, so speech is never shown with a closed mouth.
+        When not speaking it releases to zero and then stops emitting.
+        """
+        if (
+            self._speaking
+            and self._lip_sync_enabled
+            and self._speech_started_at is not None
+            and self._lip.has_envelope
+        ):
+            pos_ms = max(0.0, (now - self._speech_started_at) * 1000.0)
+            if self._mouth_duration_ms > 0.0 and pos_ms > self._mouth_duration_ms:
+                value = 0.0
+            else:
+                value = self._lip.value_at(pos_ms)
+            if value is not None:
+                self._mouth_current = value
+                return value
+
+        # Random flap fallback (Live2D _tick_mouth).
+        if self._speaking:
+            self._mouth_noise_timer += dt
+            if self._mouth_noise_timer > _MOUTH_FLAP_INTERVAL_S:
+                self._mouth_noise_timer = 0.0
+                self._mouth_target = self._rng.uniform(
+                    _MOUTH_FLAP_MIN, _MOUTH_FLAP_MAX
+                )
+        else:
+            self._mouth_target = 0.0
+
+        alpha = (
+            _MOUTH_ATTACK
+            if self._mouth_target > self._mouth_current
+            else _MOUTH_RELEASE
+        )
+        self._mouth_current += (self._mouth_target - self._mouth_current) * alpha
+        if not self._speaking and self._mouth_current < 1e-3:
+            self._mouth_current = 0.0
+            return None
+        return self._mouth_current
+
     # ── AvatarRenderer protocol ───────────────────────────────────────────────
 
     def update_art(
@@ -189,6 +649,9 @@ class VrmRenderer:
     ) -> None:
         self._current_mood = str(mood)
         self._speaking = bool(mouth_open)
+        self._mouth_tint = _MOOD_MOUTH_TINT.get(
+            self._current_mood.strip().lower(), 0.0
+        )
         self._widget.set_mood(mood)
 
     def apply_frame(
@@ -231,19 +694,26 @@ class VrmRenderer:
         return None  # not measurable without a JS round-trip
 
     def hit_test(self, local_x: float, local_y: float) -> bool:
-        # Delegate to the widget's last hit event when available; for now
-        # treat the whole widget as hittable so touch reactions work.
-        return True
+        """Hit-test the model's screen-space bounding box.
+
+        The page reports a projected bounds rectangle after each load/resize and
+        in its frame_info heartbeat.  That is deliberately a first step: it
+        rejects clicks outside the model without a synchronous WebGL readback;
+        real bone zones arrive in Step 15.  Before the first bounds report we
+        stay permissive so a click during loading still works.
+        """
+        if self._loaded_caps is None or self._model_bounds is None:
+            return True
+        x, y, width, height = self._model_bounds
+        return x <= local_x <= x + width and y <= local_y <= y + height
 
     def feed_cursor(self, local_x: float, local_y: float) -> None:
         """Point the eyes at a widget-local cursor position.
 
-        Intent values are normalized -1..1 (``eyes.x +`` = character's left,
-        ``eyes.y +`` = up), not pixels.  The widget owns the real size; if it
-        cannot report one, leave the last gaze alone.
+        Stores a blended target only; the next animation tick adds it to the
+        frame, so cursor movement never emits an out-of-band command.  Intent
+        values are normalized -1..1 (``eyes.x +`` = character's left).
         """
-        if not self._has_lookat:
-            return
         try:
             width = float(self._widget.width())
             height = float(self._widget.height())
@@ -251,63 +721,144 @@ class VrmRenderer:
             return
         if width <= 0.0 or height <= 0.0:
             return
-        x = max(-1.0, min(1.0, (float(local_x) - width / 2.0) / (width / 2.0)))
-        y = max(-1.0, min(1.0, (height / 2.0 - float(local_y)) / (height / 2.0)))
-        self.set_intents({}, {"eyes.x": x, "eyes.y": y})
-
-    def set_idle_enabled(self, enabled: bool) -> None:
-        self._widget.play_gesture(
-            "set_idle", args={"enabled": bool(enabled)}
+        self._cursor_x = _clamp(
+            (float(local_x) - width / 2.0) / (width / 2.0), -1.0, 1.0
+        )
+        self._cursor_y = _clamp(
+            (height / 2.0 - float(local_y)) / (height / 2.0), -1.0, 1.0
         )
 
+    def set_idle_enabled(self, enabled: bool) -> None:
+        self._idle_enabled = bool(enabled)
+
     def set_fps(self, fps: int) -> None:
-        self._fps = max(1, int(fps))
+        self._fps = max(1, min(240, int(fps)))
         self._widget.set_fps(self._fps)
+        if self._timer is not None:
+            self._timer.setInterval(max(1, round(1000.0 / self._fps)))
 
     def set_behavior_director(self, enabled: bool) -> None:
-        # VRM procedural behavior arrives in Step 14+.  Record it for later.
-        pass
+        self._director_enabled = bool(enabled)
+
+    def set_behavior_state(self, behavior_state: BehaviorState | None) -> None:
+        """Supply the shared BehaviorState the director reads each tick."""
+        self._behavior_state = behavior_state
 
     def set_liveliness(self, value: float) -> None:
-        pass  # Step 14+
+        self._liveliness = _clamp(float(value), 0.0, 1.0)
+        self._director.set_liveliness(self._liveliness)
 
     def note_speech_start(self, text: str = "") -> None:
         self._speaking = True
+        self._speech_started_at = self._clock()
+        if not self._director_enabled or self._behavior_state is None:
+            return
+        state = self._behavior_state
+        arousal = getattr(state, "arousal", 0.5)
+        amplitude = (
+            3.0
+            * (0.5 + 0.6 * max(0.0, min(1.0, float(arousal))))
+            * self._liveliness
+        )
+        if any(char in text for char in "!?"):
+            amplitude *= 1.4
+        self._director.nod(amplitude)
 
     def set_mouth_envelope(
         self, env: Sequence[float], frame_ms: float
     ) -> None:
         self._mouth_env = list(env)
         self._mouth_frame_ms = float(frame_ms)
+        self._mouth_duration_ms = 0.0
+        if not self._lip_sync_enabled:
+            return
+        if not self._mouth_env or self._mouth_frame_ms <= 0.0:
+            self._lip.clear()
+            return
+        self._lip.offset_ms = self._lip_sync_offset_ms
+        self._lip.set_envelope(self._mouth_env, self._mouth_frame_ms)
+        self._mouth_duration_ms = (
+            len(self._mouth_env) * self._mouth_frame_ms
+        )
 
     def clear_mouth_envelope(self) -> None:
         self._mouth_env = []
         self._mouth_frame_ms = 0.0
+        self._mouth_duration_ms = 0.0
+        self._lip.clear()
 
     def apply_body_actions(
         self, actions: Sequence[Mapping[str, Any]]
     ) -> None:
+        """Queue timed body actions as semantic intent offsets.
+
+        look/gesture are additive with Live2D's 0.12 s fade envelope; wink is an
+        eye-open override for its configured duration.  Nothing is sent here;
+        the next animation tick folds the offsets into its single frame.
+        """
         if not self._body_enabled:
             return
+        now = float(self._clock())
         for action in actions:
             kind = str(action.get("kind", ""))
-            if kind == "gesture":
-                self._widget.play_gesture(str(action.get("name", "")))
-            elif kind == "look":
-                self._widget.play_gesture(
-                    "look", args={"name": str(action.get("name", ""))}
+            if kind == "clear":
+                self._actions.clear()
+                self._director.touch_gesture("")
+                continue
+            if kind == "fx":
+                self._apply_fx_action(action)
+                continue
+            if kind not in ("look", "gesture", "wink"):
+                continue
+            duration = max(float(action.get("duration", 0.9) or 0.9), 0.2)
+            if kind == "wink":
+                side = str(action.get("side", "right"))
+                if side not in ("left", "right"):
+                    side = "right"
+                intents = dict(action.get("intents") or {})
+                if not intents:
+                    intents = {f"eye.{side}.open": 0.0}
+                self._actions.append(
+                    {
+                        "kind": kind,
+                        "name": str(action.get("name", "")),
+                        "mode": "override",
+                        "intents": intents,
+                        "side": side,
+                        "start": now,
+                        "ends_at": now + duration,
+                    }
                 )
-            elif kind == "fx":
-                name = str(action.get("name", ""))
-                for expr_name in action.get("expression_ops", []):
-                    if isinstance(expr_name, str) and expr_name in self._expressions:
-                        self._widget.set_expression(expr_name)
-            elif kind == "wink":
-                side = str(action.get("side", "left"))
-                expr = "blinkLeft" if side == "left" else "blinkRight"
-                self._widget.set_expression(expr, weight=0.0)
-            elif kind == "clear":
-                self._widget.set_mood(self._current_mood)
+                continue
+            intents = dict(action.get("intents") or {})
+            if not intents:
+                logger.debug(
+                    "[vrm] body action %s:%r has no intents; skipped",
+                    kind,
+                    action.get("name"),
+                )
+                continue
+            self._actions.append(
+                {
+                    "kind": kind,
+                    "name": str(action.get("name", "")),
+                    "mode": "add",
+                    "intents": intents,
+                    "start": now,
+                    "ends_at": now + duration,
+                }
+            )
+
+    def _apply_fx_action(self, action: Mapping[str, Any]) -> None:
+        """Keep the old VRM fallback for model expressions (Step 14 owns fx)."""
+        expression = action.get("expression")
+        if isinstance(expression, str) and expression in self._expressions:
+            self._widget.set_expression(expression, weight=1.0)
+            return
+        for op in action.get("expression_ops", []) or []:
+            name = op.get("id") if isinstance(op, Mapping) else op
+            if isinstance(name, str) and name in self._expressions:
+                self._widget.set_expression(name, weight=1.0)
 
     def set_intents(
         self,
@@ -335,7 +886,9 @@ class VrmRenderer:
         )
 
     def play_touch_gesture(self, name: str) -> None:
-        self._widget.play_gesture("touch", args={"name": str(name)})
+        # Same procedural content/startle envelopes as Live2D; the director
+        # folds them into the next tick's intent frame.
+        self._director.touch_gesture(str(name))
 
     def play_motion(self, name: str, loops: int = 1) -> bool:
         # VRM motion3 files are not supported (Step 16 adds VRMA).
@@ -394,6 +947,11 @@ class VrmRenderer:
         pass
 
     def dispose(self) -> None:
+        if self._timer is not None:
+            try:
+                self._timer.stop()
+            except Exception:
+                pass
         try:
             self._widget.dispose()
         except Exception as exc:

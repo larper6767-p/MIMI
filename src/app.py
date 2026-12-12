@@ -149,6 +149,9 @@ from avatar.factory import (
     configure_opengl_format, create_renderer, live2d_available,
 )
 from avatar.renderer import AvatarRenderer
+from avatar.view import (
+    DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView,
+)
 
 _LIVE2D_AVAILABLE = live2d_available()
 if not _LIVE2D_AVAILABLE:
@@ -174,7 +177,17 @@ ART_DIR         = ROOT / "characters" / "marin"           # overridden in main()
 _live2d_cfg = load_avatar_config(CONFIG_DIR)
 _CFG_COMMON = _live2d_cfg["common"]
 _CFG_LIVE2D = _live2d_cfg["live2d"]
+_CFG_VRM = _live2d_cfg.get("vrm", {}) or {}
+_CFG_VRM_CAMERA = _CFG_VRM.get("camera", {}) or {}
 _FACE_RENDERER = _live2d_cfg["renderer"]   # "live2d" | "vrm" | "sprite"
+
+
+def _default_vrm_view() -> VrmView:
+    return VrmView(
+        float(_CFG_VRM_CAMERA.get("yaw", DEFAULT_YAW)),
+        float(_CFG_VRM_CAMERA.get("pitch", DEFAULT_PITCH)),
+        float(_CFG_VRM_CAMERA.get("zoom", DEFAULT_ZOOM)),
+    ).clamped()
 
 
 def _live2d_active() -> bool:
@@ -1150,6 +1163,16 @@ class Pet(QWidget):
         self._model_offset_x = float(_CFG_LIVE2D.get("offset_x", 0.0))
         self._model_offset_y = float(_CFG_LIVE2D.get("offset_y", 0.35))
 
+        # VRM orbit view (persisted in pet_state.json, never in avatar.json).
+        self._vrm_view = self._load_vrm_view()
+        self._vrm_turntable = False
+        self._orbiting = False
+        self._orbit_press_cursor = QPoint()
+        self._orbit_start_view = self._vrm_view
+        self._turntable_timer = QTimer(
+            self, interval=50, timeout=self._turntable_step
+        )
+
         # Persisted idle-loop override.  Loaded from pet_state.json FIRST so it
         # wins over the config default (config cannot re-clobber a user toggle).
         self._idle_enabled = self._load_idle_override(default=bool(_CFG_COMMON.get("idle_loop", True)))
@@ -1246,6 +1269,7 @@ class Pet(QWidget):
             "snapshot_publisher": self._publish_state_snapshot,
             "model_scale": self._model_scale,
             "model_offset": (self._model_offset_x, self._model_offset_y),
+            "vrm_view": self._vrm_view.to_dict(),
         }
         self.face = create_renderer(renderer_cfg, self)
         self._use_live2d = self.face is not None
@@ -1586,6 +1610,52 @@ class Pet(QWidget):
 
     # ── Position persistence ──────────────────────────────────────────────────
 
+    def _is_vrm(self) -> bool:
+        """Whether the active renderer is the VRM camera-view path."""
+        return self.face is not None and hasattr(self.face, "set_view")
+
+    def _load_vrm_view(self) -> VrmView:
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            saved = state.get("vrm_view")
+            if isinstance(saved, dict):
+                return VrmView.from_dict(saved)
+        except Exception:
+            pass
+        return _default_vrm_view()
+
+    def set_vrm_view(self, view: VrmView, persist: bool = True) -> None:
+        """Apply and (optionally) persist the VRM orbit view."""
+        self._vrm_view = view.clamped()
+        if self._is_vrm():
+            self.face.set_view(
+                self._vrm_view.yaw,
+                self._vrm_view.pitch,
+                self._vrm_view.zoom,
+            )
+        if persist:
+            self._save_state_debounced()
+
+    def reset_vrm_view(self) -> None:
+        self.set_vrm_view(_default_vrm_view())
+
+    def set_vrm_turntable(self, enabled: bool) -> None:
+        self._vrm_turntable = bool(enabled)
+        if self._vrm_turntable:
+            self._turntable_timer.start()
+        else:
+            self._turntable_timer.stop()
+            self._save_state_debounced()
+
+    def _turntable_step(self) -> None:
+        if not self._is_vrm():
+            self._turntable_timer.stop()
+            return
+        self.set_vrm_view(
+            self._vrm_view.with_yaw(self._vrm_view.yaw + 1.0),
+            persist=False,
+        )
+
     def _load_idle_override(self, default: bool = True) -> bool:
         """Read the persisted idle-loop override from pet_state.json.
 
@@ -1688,6 +1758,8 @@ class Pet(QWidget):
             "face_size": self.face_size,
             "idle_enabled": self._idle_enabled,
         }
+        if self._is_vrm():
+            data["vrm_view"] = self._vrm_view.to_dict()
         if self._use_live2d:
             data["model_scale"]    = self._model_scale
             data["model_offset_x"] = self._model_offset_x
@@ -2289,11 +2361,20 @@ class Pet(QWidget):
             # Check for Alt/Shift pan modifier
             mods = e.modifiers()
             if (mods & Qt.AltModifier) or (mods & Qt.ShiftModifier):
-                self._panning = True
-                self._pan_press_cursor   = e.globalPosition().toPoint()
-                self._pan_press_offset_x = self._model_offset_x
-                self._pan_press_offset_y = self._model_offset_y
+                if self._is_vrm():
+                    # VRM: Alt/Shift-drag orbits the camera; never touches the
+                    # Live2D frame or its pixels-per-unit.
+                    self._orbiting = True
+                    self._panning = False
+                    self._orbit_press_cursor = e.globalPosition().toPoint()
+                    self._orbit_start_view = self._vrm_view
+                else:
+                    self._panning = True
+                    self._pan_press_cursor   = e.globalPosition().toPoint()
+                    self._pan_press_offset_x = self._model_offset_x
+                    self._pan_press_offset_y = self._model_offset_y
             else:
+                self._orbiting = False
                 self._panning = False
                 # Feature 15: a press on the empty margin next to the model
                 # SQUARE resizes the pet (free-form, pixel-exact) instead of
@@ -2366,6 +2447,14 @@ class Pet(QWidget):
         # drag/pan/eye-tracking flow below is completely untouched.
         self._touch_move(e)
         if e.buttons() & Qt.LeftButton:
+            if self._orbiting and self._is_vrm():
+                delta = e.globalPosition().toPoint() - self._orbit_press_cursor
+                self.set_vrm_view(
+                    self._orbit_start_view.orbited(delta.x(), delta.y()),
+                    persist=False,
+                )
+                self._moved = True
+                return
             if self._resize_edge is not None:
                 # Free-form resize: the margin drag sets the size directly.
                 delta = e.globalPosition().toPoint() - self._press_pos
@@ -2415,6 +2504,11 @@ class Pet(QWidget):
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
+        if self._orbiting:
+            self._orbiting = False
+            self._panning = False
+            self.save_position()
+            return
         # Feature 15: end a free-form resize.
         if self._resize_edge is not None:
             self._resize_edge = None
@@ -2447,6 +2541,18 @@ class Pet(QWidget):
             else:
                 self.on_click()
 
+    def mouseDoubleClickEvent(self, e):
+        mods = e.modifiers()
+        if (
+            e.button() == Qt.LeftButton
+            and self._is_vrm()
+            and (mods & (Qt.AltModifier | Qt.ShiftModifier))
+        ):
+            self.reset_vrm_view()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
     def wheelEvent(self, e: QWheelEvent) -> None:
         """Ctrl+wheel → resize face.  Alt+wheel → zoom model."""
         delta_y = e.angleDelta().y()
@@ -2454,6 +2560,12 @@ class Pet(QWidget):
             return
         mods = e.modifiers()
         step = 1 if delta_y > 0 else -1
+
+        if self._is_vrm() and not (mods & Qt.ControlModifier):
+            # VRM: wheel zooms the orbit camera (never the Live2D frame).
+            self.set_vrm_view(self._vrm_view.zoomed(step))
+            e.accept()
+            return
 
         if mods & Qt.ControlModifier:
             # Resize the face square CONTINUOUSLY (2% per notch - no 5%
@@ -3204,6 +3316,26 @@ def main():
     tray_menu.addAction("Show / Hide", lambda: pet.setVisible(not pet.isVisible()))
     if _TEXT_INPUT_CFG and _TEXT_INPUT_CFG.enabled:
         tray_menu.addAction(_TEXT_INPUT_CFG.menu_label, pet.prompt_text_input)
+    if hasattr(pet.face, "set_view"):
+        view_menu = tray_menu.addMenu("View")
+        for label, yaw in (
+            ("Front", 0.0),
+            ("Left", 90.0),
+            ("Back", 180.0),
+            ("Right", -90.0),
+        ):
+            view_menu.addAction(
+                label,
+                lambda _=False, y=yaw: pet.set_vrm_view(
+                    pet._vrm_view.with_yaw(y)
+                ),
+            )
+        view_menu.addSeparator()
+        view_menu.addAction("Reset view", pet.reset_vrm_view)
+        turntable = QAction("Turntable", checkable=True)
+        turntable.toggled.connect(pet.set_vrm_turntable)
+        view_menu.addAction(turntable)
+        pet._vrm_turntable_action = turntable
     mute_act = QAction("Mute voice", checkable=True)
     mute_act.toggled.connect(lambda on: setattr(companion.speaker, "enabled", not on))
     mute_act.setChecked(_restore_muted)

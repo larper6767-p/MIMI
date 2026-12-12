@@ -132,8 +132,8 @@ renderer-specific imports only when a renderer is requested.
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
-| `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info signals |
-| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
+| `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info/model_bounds signals |
+| `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, runs the animated intent loop, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
 
 ### Intent layer
 
@@ -246,8 +246,9 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   the renderer stays offline.
 - `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
   and JavaScript.  Commands are `load_model`, `set_intents`, `set_mood`,
-  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, and `dispose`;
-  events are `ready`, `loaded`, `error`, `hit`, and `frame_info`.
+  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, `set_view`, and
+  `dispose`; events are `ready`, `loaded`, `error`, `hit`, `frame_info`, and
+  `model_bounds`.
 - `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
   reads `vrm.json`, clamps semantic values, and emits one absolute pose
   payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
@@ -259,6 +260,22 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   `Pet` uses the renderer's `widget` property for Qt geometry and mouse
   tracking; those calls are not part of the `AvatarRenderer` protocol.  The
   factory selects `vrm -> live2d -> sprite`.
+- After `loaded`, `VrmRenderer` starts a `QTimer` at the configured FPS.  Each
+  tick composes one frame in this order: behavior director + blink, timed
+  body-action/gesture offsets, lip sync, then eased cursor gaze.  The result
+  is clamped by `VrmMap` and sent as exactly one `set_intents` command.  The
+  director reuses `BehaviorDirector`/`BehaviorState`, blink reuses
+  `BlinkController`, and lip sync reuses `LipSyncTracker`; nothing is
+  duplicated in the VRM path.  Cursor gaze uses Live2D's 12°/10° head scales
+  and half-scale eyes.  When speaking without an envelope, the mouth falls back
+  to Live2D's 75 ms random flap with the same attack/release alphas.
+- `hit_test()` uses the model's projected screen-space bounding box.  The page
+  emits `model_bounds` after load/resize/rest-pose and with each `frame_info`
+  heartbeat; `VrmWidget` forwards it as a Qt signal.  The page recomputes each
+  `SkinnedMesh` bounding box from the current skeleton before projecting, so a
+  cached bind-pose box cannot survive a rest-pose or animation change.  This
+  rejects clicks in transparent space without a synchronous WebGL readback.
+  Bone-accurate hit zones are Step 15.
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.
@@ -266,6 +283,16 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   every frame, before `vrm.update(dt)`.  Bone offsets are additive; lookAt and
   intent-owned expressions are absolute for that frame.  Auto-blink is
   disabled only while `eye.*.open` intents are present.
+- `VrmWidget` and its focus proxy/child widgets are transparent for mouse
+  events.  `Pet` therefore owns hover, drag, touch zones, and the resize margin
+  over the model, just as it does for Live2D.  The VRM renderer can also follow
+  the global cursor itself (`common.cursor_follow`), so gaze works even when no
+  mouse event reaches the widget.
+- The orbit camera is described by the pure `avatar/view.py` `VrmView`
+  (`yaw`, `pitch`, `zoom`).  `set_view` updates it in the page; Alt/Shift-drag,
+  the wheel, and the tray View submenu all go through the same clamped state.
+  Default yaw/pitch/zoom/FOV live in `avatar.json` under `vrm.camera`, while the
+  last user view is saved in `pet_state.json`.
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 

@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QWidget
 
 from avatar.vrm_protocol import (
     PROTOCOL_VERSION,
@@ -63,6 +64,7 @@ class VrmWidget(QWebEngineView):
     error = Signal(str, str)
     hit = Signal(str, dict)
     frame_info = Signal(dict)
+    model_bounds = Signal(dict)
     protocol_error = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -74,6 +76,8 @@ class VrmWidget(QWebEngineView):
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAutoFillBackground(False)
         self.setStyleSheet("background: transparent;")
 
@@ -173,6 +177,38 @@ class VrmWidget(QWebEngineView):
     def set_fps(self, fps: int) -> None:
         self._send(Command.create("set_fps", fps=int(fps)))
 
+    def set_view(self, yaw: float, pitch: float, zoom: float) -> None:
+        """Orbit the camera around the model (Step 12c)."""
+        self._send(
+            Command.create(
+                "set_view",
+                yaw=float(yaw),
+                pitch=float(pitch),
+                zoom=float(zoom),
+            )
+        )
+
+    def _make_mouse_transparent(self) -> None:
+        """Let Pet receive mouse input through the web view and its children.
+
+        QWebEngineView hosts a focus proxy and (on some platforms) an extra
+        render widget.  ``WA_TransparentForMouseEvents`` must be set on each of
+        them, not just the view, or the child still swallows the event.
+        """
+        targets: list[QWidget] = [self]
+        proxy = self.focusProxy()
+        if isinstance(proxy, QWidget):
+            targets.append(proxy)
+        targets.extend(self.findChildren(QWidget))
+        for target in targets:
+            target.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+            )
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().showEvent(event)
+        self._make_mouse_transparent()
+
     def dispose(self) -> None:
         """Release the page-side model and clear pending commands."""
         self._pending.clear()
@@ -196,6 +232,8 @@ class VrmWidget(QWebEngineView):
     def _on_load_finished(self, ok: bool) -> None:
         if not ok:
             self.error.emit("The VRM web page could not be loaded.", str(_INDEX))
+            return
+        self._make_mouse_transparent()
 
     def _on_event(self, message: str) -> None:
         try:
@@ -227,6 +265,8 @@ class VrmWidget(QWebEngineView):
             self.hit.emit(str(event.payload["bone"]), dict(event.payload))
         elif event.kind == "frame_info":
             self.frame_info.emit(dict(event.payload))
+        elif event.kind == "model_bounds":
+            self.model_bounds.emit(dict(event.payload))
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()

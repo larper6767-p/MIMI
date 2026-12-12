@@ -260,6 +260,26 @@ class VrmMap:
         return dict(rest) if isinstance(rest, Mapping) else {}
 
     @property
+    def idle_gain(self) -> dict[str, float]:
+        """Per-intent-group multipliers for director idle motion.
+
+        Groups are ``head``, ``body``, ``chest``, and ``breath``.  Missing or
+        invalid entries default to 1.0 so an older map keeps working.
+        """
+        raw = self.raw.get("idle_gain")
+        if not isinstance(raw, Mapping):
+            return {}
+        out: dict[str, float] = {}
+        for group in ("head", "body", "chest", "breath"):
+            try:
+                value = float(raw.get(group, 1.0))
+            except (TypeError, ValueError):
+                continue
+            if value > 0.0:
+                out[group] = value
+        return out
+
+    @property
     def target_bones(self) -> set[str]:
         return set(self._target_bones)
 

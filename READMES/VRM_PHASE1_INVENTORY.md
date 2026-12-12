@@ -547,10 +547,125 @@ Three-vrm 3.6.1 in this checkout has no `autoBlink` property.  The page still
 sets `expressionManager.autoBlink` (or `vrm.autoBlink.enabled`) when a future
 three-vrm exposes one, and tracks the state as `window.vrmAutoBlinkEnabled`:
 it is **false only while an `eye.*.open` intent is present** and returns to
-**true** on the next pose without blink intents.  That is the hook Step 14's
-blink controller will use.
+**true** on the next pose without blink intents.  Step 12b's blink layer now
+supplies those intents every tick.
 
 Capabilities now report only the intersection of the map and the loaded
 model's real targets (bones, expressions, lookAt), not the full map vocabulary.
 Before the `loaded` event the set is empty.  Moods are still raw VRM presets
 until Step 14.
+
+## 13. Step 12b animation loop and hit-test bounds
+
+`VrmRenderer` owns a `QTimer` at the configured FPS.  On each tick it builds
+one frame in this order and sends exactly one `set_intents` command:
+
+1. **Director + blink** - `BehaviorDirector.update(dt, BehaviorState)` supplies
+   additive head/body/eye drift, the breath override, and blink openness.
+   Liveliness, idle, speaking, mood, and the motion budget come from the same
+   config/state as Live2D.  `BlinkController` drives `eye.left.open` /
+   `eye.right.open`, which the map inverts onto `blinkLeft` / `blinkRight`.
+2. **Timed body actions** - look/gesture/wink intents from
+   `body_actions.json` are applied with Live2D's 0.12 s fade envelope
+   (`min(1, elapsed/0.12, remaining/0.12)`) and their configured duration
+   (clamped to at least 0.2 s).  A wink suppresses that eye's blink and sets
+   its openness to 0 for the wink duration.  Touch gestures call
+   `BehaviorDirector.touch_gesture()`.
+3. **Lip sync** - `LipSyncTracker` indexes the stored envelope at
+   `(now - note_speech_start) * 1000 + lip_sync_offset_ms`, and its smoothed
+   value drives `mouth.open`.  A small mood-coloured `mouth.smile` tint is
+   applied at the same time.  The mouth closes once the envelope ends.  While
+   speaking with no envelope (or with lip sync off), the fallback picks a
+   uniform 0.5..0.92 target every 75 ms and eases it with Live2D's 0.30 attack /
+   0.08 release alphas.
+4. **Cursor gaze** - `feed_cursor()` only stores a normalized target; each
+   tick eases it with `1 - exp(-10*dt)` (the Live2D formula) and adds the same
+   scales as `_tick_cursor`: `head.yaw = x*12`, `head.pitch = y*10`,
+   `eyes.x = x*0.5`, `eyes.y = y*0.5`.
+
+`VrmMap.intents_to_pose()` clamps every semantic value to its documented range
+before translating it, so the composition can never exceed the intent limits.
+
+`hit_test()` uses a screen-space bounding box as the first silhouette step.
+The page recomputes every `SkinnedMesh` bounding box from the current skeleton
+(so a cached bind-pose box cannot survive a rest-pose or animation change),
+unions them in world space, projects the corners through the camera, clamps
+them to the viewport, and sends `model_bounds` after load/resize/rest-pose and
+in each `frame_info` heartbeat.  `VrmWidget` forwards that event, and
+`VrmRenderer` caches it.  Before the first report (or before load) hit-testing
+stays permissive.  This is not bone-accurate: real head/body zones remain
+Step 15.
+
+Measured on MIMI2 at 800x1000: before the rest pose the box is **1.488984 m**
+wide in world space (**530.05 px** on screen).  The SkinnedMesh cache remains
+**1.488984 m** in the same JS task immediately after the rest pose (the stale
+case), then the recomputed box is **0.717767 m** (**255.51 px**) on the next
+animation frame.  The rest pose narrows the T-pose arms from ±0.744 m to
+±0.359 m.
+
+Tests: `tests/test_vrm_animation.py` uses a fake clock and fake widget to
+assert one command per tick, idle drift, blink peaks, mouth tracking and
+closing, mouth-flap fallback, a wink holding one eye closed while the other
+blinks, lip-sync offset timing, a touch gesture reaching the next frame,
+director-off removing drift but keeping blinks, a timed nod returning to rest,
+bounds-based hit-testing, and FPS interval changes.  The Live2D golden tests
+are unchanged.
+
+## 14. Step 12c: input, idle gain, 3D look, and view orbit
+
+### Mouse input
+
+`VrmWidget`, its `focusProxy()`, and all child `QWidget`s set
+`WA_TransparentForMouseEvents` (also after the page loads and on show).  The
+web view therefore no longer swallows mouse events: `Pet` receives hover,
+press/move/release, wheel, double-click, drag, and touch-zone events exactly as
+it does with Live2D.  `tests/test_vrm_input_transparency.py` checks the parent's
+`childAt(face centre)` is not the web view and that the proxy/children carry
+the attribute.
+
+`VrmRenderer` additionally polls the global cursor every tick when
+`common.cursor_follow` is true (default).  It maps `QCursor.pos()` through
+`widget.mapFromGlobal`, normalises the offset by half the screen size, clamps to
+-1..1, and feeds the existing eased gaze path.  This is what makes her follow
+the cursor anywhere on screen, not only during a left-drag.  Tests inject a
+fake cursor provider.
+
+### Idle gain
+
+`vrm.json` now carries `idle_gain` per intent group.  The renderer applies it
+only to the director's idle frame (not cursor, body actions, or lip sync):
+
+| Group | Gain | What it scales |
+|---|---:|---|
+| head | 60 | `head.yaw/pitch/roll` |
+| body | 6 | `body.yaw/pitch/roll` |
+| chest | 6 | `chest.yaw/pitch` |
+| breath | 20 | breath deviation from its 0.5 centre |
+
+Measured with the real `BehaviorState` defaults, liveliness 0.7, 30 s:
+
+| Target | Before gain | After gain | Target range |
+|---|---:|---:|---|
+| head bone | 0.027° | **1.639°** | 1-3° |
+| neck bone | 0.015° | **0.883°** | (head split) |
+| spine bone | 0.145° | **0.867°** | 0.5-1.5° |
+| chest bone | 0.000° | **0.000°** | (director writes no chest intent) |
+| upperChest breath | 0.038° | **0.755°** | 0.5-1° |
+
+### 3D look and view
+
+- The camera re-frames from the fresh rest-pose bounds, not the T-pose box.
+- Hemisphere ambient is 0.9 (was 2.2), the key light is stronger from the
+  upper-left-front, and a rim/back light was added.
+- The loaded event reports **21 MToon materials** and no other material types
+  for MIMI2.
+- Default camera: yaw 11°, pitch 3°, FOV 38°, all under `vrm.camera` in
+  `avatar.json`.
+- `set_view {yaw,pitch,zoom}` orbits the camera around the model centre.
+  Alt/Shift-drag orbits (pitch clamped -35..50), the wheel zooms (0.45..2.2),
+  and the tray View submenu offers Front/Left/Back/Right/Reset plus a
+  Turntable toggle (20°/s).  The last view persists in `pet_state.json`.
+
+`tests/test_vrm_view_screenshots.py` (slow) renders yaw 0/90/180/270 and
+asserts the four images differ.  The saved views are in
+`READMES/step12c_views/`.

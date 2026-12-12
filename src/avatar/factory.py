@@ -18,6 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from avatar.renderer import AvatarRenderer
+from avatar.view import (
+    DEFAULT_FOV,
+    DEFAULT_PITCH,
+    DEFAULT_YAW,
+    DEFAULT_ZOOM,
+    VrmView,
+)
 from behavior_director import MotionBudget
 
 logger = logging.getLogger(__name__)
@@ -189,6 +196,20 @@ def _build_vrm(
     map_path = cfg.get("vrm_map_path", None)
     fps = int(common.get("fps", 30))
     body_enabled = bool(common.get("body_control", True))
+    budget_cfg = common.get("motion_budget") or {}
+    vrm_cfg = cfg.get("vrm") or {}
+    camera_cfg = vrm_cfg.get("camera") or {}
+    configured_view = VrmView(
+        float(camera_cfg.get("yaw", DEFAULT_YAW)),
+        float(camera_cfg.get("pitch", DEFAULT_PITCH)),
+        float(camera_cfg.get("zoom", DEFAULT_ZOOM)),
+    ).clamped()
+    saved_view = cfg.get("vrm_view")
+    view = (
+        VrmView.from_dict(saved_view)
+        if isinstance(saved_view, Mapping)
+        else configured_view
+    )
 
     try:
         widget = VrmWidget(parent=parent)
@@ -198,6 +219,34 @@ def _build_vrm(
             map_path=map_path,
             fps=fps,
             body_enabled=body_enabled,
+            behavior_state=cfg.get("behavior_state"),
+            liveliness=float(common.get("liveliness", 0.7)),
+            behavior_director_enabled=bool(
+                cfg.get(
+                    "behavior_director_enabled",
+                    common.get("behavior_director", True),
+                )
+            ),
+            idle_enabled=bool(cfg.get("idle_enabled", True)),
+            motion_budget=MotionBudget(
+                max_head_angle=float(budget_cfg.get("max_head_angle", 8.0)),
+                max_eye_offset=float(budget_cfg.get("max_eye_offset", 0.5)),
+                max_body_drift=float(budget_cfg.get("max_body_drift", 2.0)),
+            ),
+            lip_sync_enabled=bool(common.get("lip_sync_enabled", True)),
+            lip_sync_offset_ms=float(common.get("lip_sync_offset_ms", 0.0)),
+            breath_pause_enabled=bool(common.get("breath_pause_enabled", True)),
+            breath_pause_every=tuple(
+                common.get("breath_pause_every", (40.0, 90.0))
+            ),
+            breath_pause_hold=tuple(
+                common.get("breath_pause_hold", (1.0, 1.5))
+            ),
+            cursor_follow=bool(common.get("cursor_follow", True)),
+            view_yaw=view.yaw,
+            view_pitch=view.pitch,
+            view_zoom=view.zoom,
+            view_fov=float(camera_cfg.get("fov", DEFAULT_FOV)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

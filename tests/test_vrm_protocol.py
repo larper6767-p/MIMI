@@ -60,6 +60,7 @@ def test_load_model_round_trips_as_json() -> None:
         ("play_gesture", {"name": "nod", "args": {"strength": 0.5}}),
         ("set_frame", {"width": 600.0, "height": 900.0, "x": 10.0, "y": 20.0}),
         ("set_fps", {"fps": 60}),
+        ("set_view", {"yaw": 90.0, "pitch": -12.0, "zoom": 0.8}),
         ("dispose", {}),
     ],
 )
@@ -82,6 +83,12 @@ def test_all_command_types_validate(kind: str, payload: dict) -> None:
             "triangles": 34567,
             "width": 600.0,
             "height": 900.0,
+        }),
+        ("model_bounds", {
+            "x": 120.0,
+            "y": 40.0,
+            "width": 360.0,
+            "height": 820.0,
         }),
     ],
 )

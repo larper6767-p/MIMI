@@ -6,10 +6,10 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, set_intents, set_mood, set_expression, play_gesture,
-    set_frame, set_fps, dispose
+    set_frame, set_fps, set_view, dispose
 
 JS -> Python events:
-    ready, loaded, error, hit, frame_info
+    ready, loaded, error, hit, frame_info, model_bounds
 """
 
 from __future__ import annotations
@@ -229,6 +229,10 @@ _COMMAND_SCHEMA: dict[
         {"fps": _int_in_range(1, 240)},
         {},
     ),
+    "set_view": (
+        {"yaw": _number, "pitch": _number, "zoom": _number},
+        {},
+    ),
     "dispose": (
         {},
         {},
@@ -262,6 +266,15 @@ _EVENT_SCHEMA: dict[
             "width": _positive_number,
             "height": _positive_number,
         },
+    ),
+    "model_bounds": (
+        {
+            "x": _nonnegative_number,
+            "y": _nonnegative_number,
+            "width": _nonnegative_number,
+            "height": _nonnegative_number,
+        },
+        {},
     ),
 }
 
