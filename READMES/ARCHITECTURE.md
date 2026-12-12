@@ -108,7 +108,7 @@ and to drive the Live2D viewer.
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
 | Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, factory, nested config, VRM web protocol, Qt host and renderer |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/vrm_models.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, validated user-model profiles, factory, nested config, VRM web protocol, Qt host and renderer |
 | Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
@@ -130,6 +130,7 @@ renderer-specific imports only when a renderer is requested.
 | `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
 | `avatar/vrm_map.py` | Loads `config/avatar_maps/vrm.json` and translates intents to normalized-bone offsets, lookAt yaw/pitch, expression weights, and the auto-blink flag |
 | `avatar/vrm_moods.py` | Loads `config/vrm_moods.json` (Evelyn's mood vocabulary -> VRM presets plus non-eye intents), filters moods by loaded expressions, composes `clamp(mood + intent, 0, 1)`, and eases mood layers with Live2D's `1 - exp(-k*dt)` crossfade |
+| `avatar/vrm_models.py` | Trust boundary for user models: GLB magic/container and VRM extension validation, 200 MB limit, SHA-1 library import, calibration/licence profile JSON, recent-model state, and licence formatting.  Standard library only |
 | `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
 | `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
@@ -260,10 +261,11 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   `QWebChannel` bridge.  It enables local-file access but not remote URLs, so
   the renderer stays offline.
 - `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
-  and JavaScript.  Commands are `load_model`, `set_intents`, `set_mood`,
-  `set_expression`, `play_gesture`, `set_frame`, `set_fps`, `set_view`, and
-  `dispose`; events are `ready`, `loaded`, `error`, `hit`, `frame_info`, and
-  `model_bounds`.
+  and JavaScript.  Commands are `load_model`, `hit_test`, `set_intents`,
+  `set_mood`, `set_expression`, `play_gesture`, `set_frame`, `set_fps`,
+  `set_view`, and `dispose`; events are `ready`, `loaded`, `error`, `hit`,
+  `frame_info`, and `model_bounds`.  `load_model` can carry the saved profile;
+  `hit` carries the mesh hit point, nearest bone, screen coordinates, and zone.
 - `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
   reads `vrm.json`, clamps semantic values, and emits one absolute pose
   payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
@@ -287,13 +289,13 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   duplicated in the VRM path.  Cursor gaze uses Live2D's 12°/10° head scales
   and half-scale eyes.  When speaking without an envelope, the mouth falls back
   to Live2D's 75 ms random flap with the same attack/release alphas.
-- `hit_test()` uses the model's projected screen-space bounding box.  The page
-  emits `model_bounds` after load/resize/rest-pose and with each `frame_info`
-  heartbeat; `VrmWidget` forwards it as a Qt signal.  The page recomputes each
-  `SkinnedMesh` bounding box from the current skeleton before projecting, so a
-  cached bind-pose box cannot survive a rest-pose or animation change.  This
-  rejects clicks in transparent space without a synchronous WebGL readback.
-  Bone-accurate hit zones are Step 15.
+- `hit_test()` and touch zones use the page's WebGL raycast.  The page emits
+  `hit` with `inside`, the nearest humanoid bone, the mesh point, distance, and
+  screen coordinates.  Python keeps the last result near the cursor and probes
+  asynchronously on hover/click, so no WebGL readback blocks the GUI thread.
+  Hit point -> nearest bone -> `head`/`face`/`shoulders` replaces the old
+  projected bounding-box test.  `model_bounds` remains as a diagnostic
+  heartbeat but is no longer the click test.
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.
@@ -338,6 +340,34 @@ Step 14 mood mapping:
 - `Capabilities.moods` is Evelyn's filtered vocabulary, and the VRM BODY prompt
   lists those moods again.  Editing the mood file and calling
   `reload_emotions()` updates the weights and capabilities without a restart.
+
+Step 15 user models and hot-swap:
+
+- `avatar/vrm_models.py` validates a dropped/selected `.vrm` before any load:
+  regular file, `.vrm` suffix, <= 200 MB, `glTF` magic + version 2, a readable
+  JSON chunk, and a `VRM` or `VRMC_vrm` extension.  It reads metadata only and
+  never executes or unpacks file content.  Rejections become a status bubble.
+- Accepted files are copied to `characters/vrm/<sha1>.vrm`; that directory and
+  its `<sha1>.profile.json` files are user state and gitignored.  The profile
+  stores auto-calibration, licence metadata, and whether the licence was shown.
+  Separately, `state/vrm_recent.json` stores the tray's recent paths.
+- `web/vrm/avatar.js` calibrates framing from normalized `head`/`hips` world Y
+  on first load and saves it through the renderer.  The saved `framing`,
+  `head_y`, `hips_y`, and `zone_bones` are sent back on later loads.  The page
+  raycasts on `hit_test`, maps the hit point to the nearest humanoid bone, and
+  returns `head` / `face` / `shoulders`; eye bones count as head, lower torso
+  bones as face, and shoulders/arms as shoulders.
+- `Pet` owns drop events (`setAcceptDrops(True)`; the page and its child widgets
+  reject drops), the tray's **Load model...** and **Recent models** actions,
+  and hot-swap orchestration.  `VrmRenderer.swap_model()` disposes the old page
+  model, clears cached capabilities/actions/hits, and loads the validated copy
+  with its profile.  The `model_loaded_callback` then rebuilds capabilities and
+  the BODY prompt via `PetCompanion.reload_body_actions(new_caps)`, resets the
+  mood, writes the last model to `avatar.json`, updates recents, and shows the
+  model/licence bubble.  No app restart is needed.
+- The first successful load of a profile shows author, allowed uses,
+  redistribution/modification, credit requirement, and violent/sexual flags.
+  Later loads of the same profile do not repeat the licence bubble.
 
 ---
 

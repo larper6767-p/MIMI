@@ -5,8 +5,8 @@ the single schema/validation boundary: it imports only the standard library so
 it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
-    load_model, set_intents, set_mood, set_expression, play_gesture,
-    set_frame, set_fps, set_view, dispose
+    load_model, hit_test, set_intents, set_mood, set_expression,
+    play_gesture, set_frame, set_fps, set_view, dispose
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds
@@ -48,6 +48,15 @@ def _optional_string(value: Any) -> str:
     if value is None:
         return ""
     return _string(value)
+
+
+def _free_string(value: Any) -> str:
+    """Allow an empty string for miss/hit-zone markers."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("must be a string")
+    return value
 
 
 def _number(value: Any) -> float:
@@ -199,7 +208,11 @@ _COMMAND_SCHEMA: dict[
 ] = {
     "load_model": (
         {"path": _string},
-        {"url": _string},
+        {"url": _string, "profile": _mapping},
+    ),
+    "hit_test": (
+        {"x": _number, "y": _number},
+        {},
     ),
     "set_intents": (
         {},
@@ -255,8 +268,15 @@ _EVENT_SCHEMA: dict[
         {"detail": _optional_string},
     ),
     "hit": (
-        {"bone": _string},
-        {"position": _position3, "distance": _nonnegative_number},
+        {"bone": _free_string},
+        {
+            "position": _position3,
+            "distance": _nonnegative_number,
+            "inside": _bool,
+            "zone": _free_string,
+            "screen_x": _number,
+            "screen_y": _number,
+        },
     ),
     "frame_info": (
         {"fps": _nonnegative_number},
