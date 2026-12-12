@@ -263,9 +263,11 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
 - `src/avatar/vrm_protocol.py` owns the strict JSON contract between Python
   and JavaScript.  Commands are `load_model`, `hit_test`, `set_intents`,
   `set_mood`, `set_expression`, `play_gesture`, `set_frame`, `set_fps`,
-  `set_view`, and `dispose`; events are `ready`, `loaded`, `error`, `hit`,
-  `frame_info`, and `model_bounds`.  `load_model` can carry the saved profile;
-  `hit` carries the mesh hit point, nearest bone, screen coordinates, and zone.
+  `set_view`, `set_perf`, and `dispose`; events are `ready`, `loaded`, `error`,
+  `hit`, `frame_info`, `model_bounds`, `load_progress`, and `perf`.
+  `load_model` can carry the saved profile, the rest pose, and the source byte
+  size (for progress); `hit` carries the mesh hit point, nearest bone, screen
+  coordinates, and zone.
 - `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
   reads `vrm.json`, clamps semantic values, and emits one absolute pose
   payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
@@ -289,13 +291,14 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   duplicated in the VRM path.  Cursor gaze uses Live2D's 12°/10° head scales
   and half-scale eyes.  When speaking without an envelope, the mouth falls back
   to Live2D's 75 ms random flap with the same attack/release alphas.
-- `hit_test()` and touch zones use the page's WebGL raycast.  The page emits
-  `hit` with `inside`, the nearest humanoid bone, the mesh point, distance, and
-  screen coordinates.  Python keeps the last result near the cursor and probes
-  asynchronously on hover/click, so no WebGL readback blocks the GUI thread.
-  Hit point -> nearest bone -> `head`/`face`/`shoulders` replaces the old
-  projected bounding-box test.  `model_bounds` remains as a diagnostic
-  heartbeat but is no longer the click test.
+- `hit_test()` and touch zones use the page's asynchronous hit cache.  Hover
+  probes are debounced ~120 ms after the cursor stops and use the cached
+  projected bounds plus nearest projected humanoid bone; only a click/press
+  asks for the full skinned-mesh raycast.  Probes stop during orbit, resize,
+  and window drags.  Python keeps the last result near the cursor, and
+  `hit_test()` never rejects from a result older than 250 ms or farther than
+  the position tolerance.  Hit point -> nearest bone ->
+  `head`/`face`/`shoulders` replaces the old projected bounding-box test.
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.
@@ -359,15 +362,41 @@ Step 15 user models and hot-swap:
   bones as face, and shoulders/arms as shoulders.
 - `Pet` owns drop events (`setAcceptDrops(True)`; the page and its child widgets
   reject drops), the tray's **Load model...** and **Recent models** actions,
-  and hot-swap orchestration.  `VrmRenderer.swap_model()` disposes the old page
-  model, clears cached capabilities/actions/hits, and loads the validated copy
-  with its profile.  The `model_loaded_callback` then rebuilds capabilities and
+  and hot-swap orchestration.  `VrmRenderer.swap_model()` keeps the old page
+  model visible, clears cached capabilities/actions/hits, and loads the
+  validated copy with its profile and rest pose.  The `model_loaded_callback`
+  then rebuilds capabilities and
   the BODY prompt via `PetCompanion.reload_body_actions(new_caps)`, resets the
   mood, writes the last model to `avatar.json`, updates recents, and shows the
   model/licence bubble.  No app restart is needed.
 - The first successful load of a profile shows author, allowed uses,
   redistribution/modification, credit requirement, and violent/sexual flags.
   Later loads of the same profile do not repeat the licence bubble.
+
+Step 15b VRM performance and stability:
+
+- `EVELYN_VRM_PERF=1` (or tray **View > Show performance**) enables page
+  counters: load phases (fetch/parse, rest pose + framing, shader compile,
+  time-to-visible), per-frame `applyPoseFrame` / `vrm.update` / render ms,
+  bounds-call and raycast counts, commands/s by type, long-task max, WebGL
+  renderer string, device pixel ratio, canvas CSS/pixel size, and FPS.  The
+  `perf` event is logged by `VrmRenderer`.
+- World bounds are computed precisely once per load/rest-pose change and cached.
+  Orbit and resize only re-project the cached eight corners; the 1 s heartbeat
+  recompute was removed.
+- `setSize` is debounced ~60 ms while the CSS-stretched canvas stays visible.
+  `pixel_ratio` and `antialias` are optional `vrm` keys in `avatar.json`
+  (default pixel ratio `min(devicePixelRatio, 1.5)`).
+- Loading applies the rest pose to the new model **before** it enters the
+  scene, pre-compiles shaders while the old model is still visible, frames the
+  camera from the posed bounds, then swaps and renders in one synchronous step.
+  The rest pose survives model swaps.  Loader progress (using the source byte
+  size when the file URL reports no content length) is forwarded to the status
+  bubble.
+- Large model imports (validate/SHA-1/copy) run on `QThreadPool`; small files
+  used by tests stay synchronous.
+- Orbit `set_view` commands are coalesced to one per animation frame, and
+  `set_intents` is skipped when the composed frame is unchanged.
 
 ---
 

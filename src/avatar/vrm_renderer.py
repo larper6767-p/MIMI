@@ -268,6 +268,8 @@ class VrmRenderer:
         model_loaded_callback: (
             Callable[..., None] | None
         ) = None,
+        load_progress_callback: Callable[[float], None] | None = None,
+        perf_enabled: bool = False,
         hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
@@ -308,10 +310,18 @@ class VrmRenderer:
             and not bool(self._profile.get("license_shown"))
         )
         self._model_loaded_callback = model_loaded_callback
+        self._load_progress_callback = load_progress_callback
+        self._perf_enabled = bool(perf_enabled)
+        self._last_progress = -1.0
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
+        self._last_hit_at = -1e9
+        self._probe_suppressed = False
         self._last_probe_at = -1e9
         self._last_probe_pos: tuple[float, float] | None = None
+        self._last_intent_payload: tuple[
+            dict[str, float], dict[str, float], dict[str, Any]
+        ] | None = None
         self._sha1: str = ""
 
         # Lightweight animation state.
@@ -395,6 +405,18 @@ class VrmRenderer:
                 bounds_signal.connect(self._on_model_bounds)
             except (AttributeError, TypeError):
                 pass
+        progress_signal = getattr(self._widget, "load_progress", None)
+        if progress_signal is not None:
+            try:
+                progress_signal.connect(self._on_load_progress)
+            except (AttributeError, TypeError):
+                pass
+        perf_signal = getattr(self._widget, "perf", None)
+        if perf_signal is not None:
+            try:
+                perf_signal.connect(self._on_perf)
+            except (AttributeError, TypeError):
+                pass
         self._set_mood_target("idle", snap=True)
         self._widget.set_fps(self._fps)
 
@@ -418,26 +440,88 @@ class VrmRenderer:
         self._profile_first_load = not bool(profile.get("license_shown"))
 
     def _send_load_model(self) -> None:
+        rest_pose = build_rest_pose_args(self._map)
         try:
             if self._profile:
                 self._widget.load_model(
-                    self._model_path, profile=self._profile
+                    self._model_path,
+                    profile=self._profile,
+                    rest_pose=rest_pose or None,
                 )
             else:
-                self._widget.load_model(self._model_path)
+                self._widget.load_model(
+                    self._model_path, rest_pose=rest_pose or None
+                )
         except TypeError:
-            # Older/fake widgets do not accept the optional profile keyword.
-            self._widget.load_model(self._model_path)
+            # Older/fake widgets do not accept the optional keywords.
+            try:
+                if self._profile:
+                    self._widget.load_model(
+                        self._model_path, profile=self._profile
+                    )
+                else:
+                    self._widget.load_model(self._model_path)
+            except TypeError:
+                self._widget.load_model(self._model_path)
 
     def _on_ready(self) -> None:
         self._ensure_profile()
+        if self._perf_enabled:
+            try:
+                self._widget.set_perf(True)
+            except (AttributeError, TypeError):
+                pass
         logger.info("[vrm] page ready — loading model: %s", self._model_path)
         try:
             self._send_load_model()
         except Exception as exc:
             logger.error("[vrm] load_model failed: %s", exc)
 
+    def set_vrm_perf(self, enabled: bool) -> None:
+        """Enable/disable VRM performance logging at runtime."""
+        self._perf_enabled = bool(enabled)
+        try:
+            self._widget.set_perf(self._perf_enabled)
+        except (AttributeError, TypeError):
+            pass
+
+    @property
+    def vrm_perf_enabled(self) -> bool:
+        return self._perf_enabled
+
+    def _on_load_progress(self, payload: Mapping[str, Any]) -> None:
+        callback = self._load_progress_callback
+        if callback is None:
+            return
+        try:
+            if payload.get("percent") is not None:
+                percent = float(payload["percent"]) * 100.0
+            else:
+                loaded = float(payload.get("loaded", 0.0))
+                total = float(payload.get("total", 0.0) or 0.0)
+                if total <= 0.0:
+                    return
+                percent = 100.0 * loaded / total
+        except (TypeError, ValueError):
+            return
+        percent = _clamp(percent, 0.0, 100.0)
+        if abs(percent - self._last_progress) < 4.0 and percent < 100.0:
+            return
+        self._last_progress = percent
+        try:
+            callback(percent)
+        except Exception:
+            logger.exception("[vrm] load-progress callback failed")
+
+    def _on_perf(self, payload: Mapping[str, Any]) -> None:
+        if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
+            return
+        name = str(payload.get("name", "") or "")
+        data = payload.get("data")
+        logger.info("[vrm-perf] %s %s", name, dict(data) if isinstance(data, Mapping) else {})
+
     def _on_loaded(self, raw_caps: dict[str, Any]) -> None:
+        self._last_intent_payload = None
         self._model_id = str(self._model_path)
         self._humanoid_bones = {
             str(name) for name in raw_caps.get("humanoidBones", [])
@@ -549,6 +633,7 @@ class VrmRenderer:
         zone = str(data.get("zone", "") or "") or TOUCH_ZONE_BONES.get(
             bone_name, ""
         )
+        self._last_hit_at = float(self._clock())
         self._last_hit = {
             "bone": bone_name,
             "zone": zone,
@@ -560,11 +645,19 @@ class VrmRenderer:
         }
 
     def _nearby_hit(
-        self, local_x: float, local_y: float, tolerance: float = 32.0
+        self,
+        local_x: float,
+        local_y: float,
+        tolerance: float = 32.0,
+        *,
+        max_age: float | None = None,
     ) -> dict[str, Any] | None:
         hit = self._last_hit
         if hit is None:
             return None
+        if max_age is not None:
+            if float(self._clock()) - self._last_hit_at > max_age:
+                return None
         if (
             abs(float(hit["screen_x"]) - float(local_x)) <= tolerance
             and abs(float(hit["screen_y"]) - float(local_y)) <= tolerance
@@ -572,21 +665,39 @@ class VrmRenderer:
             return hit
         return None
 
-    def probe_hit(self, local_x: float, local_y: float) -> None:
-        """Ask the page to raycast a widget-local point (asynchronous)."""
+    def set_probe_suppressed(self, suppressed: bool) -> None:
+        """Stop hover probes during orbit/resize/window drags."""
+        self._probe_suppressed = bool(suppressed)
+
+    def probe_hit(
+        self, local_x: float, local_y: float, *, precise: bool = False
+    ) -> None:
+        """Ask the page to test a widget-local point (asynchronous)."""
+        if self._probe_suppressed:
+            return
         probe = getattr(self._widget, "probe_hit", None)
         if not callable(probe) or self._loaded_caps is None:
             return
         try:
-            probe(float(local_x), float(local_y))
-        except (AttributeError, TypeError, ValueError):
+            probe(float(local_x), float(local_y), precise=precise)
+        except TypeError:
+            try:
+                probe(float(local_x), float(local_y))
+            except (AttributeError, TypeError, ValueError):
+                pass
+        except (AttributeError, ValueError):
             pass
 
-    def _maybe_probe_hit(self, local_x: float, local_y: float) -> None:
+    def _maybe_probe_hit(
+        self, local_x: float, local_y: float, *, precise: bool = False
+    ) -> None:
+        if self._probe_suppressed:
+            return
         now = float(self._clock())
         last_pos = self._last_probe_pos
         if (
-            last_pos is not None
+            not precise
+            and last_pos is not None
             and now - self._last_probe_at < self._hit_probe_interval
             and abs(last_pos[0] - local_x) < 2.0
             and abs(last_pos[1] - local_y) < 2.0
@@ -594,7 +705,7 @@ class VrmRenderer:
             return
         self._last_probe_at = now
         self._last_probe_pos = (float(local_x), float(local_y))
-        self.probe_hit(local_x, local_y)
+        self.probe_hit(local_x, local_y, precise=precise)
 
     def touch_zone_at(self, local_x: float, local_y: float) -> str | None:
         """Return the raycast touch zone at a widget-local point.
@@ -604,7 +715,7 @@ class VrmRenderer:
         """
         if self._loaded_caps is None:
             return None
-        hit = self._nearby_hit(local_x, local_y)
+        hit = self._nearby_hit(local_x, local_y, max_age=0.25)
         if hit is None:
             self._maybe_probe_hit(local_x, local_y)
             return None
@@ -624,10 +735,6 @@ class VrmRenderer:
         model = Path(model_path).expanduser()
         if not model.is_file() or model.suffix.lower() != ".vrm":
             raise ValueError(f"Not a loadable .vrm file: {model}")
-        try:
-            self._widget.dispose()
-        except Exception as exc:
-            logger.debug("[vrm] dispose before swap failed: %s", exc)
 
         self._model_path = model.resolve()
         if profile_path is not None:
@@ -661,6 +768,7 @@ class VrmRenderer:
         self._actions.clear()
         self._last_hit = None
         self._model_bounds = None
+        self._last_intent_payload = None
         self._sha1 = str(self._profile.get("sha1", "") or "")
         self._set_mood_target("idle", snap=True)
         try:
@@ -1077,9 +1185,11 @@ class VrmRenderer:
         """
         if self._loaded_caps is None:
             return True
-        hit = self._nearby_hit(local_x, local_y)
+        hit = self._nearby_hit(local_x, local_y, max_age=0.25)
         if hit is None:
-            self._maybe_probe_hit(local_x, local_y)
+            # A stale/far result must never reject a click.  Ask for a fresh
+            # precise hit while staying permissive for this one.
+            self._maybe_probe_hit(local_x, local_y, precise=True)
             return True
         return bool(hit.get("inside"))
 
@@ -1262,10 +1372,15 @@ class VrmRenderer:
             has_lookat=self._has_lookat,
             expression_layer=self._mood_expr_current,
         )
+        pose_dict = pose.to_dict()
+        payload = (add, over, pose_dict)
+        if self._last_intent_payload == payload:
+            return
+        self._last_intent_payload = payload
         self._widget.set_intents(
             additive=add or None,
             override=over or None,
-            pose=pose.to_dict(),
+            pose=pose_dict,
         )
 
     def play_touch_gesture(self, name: str) -> None:

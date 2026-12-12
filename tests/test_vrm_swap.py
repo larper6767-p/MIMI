@@ -222,7 +222,10 @@ def test_swap_rebuilds_body_actions_and_moods(
         profile={"version": 1, "sha1": "x" * 40},
     )
     names = [call[0] for call in widget.calls]
-    assert names[-2:] == ["dispose", "load_model"]
+    # The old model stays visible until the page has the new one ready; the
+    # renderer must not dispose it before issuing load_model.
+    assert names[-1] == "load_model"
+    assert "dispose" not in names[names.index("load_model", 1):]
     assert str(widget.calls[-1][1][0]) == str(second_model.resolve())
 
     widget.loaded.emit(_raw_caps(["idle"], "Second"))
@@ -265,6 +268,9 @@ def test_load_rejects_bad_magic_before_the_renderer(
     pet.on_status = lambda message, speaking=False: statuses.append(message)
     pet.hide_timer = timer
     pet._is_vrm = lambda: True
+    pet._vrm_import_in_flight = False
+    pet._load_vrm_model_now = app.Pet._load_vrm_model_now.__get__(pet)
+    pet._activate_imported_vrm = app.Pet._activate_imported_vrm.__get__(pet)
 
     bad = tmp_path / "bad.vrm"
     bad.write_bytes(b"NOPE" + b"\x00" * 40)

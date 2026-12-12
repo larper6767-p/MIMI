@@ -211,8 +211,16 @@ def _build_vrm(
         else configured_view
     )
 
+    pixel_ratio = vrm_cfg.get("pixel_ratio")
+    antialias = vrm_cfg.get("antialias")
     try:
-        widget = VrmWidget(parent=parent)
+        widget = VrmWidget(
+            parent=parent,
+            pixel_ratio=(
+                float(pixel_ratio) if pixel_ratio is not None else None
+            ),
+            antialias=bool(antialias) if antialias is not None else None,
+        )
         renderer = VrmRenderer(
             widget=widget,
             model_path=model_path,
@@ -249,6 +257,8 @@ def _build_vrm(
             view_fov=float(camera_cfg.get("fov", DEFAULT_FOV)),
             profiles_dir=cfg.get("vrm_profiles_dir"),
             model_loaded_callback=cfg.get("vrm_model_loaded"),
+            load_progress_callback=cfg.get("vrm_load_progress"),
+            perf_enabled=bool(cfg.get("vrm_perf", False)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")

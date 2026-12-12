@@ -6,10 +6,10 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, hit_test, set_intents, set_mood, set_expression,
-    play_gesture, set_frame, set_fps, set_view, dispose
+    play_gesture, set_frame, set_fps, set_view, set_perf, dispose
 
 JS -> Python events:
-    ready, loaded, error, hit, frame_info, model_bounds
+    ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf
 """
 
 from __future__ import annotations
@@ -208,11 +208,16 @@ _COMMAND_SCHEMA: dict[
 ] = {
     "load_model": (
         {"path": _string},
-        {"url": _string, "profile": _mapping},
+        {
+            "url": _string,
+            "profile": _mapping,
+            "rest_pose": _bone_offsets,
+            "total_bytes": _nonnegative_number,
+        },
     ),
     "hit_test": (
         {"x": _number, "y": _number},
-        {},
+        {"precise": _bool},
     ),
     "set_intents": (
         {},
@@ -244,6 +249,10 @@ _COMMAND_SCHEMA: dict[
     ),
     "set_view": (
         {"yaw": _number, "pitch": _number, "zoom": _number},
+        {},
+    ),
+    "set_perf": (
+        {"enabled": _bool},
         {},
     ),
     "dispose": (
@@ -295,6 +304,14 @@ _EVENT_SCHEMA: dict[
             "height": _nonnegative_number,
         },
         {},
+    ),
+    "load_progress": (
+        {"loaded": _nonnegative_number},
+        {"total": _nonnegative_number, "percent": _ratio},
+    ),
+    "perf": (
+        {"name": _string},
+        {"data": _mapping},
     ),
 }
 
