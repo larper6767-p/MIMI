@@ -34,6 +34,89 @@ let autoBlinkEnabled = true;
 let calibrationState = null;
 let lastHit = null;
 
+// Step 15b performance counters.  Disabled by default; toggled by the tray's
+// View > Show performance action or EVELYN_VRM_PERF=1.  Counters are flushed
+// once a second as a compact `perf` event and as a console line.
+let perfEnabled = false;
+let perfGlInfo = null;
+let perfWindow = emptyPerfWindow();
+
+function emptyPerfWindow() {
+  return {
+    started: performance.now(),
+    frames: 0,
+    applyMs: 0,
+    updateMs: 0,
+    renderMs: 0,
+    boundsCalls: 0,
+    boundsMs: 0,
+    raycastCalls: 0,
+    raycastMs: 0,
+    commands: {},
+  };
+}
+
+function perfInitGl() {
+  if (perfGlInfo || !renderer) return;
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    perfGlInfo = {
+      renderer: ext
+        ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
+        : String(gl.getParameter(gl.RENDERER)),
+      vendor: ext
+        ? String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL))
+        : String(gl.getParameter(gl.VENDOR)),
+      dpr: window.devicePixelRatio,
+      canvas_css: [canvas.clientWidth, canvas.clientHeight],
+      canvas_px: [canvas.width, canvas.height],
+    };
+  } catch (err) {
+    perfGlInfo = { error: String(err && err.message ? err.message : err) };
+  }
+}
+
+function perfLog(kind, data) {
+  if (!perfEnabled) return;
+  console.log('[vrm-perf]', kind, JSON.stringify(data));
+  sendEvent('perf', { kind, data });
+}
+
+function perfCountCommand(type) {
+  if (!perfEnabled) return;
+  perfWindow.commands[type] = (perfWindow.commands[type] || 0) + 1;
+}
+
+function perfFlush(now) {
+  if (!perfEnabled) return;
+  perfInitGl();
+  const windowMs = Math.max(now - perfWindow.started, 1);
+  const frames = Math.max(perfWindow.frames, 1);
+  const commands = {};
+  for (const [type, count] of Object.entries(perfWindow.commands)) {
+    commands[type] = +(count * 1000 / windowMs).toFixed(2);
+  }
+  perfLog('frame', {
+    fps: +(perfWindow.frames * 1000 / windowMs).toFixed(2),
+    frames: perfWindow.frames,
+    apply_pose_ms: +(perfWindow.applyMs / frames).toFixed(3),
+    vrm_update_ms: +(perfWindow.updateMs / frames).toFixed(3),
+    render_ms: +(perfWindow.renderMs / frames).toFixed(3),
+    bounds_calls: perfWindow.boundsCalls,
+    bounds_ms: +perfWindow.boundsMs.toFixed(3),
+    raycast_calls: perfWindow.raycastCalls,
+    raycast_ms: +perfWindow.raycastMs.toFixed(3),
+    commands_per_s: commands,
+    dpr: window.devicePixelRatio,
+    canvas_css: [canvas.clientWidth, canvas.clientHeight],
+    canvas_px: [canvas.width, canvas.height],
+    gl_renderer: perfGlInfo ? perfGlInfo.renderer : '',
+  });
+  perfWindow = emptyPerfWindow();
+  perfWindow.started = now;
+}
+
 function emptyIntentPose() {
   return {
     bones: {},
@@ -397,9 +480,17 @@ function modelWorldBounds(model = vrm) {
 }
 
 function modelScreenBounds() {
-  if (!vrm || !renderer) return null;
+  const perfStart = perfEnabled ? performance.now() : 0;
+  if (perfEnabled) perfWindow.boundsCalls += 1;
+  if (!vrm || !renderer) {
+    if (perfEnabled) perfWindow.boundsMs += performance.now() - perfStart;
+    return null;
+  }
   const box = modelWorldBounds();
-  if (box.isEmpty()) return null;
+  if (box.isEmpty()) {
+    if (perfEnabled) perfWindow.boundsMs += performance.now() - perfStart;
+    return null;
+  }
   camera.updateMatrixWorld(true);
 
   const min = box.min;
@@ -434,7 +525,11 @@ function modelScreenBounds() {
   y0 = Math.max(0, Math.min(height, y0));
   x1 = Math.max(0, Math.min(width, x1));
   y1 = Math.max(0, Math.min(height, y1));
-  if (x1 <= x0 || y1 <= y0) return null;
+  if (x1 <= x0 || y1 <= y0) {
+    if (perfEnabled) perfWindow.boundsMs += performance.now() - perfStart;
+    return null;
+  }
+  if (perfEnabled) perfWindow.boundsMs += performance.now() - perfStart;
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
@@ -462,9 +557,12 @@ function nearestHumanoidBone(point) {
 }
 
 function raycastAt(screenX, screenY) {
+  const perfStart = perfEnabled ? performance.now() : 0;
+  if (perfEnabled) perfWindow.raycastCalls += 1;
   const x = Number(screenX);
   const y = Number(screenY);
   if (!vrm || !renderer || !Number.isFinite(x) || !Number.isFinite(y)) {
+    if (perfEnabled) perfWindow.raycastMs += performance.now() - perfStart;
     return null;
   }
   const width = Math.max(1, window.innerWidth);
@@ -500,6 +598,7 @@ function raycastAt(screenX, screenY) {
   lastHit = data;
   window.vrmLastHit = data;
   sendEvent('hit', data);
+  if (perfEnabled) perfWindow.raycastMs += performance.now() - perfStart;
   return data;
 }
 
@@ -612,6 +711,7 @@ function loadModel(command) {
     reportError('Cannot load a model because WebGL is unavailable.');
     return;
   }
+  const loadStarted = performance.now();
   disposeModel();
   const rawPath = command.url || command.path || '';
   modelUrl = resolveModelUrl(rawPath);
@@ -624,6 +724,7 @@ function loadModel(command) {
   loader.load(
     modelUrl,
     (gltf) => {
+      const parsedAt = performance.now();
       const loaded = gltf.userData.vrm;
       if (!loaded) {
         reportError('The file loaded but contains no VRM data.', modelUrl);
@@ -643,6 +744,7 @@ function loadModel(command) {
       vrm.scene.traverse((object) => {
         object.frustumCulled = false;
       });
+      const preparedAt = performance.now();
       scene.add(vrm.scene);
       const saved = command.profile && command.profile.calibration
         ? command.profile.calibration
@@ -650,16 +752,35 @@ function loadModel(command) {
       const calibration = frameModel(vrm, saved);
       const capabilities = modelCapabilities(vrm);
       capabilities.calibration = calibration;
+      renderer.render(scene, camera);
+      const renderedAt = performance.now();
+      if (perfEnabled) {
+        perfInitGl();
+        perfLog('load', {
+          fetch_parse_ms: +(parsedAt - loadStarted).toFixed(2),
+          prepare_ms: +(preparedAt - parsedAt).toFixed(2),
+          frame_and_upload_ms: +(renderedAt - preparedAt).toFixed(2),
+          time_to_visible_ms: +(renderedAt - loadStarted).toFixed(2),
+          shader_programs: renderer.info.programs
+            ? renderer.info.programs.length
+            : 0,
+          url: modelUrl,
+        });
+      }
       sendEvent('loaded', { capabilities });
       requestAnimationFrame(reportModelBounds);
     },
     (event) => {
-      if (event && event.total) {
-        console.debug(
-          '[vrm] loading',
-          Math.round(100 * event.loaded / event.total),
-          '%',
-        );
+      if (!event) return;
+      const total = Number(event.total) || 0;
+      const loaded = Number(event.loaded) || 0;
+      const percent = total > 0 ? Math.max(0, Math.min(1, loaded / total)) : null;
+      sendEvent('load_progress', {
+        loaded,
+        ...(total > 0 ? { total, percent } : {}),
+      });
+      if (total > 0) {
+        console.debug('[vrm] loading', Math.round(percent * 100), '%');
       }
     },
     (error) => {
@@ -786,6 +907,7 @@ function handleCommand(raw) {
     reportError('Command is missing its type.');
     return;
   }
+  perfCountCommand(command.type);
 
   switch (command.type) {
     case 'load_model':
@@ -829,6 +951,20 @@ function handleCommand(raw) {
       setView(command.yaw, command.pitch, command.zoom);
       requestAnimationFrame(reportModelBounds);
       break;
+    case 'set_perf':
+      perfEnabled = Boolean(command.enabled);
+      perfWindow = emptyPerfWindow();
+      if (perfEnabled) {
+        perfInitGl();
+        perfLog('enabled', {
+          dpr: window.devicePixelRatio,
+          canvas_css: [canvas.clientWidth, canvas.clientHeight],
+          canvas_px: [canvas.width, canvas.height],
+          gl_renderer: perfGlInfo ? perfGlInfo.renderer : '',
+          gl_vendor: perfGlInfo ? perfGlInfo.vendor : '',
+        });
+      }
+      break;
     case 'dispose':
       disposeModel();
       break;
@@ -846,9 +982,19 @@ function animate(now) {
 
   const dt = Math.min((now - lastFrameAt) / 1000.0, 0.1);
   lastFrameAt = now;
+  const poseStart = perfEnabled ? performance.now() : 0;
   applyPoseFrame();
+  const poseEnd = perfEnabled ? performance.now() : 0;
   if (vrm) vrm.update(dt);
+  const updateEnd = perfEnabled ? performance.now() : 0;
   renderer.render(scene, camera);
+  const renderEnd = perfEnabled ? performance.now() : 0;
+  if (perfEnabled) {
+    perfWindow.frames += 1;
+    perfWindow.applyMs += poseEnd - poseStart;
+    perfWindow.updateMs += updateEnd - poseEnd;
+    perfWindow.renderMs += renderEnd - updateEnd;
+  }
 
   frames += 1;
   if (now - lastInfoAt >= 1000) {
@@ -860,6 +1006,7 @@ function animate(now) {
       width: window.innerWidth,
       height: window.innerHeight,
     });
+    perfFlush(now);
     reportModelBounds();
     frames = 0;
     lastInfoAt = now;

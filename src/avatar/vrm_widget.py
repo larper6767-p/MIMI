@@ -65,6 +65,8 @@ class VrmWidget(QWebEngineView):
     hit = Signal(str, dict)
     frame_info = Signal(dict)
     model_bounds = Signal(dict)
+    load_progress = Signal(dict)
+    perf = Signal(dict)
     protocol_error = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -192,6 +194,10 @@ class VrmWidget(QWebEngineView):
     def set_fps(self, fps: int) -> None:
         self._send(Command.create("set_fps", fps=int(fps)))
 
+    def set_perf(self, enabled: bool) -> None:
+        """Enable/disable the page's performance counters and logging."""
+        self._send(Command.create("set_perf", enabled=bool(enabled)))
+
     def set_view(self, yaw: float, pitch: float, zoom: float) -> None:
         """Orbit the camera around the model (Step 12c)."""
         self._send(
@@ -285,6 +291,10 @@ class VrmWidget(QWebEngineView):
             self.frame_info.emit(dict(event.payload))
         elif event.kind == "model_bounds":
             self.model_bounds.emit(dict(event.payload))
+        elif event.kind == "load_progress":
+            self.load_progress.emit(dict(event.payload))
+        elif event.kind == "perf":
+            self.perf.emit(dict(event.payload))
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()

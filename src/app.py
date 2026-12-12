@@ -9,6 +9,7 @@ Run:
     python src/app.py --hotkey f9 --size 400
     python src/app.py --art characters/marin --config-dir config
 """
+import os
 import re
 import sys
 import json
@@ -1198,6 +1199,8 @@ class Pet(QWidget):
         # VRM orbit view (persisted in pet_state.json, never in avatar.json).
         self._vrm_view = self._load_vrm_view()
         self._vrm_turntable = False
+        self._vrm_loading_title = "model"
+        self._vrm_perf_enabled = os.environ.get("EVELYN_VRM_PERF", "").strip() == "1"
         self._orbiting = False
         self._orbit_press_cursor = QPoint()
         self._orbit_start_view = self._vrm_view
@@ -1297,6 +1300,8 @@ class Pet(QWidget):
             "root": ROOT,
             "vrm_profiles_dir": DEFAULT_PROFILES_DIR,
             "vrm_model_loaded": self._on_vrm_model_loaded,
+            "vrm_load_progress": self._on_vrm_load_progress,
+            "vrm_perf": os.environ.get("EVELYN_VRM_PERF", "").strip() == "1",
             "idle_enabled": self._idle_enabled,
             "max_simultaneous_fx": body_actions().max_simultaneous_fx,
             "behavior_state": self.behavior_state,
@@ -1734,6 +1739,7 @@ class Pet(QWidget):
             return False
 
         title = imported.file.title or imported.model_path.name
+        self._vrm_loading_title = title
         self.mood = "idle"
         self.on_status(f"Loading model: {title}", False)
         self.hide_timer.start(8000)
@@ -1811,6 +1817,26 @@ class Pet(QWidget):
             )
         self.on_status(message, False)
         self.hide_timer.start(max(5000, min(20000, 240 * len(message))))
+
+    def _on_vrm_load_progress(self, percent: float) -> None:
+        """Show loader progress in the status bubble during a VRM load."""
+        try:
+            pct = max(0, min(100, int(round(float(percent)))))
+        except (TypeError, ValueError):
+            return
+        self.on_status(
+            f"Loading model: {self._vrm_loading_title}... {pct}%", False
+        )
+        self.hide_timer.start(8000)
+
+    def set_vrm_perf(self, enabled: bool) -> None:
+        """Toggle the VRM page's performance counters (tray View menu)."""
+        self._vrm_perf_enabled = bool(enabled)
+        setter = getattr(self.face, "set_vrm_perf", None)
+        if callable(setter):
+            setter(self._vrm_perf_enabled)
+        logger.info("[vrm] performance logging %s",
+                    "enabled" if self._vrm_perf_enabled else "disabled")
 
     @staticmethod
     def _vrm_drop_paths(mime) -> list[str]:
@@ -3579,6 +3605,11 @@ def main():
         turntable.toggled.connect(pet.set_vrm_turntable)
         view_menu.addAction(turntable)
         pet._vrm_turntable_action = turntable
+        perf_action = QAction("Show performance", checkable=True)
+        perf_action.setChecked(bool(pet._vrm_perf_enabled))
+        perf_action.toggled.connect(pet.set_vrm_perf)
+        view_menu.addAction(perf_action)
+        pet._vrm_perf_action = perf_action
     if pet._is_vrm() and hasattr(pet, "pick_vrm_model"):
         tray_menu.addAction("Load model...", pet.pick_vrm_model)
         recent_menu = tray_menu.addMenu("Recent models")

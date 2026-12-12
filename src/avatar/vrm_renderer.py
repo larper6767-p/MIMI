@@ -268,6 +268,8 @@ class VrmRenderer:
         model_loaded_callback: (
             Callable[..., None] | None
         ) = None,
+        load_progress_callback: Callable[[float], None] | None = None,
+        perf_enabled: bool = False,
         hit_probe_interval: float = 0.1,
     ) -> None:
         self._widget = widget
@@ -308,6 +310,9 @@ class VrmRenderer:
             and not bool(self._profile.get("license_shown"))
         )
         self._model_loaded_callback = model_loaded_callback
+        self._load_progress_callback = load_progress_callback
+        self._perf_enabled = bool(perf_enabled)
+        self._last_progress = -1.0
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
         self._last_probe_at = -1e9
@@ -395,6 +400,18 @@ class VrmRenderer:
                 bounds_signal.connect(self._on_model_bounds)
             except (AttributeError, TypeError):
                 pass
+        progress_signal = getattr(self._widget, "load_progress", None)
+        if progress_signal is not None:
+            try:
+                progress_signal.connect(self._on_load_progress)
+            except (AttributeError, TypeError):
+                pass
+        perf_signal = getattr(self._widget, "perf", None)
+        if perf_signal is not None:
+            try:
+                perf_signal.connect(self._on_perf)
+            except (AttributeError, TypeError):
+                pass
         self._set_mood_target("idle", snap=True)
         self._widget.set_fps(self._fps)
 
@@ -431,11 +448,59 @@ class VrmRenderer:
 
     def _on_ready(self) -> None:
         self._ensure_profile()
+        if self._perf_enabled:
+            try:
+                self._widget.set_perf(True)
+            except (AttributeError, TypeError):
+                pass
         logger.info("[vrm] page ready — loading model: %s", self._model_path)
         try:
             self._send_load_model()
         except Exception as exc:
             logger.error("[vrm] load_model failed: %s", exc)
+
+    def set_vrm_perf(self, enabled: bool) -> None:
+        """Enable/disable VRM performance logging at runtime."""
+        self._perf_enabled = bool(enabled)
+        try:
+            self._widget.set_perf(self._perf_enabled)
+        except (AttributeError, TypeError):
+            pass
+
+    @property
+    def vrm_perf_enabled(self) -> bool:
+        return self._perf_enabled
+
+    def _on_load_progress(self, payload: Mapping[str, Any]) -> None:
+        callback = self._load_progress_callback
+        if callback is None:
+            return
+        try:
+            if payload.get("percent") is not None:
+                percent = float(payload["percent"]) * 100.0
+            else:
+                loaded = float(payload.get("loaded", 0.0))
+                total = float(payload.get("total", 0.0) or 0.0)
+                if total <= 0.0:
+                    return
+                percent = 100.0 * loaded / total
+        except (TypeError, ValueError):
+            return
+        percent = _clamp(percent, 0.0, 100.0)
+        if abs(percent - self._last_progress) < 4.0 and percent < 100.0:
+            return
+        self._last_progress = percent
+        try:
+            callback(percent)
+        except Exception:
+            logger.exception("[vrm] load-progress callback failed")
+
+    def _on_perf(self, payload: Mapping[str, Any]) -> None:
+        if not self._perf_enabled and not logger.isEnabledFor(logging.DEBUG):
+            return
+        kind = str(payload.get("kind", "") or "")
+        data = payload.get("data")
+        logger.info("[vrm-perf] %s %s", kind, dict(data) if isinstance(data, Mapping) else {})
 
     def _on_loaded(self, raw_caps: dict[str, Any]) -> None:
         self._model_id = str(self._model_path)

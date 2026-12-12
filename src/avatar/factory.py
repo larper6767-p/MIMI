@@ -249,6 +249,8 @@ def _build_vrm(
             view_fov=float(camera_cfg.get("fov", DEFAULT_FOV)),
             profiles_dir=cfg.get("vrm_profiles_dir"),
             model_loaded_callback=cfg.get("vrm_model_loaded"),
+            load_progress_callback=cfg.get("vrm_load_progress"),
+            perf_enabled=bool(cfg.get("vrm_perf", False)),
         )
     except Exception:
         logger.exception("VRM renderer init failed; falling back to Live2D")
