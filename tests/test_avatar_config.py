@@ -75,7 +75,7 @@ def test_legacy_flat_is_converted_to_the_nested_shape(tmp_path):
             "scene1_hotkey": "ctrl+s", "scene1_loops": 2,
             "idle_physics_enabled": False,
         },
-        "vrm": {},
+        "vrm": {"click_through": True, "click_through_margin_px": 6},
     }
 
 
@@ -129,7 +129,11 @@ def test_nested_round_trip_fills_defaults_and_keeps_sections(tmp_path):
     assert cfg["live2d"]["scale"] == 3.0
     assert cfg["live2d"]["wink_swap"] is True
     assert cfg["live2d"]["scene1_loops"] == 1
-    assert cfg["vrm"] == {"spring_bone": True}
+    assert cfg["vrm"] == {
+        "spring_bone": True,
+        "click_through": True,
+        "click_through_margin_px": 6,
+    }
     # Saving what was loaded is stable.
     assert normalize_avatar_config(cfg) == cfg
 
@@ -214,7 +218,7 @@ def test_today_live2d_json_normalizes_to_the_pinned_values(tmp_path):
             "scene1_loops": 1,
             "idle_physics_enabled": True,
         },
-        "vrm": {},
+        "vrm": {"click_through": True, "click_through_margin_px": 6},
     }
     assert legacy.read_bytes() == before
     assert not avatar_config_path(tmp_path).exists()

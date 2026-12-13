@@ -50,6 +50,35 @@ let pendingProbe = null;
 let probeTimer = 0;
 const PROBE_DEBOUNCE_MS = 120;
 
+// Step 16h: low-resolution silhouette for Windows click-through.  The model is
+// rendered into a small offscreen target at most ten times a second, the alpha
+// channel is packed into a 1-bit mask, and the host uses it to pass clicks over
+// empty space through to the desktop.  This path never reads back the full-size
+// framebuffer and never raycasts the skinned meshes.
+const SILHOUETTE_MAX_SIDE = 192;
+const SILHOUETTE_MIN_INTERVAL_MS = 100;
+const SILHOUETTE_ALPHA_THRESHOLD = 8;
+let silhouetteTarget = null;
+let silhouettePixels = null;
+let silhouetteWidth = 0;
+let silhouetteHeight = 0;
+let silhouetteLastAt = 0;
+let silhouetteLastKey = '';
+let silhouetteLast = null;
+let silhouetteEnabled = true;
+let silhouetteReadPending = null;
+let silhouetteGeneration = 0;
+let silhouetteStats = {
+  captures: 0,
+  sent: 0,
+  lastMs: 0,
+  totalMs: 0,
+  lastReadbackMs: 0,
+  totalReadbackMs: 0,
+};
+const silhouetteClearColor = new THREE.Color();
+const silhouetteScratchColor = new THREE.Color();
+
 // Step 16: VRMA clips.  Clip data is model-independent and cached by name;
 // AnimationActions/Mixers are rebuilt for each loaded model.
 let animationMixer = null;
@@ -597,6 +626,220 @@ function sendViewState(state = viewState) {
     pan_y: state.panY,
     pan_z: state.panZ,
   });
+}
+
+// Step 16h: silhouette capture ------------------------------------------------
+
+function resetSilhouette() {
+  silhouetteLastKey = '';
+  silhouetteLast = null;
+  silhouetteLastAt = 0;
+  // Keep an in-flight readback promise: its result is discarded by generation,
+  // and starting a second read into the same pixel buffer would race it.
+  silhouetteGeneration += 1;
+}
+
+function silhouetteViewport() {
+  const vw = Math.max(
+    1, Math.floor(canvas.clientWidth || window.innerWidth || 1),
+  );
+  const vh = Math.max(
+    1, Math.floor(canvas.clientHeight || window.innerHeight || 1),
+  );
+  const scale = Math.min(1.0, SILHOUETTE_MAX_SIDE / Math.max(vw, vh));
+  return {
+    vw,
+    vh,
+    w: Math.max(1, Math.round(vw * scale)),
+    h: Math.max(1, Math.round(vh * scale)),
+  };
+}
+
+function ensureSilhouetteTarget(width, height) {
+  if (
+    silhouetteTarget
+    && silhouetteWidth === width
+    && silhouetteHeight === height
+  ) {
+    return;
+  }
+  if (silhouetteTarget) silhouetteTarget.dispose();
+  silhouetteTarget = new THREE.WebGLRenderTarget(width, height, {
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  silhouettePixels = new Uint8Array(width * height * 4);
+  silhouetteWidth = width;
+  silhouetteHeight = height;
+  silhouetteLastKey = '';
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(
+      null, bytes.subarray(i, Math.min(i + chunk, bytes.length)),
+    );
+  }
+  return btoa(binary);
+}
+
+function sendSilhouetteEvent(payload) {
+  // Do not queue these in pendingEvents before the bridge exists: at 10 Hz a
+  // few seconds of loading would otherwise buffer megabytes of bitmaps.  The
+  // next capture re-sends the current state anyway.
+  if (bridge && typeof bridge.receive === 'function') {
+    bridge.receive(JSON.stringify({ type: 'silhouette_mask', ...payload }));
+    return true;
+  }
+  return false;
+}
+
+function finishSilhouetteRead(info) {
+  const readbackMs = performance.now() - info.started;
+  silhouetteStats.lastReadbackMs = readbackMs;
+  silhouetteStats.totalReadbackMs += readbackMs;
+  silhouetteReadPending = null;
+  return processSilhouette(info);
+}
+
+function captureSilhouette(now, force = false) {
+  if (!renderer || !vrm || !silhouetteEnabled) return null;
+  if (silhouetteReadPending) return silhouetteLast;
+  if (!force && now - silhouetteLastAt < SILHOUETTE_MIN_INTERVAL_MS) {
+    return silhouetteLast;
+  }
+  silhouetteLastAt = now;
+  const { vw, vh, w, h } = silhouetteViewport();
+  ensureSilhouetteTarget(w, h);
+
+  const info = { w, h, vw, vh, generation: silhouetteGeneration, started: 0 };
+  const previousTarget = renderer.getRenderTarget();
+  const previousAlpha = renderer.getClearAlpha();
+  renderer.getClearColor(silhouetteClearColor);
+  const previousAutoClear = renderer.autoClear;
+  const previousScissor = renderer.getScissorTest();
+  const started = performance.now();
+  info.started = started;
+  try {
+    renderer.setRenderTarget(silhouetteTarget);
+    renderer.setClearColor(silhouetteScratchColor.setRGB(0, 0, 0), 0);
+    renderer.autoClear = true;
+    renderer.setScissorTest(false);
+    renderer.render(scene, camera);
+  } catch (err) {
+    console.warn('[vrm] silhouette capture failed', err);
+    return silhouetteLast;
+  } finally {
+    renderer.setRenderTarget(previousTarget);
+    renderer.setClearColor(silhouetteClearColor, previousAlpha);
+    renderer.autoClear = previousAutoClear;
+    renderer.setScissorTest(previousScissor);
+  }
+  silhouetteStats.captures += 1;
+  silhouetteStats.lastMs = performance.now() - started;
+  silhouetteStats.totalMs += silhouetteStats.lastMs;
+
+  // Prefer the PBO/fence path: a synchronous glReadPixels on the main thread
+  // stalls the whole page until the GPU finishes.  Three's async helper falls
+  // back internally when the driver lacks the extensions.
+  if (typeof renderer.readRenderTargetPixelsAsync === 'function') {
+    silhouetteReadPending = renderer.readRenderTargetPixelsAsync(
+      silhouetteTarget, 0, 0, w, h, silhouettePixels,
+    ).then(
+      () => finishSilhouetteRead(info),
+      (err) => {
+        silhouetteReadPending = null;
+        console.warn('[vrm] silhouette async readback failed', err);
+        return silhouetteLast;
+      },
+    );
+    return silhouetteLast;
+  }
+
+  try {
+    renderer.readRenderTargetPixels(
+      silhouetteTarget, 0, 0, w, h, silhouettePixels,
+    );
+  } catch (err) {
+    console.warn('[vrm] silhouette readback failed', err);
+    return silhouetteLast;
+  }
+  return finishSilhouetteRead(info);
+}
+
+function processSilhouette(info) {
+  if (info.generation !== silhouetteGeneration) return silhouetteLast;
+  const { w, h, vw, vh } = info;
+  // WebGL's readback starts at the bottom-left; pack top-down so row 0 is the
+  // top of the window for the Python/Qt point test.
+  const total = w * h;
+  const bytes = new Uint8Array(Math.ceil(total / 8));
+  let count = 0;
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y += 1) {
+    const sourceRow = (h - 1 - y) * w * 4;
+    for (let x = 0; x < w; x += 1) {
+      if (silhouettePixels[sourceRow + x * 4 + 3] < SILHOUETTE_ALPHA_THRESHOLD) {
+        continue;
+      }
+      const index = y * w + x;
+      bytes[index >> 3] |= 1 << (7 - (index & 7));
+      count += 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i += 1) {
+    hash ^= bytes[i];
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  const hashText = hash.toString(16);
+  const key = `${w}x${h}:${vw}x${vh}:${hashText}`;
+  if (key !== silhouetteLastKey) {
+    const bits = bytesToBase64(bytes);
+    silhouetteLast = {
+      width: w,
+      height: h,
+      viewport_width: vw,
+      viewport_height: vh,
+      coverage: total ? count / total : 0,
+      hash: hashText,
+      bbox: count ? [minX, minY, maxX, maxY] : null,
+      bits,
+    };
+    const sent = sendSilhouetteEvent({
+      width: w,
+      height: h,
+      bits,
+      viewport_width: vw,
+      viewport_height: vh,
+      coverage: silhouetteLast.coverage,
+      hash: hashText,
+    });
+    if (sent) {
+      silhouetteLastKey = key;
+      silhouetteStats.sent += 1;
+    }
+  }
+  return silhouetteLast;
+}
+
+function setSilhouetteEnabled(enabled) {
+  silhouetteEnabled = Boolean(enabled);
+  if (!silhouetteEnabled) {
+    resetSilhouette();
+  }
 }
 
 // Step 16c: cheap zoom-to-cursor.  We project a small set of humanoid bones
@@ -1192,6 +1435,7 @@ function setIntentPose(pose) {
 }
 
 function disposeModel() {
+  resetSilhouette();
   if (!vrm) return;
   pendingProbe = null;
   if (probeTimer) clearTimeout(probeTimer);
@@ -1927,6 +2171,7 @@ function animate(now) {
   const updateEnd = perfEnabled ? performance.now() : 0;
   renderer.render(scene, camera);
   const renderEnd = perfEnabled ? performance.now() : 0;
+  if (vrm) captureSilhouette(now);
   if (perfEnabled) {
     perfWindow.frames += 1;
     perfWindow.applyMs += poseEnd - poseStart;
@@ -1987,6 +2232,21 @@ window.vrmClipState = () => ({
   loaded: [...clipAnimations.keys()],
 });
 window.vrmViewState = () => ({ ...viewState });
+window.vrmSilhouette = () => (silhouetteLast ? { ...silhouetteLast } : null);
+window.vrmSilhouetteCapture = (force = true) => {
+  const result = captureSilhouette(performance.now(), force !== false);
+  return silhouetteReadPending || result;
+};
+window.vrmSilhouetteStats = () => ({
+  ...silhouetteStats,
+  averageMs: silhouetteStats.captures
+    ? silhouetteStats.totalMs / silhouetteStats.captures
+    : 0,
+  averageReadbackMs: silhouetteStats.captures
+    ? silhouetteStats.totalReadbackMs / silhouetteStats.captures
+    : 0,
+});
+window.vrmSetSilhouetteEnabled = setSilhouetteEnabled;
 window.vrmHeadAngles = () => headAnglesRelativeToChest();
 window.vrmHandPose = () => JSON.parse(JSON.stringify(handPoseTarget));
 window.vrmArmAngles = () => {

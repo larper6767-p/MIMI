@@ -40,7 +40,7 @@ import keyboard
 from PySide6.QtCore import (
     Qt, QTimer, QPoint, QRect, QEvent, QObject, QRunnable, QThreadPool, Signal,
 )
-from PySide6.QtGui import QIcon, QGuiApplication, QWheelEvent, QRegion
+from PySide6.QtGui import QIcon, QGuiApplication, QCursor, QWheelEvent, QRegion
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QSystemTrayIcon, QMenu,
@@ -61,6 +61,13 @@ from body_tags import (
 # Qt-facing building blocks (art, signal bus, widgets, background helpers).
 from gui import art as _ui_art
 from gui.bus import Bus
+from gui.click_through import (
+    POLL_MS,
+    ClickThroughController,
+    apply_click_through,
+    click_through_supported,
+    rect_union_contains,
+)
 from gui.runtime import ProactiveTimer, WakeWordThread
 from gui.widgets import (
     BubbleTail, FaceLabel, StatusIndicator, TouchZoneOverlay, TypingIndicator,
@@ -226,6 +233,13 @@ _CFG_LIVE2D = _live2d_cfg["live2d"]
 _CFG_VRM = _live2d_cfg.get("vrm", {}) or {}
 _CFG_VRM_CAMERA = _CFG_VRM.get("camera", {}) or {}
 _FACE_RENDERER = _live2d_cfg["renderer"]   # "live2d" | "vrm" | "sprite"
+
+# Step 16h: click-through defaults.  Runtime changes come from the tray View
+# menu and are written back to avatar.json.
+_CLICK_THROUGH_DEFAULT = bool(_CFG_VRM.get("click_through", True))
+_CLICK_THROUGH_MARGIN_PX = max(
+    0.0, float(_CFG_VRM.get("click_through_margin_px", 6) or 0.0)
+)
 
 
 def _default_vrm_view() -> VrmView:
@@ -1254,6 +1268,18 @@ class Pet(QWidget):
             self, singleShot=True, interval=16, timeout=self._flush_vrm_view
         )
 
+        # Step 16h: VRM click-through.  The page sends a low-res silhouette; a
+        # cursor poll decides whether this window should swallow the click or
+        # let it reach the desktop.  Only VRM mode starts the timer (below).
+        self._click_through_enabled = _CLICK_THROUGH_DEFAULT
+        self._click_through_margin_px = _CLICK_THROUGH_MARGIN_PX
+        self._silhouette = None
+        self._click_through_active = False
+        self._click_through_controller = ClickThroughController()
+        self._click_through_timer = QTimer(
+            self, interval=POLL_MS, timeout=self._tick_click_through
+        )
+
         # Persisted idle-loop override.  Loaded from pet_state.json FIRST so it
         # wins over the config default (config cannot re-clobber a user toggle).
         self._idle_enabled = self._load_idle_override(default=bool(_CFG_COMMON.get("idle_loop", True)))
@@ -1369,6 +1395,15 @@ class Pet(QWidget):
 
         if self.face is None:
             self.face = FaceLabel(self)
+
+        if self._is_vrm():
+            silhouette_signal = getattr(
+                self._face_widget(), "silhouette_mask", None
+            )
+            if silhouette_signal is not None:
+                silhouette_signal.connect(self._on_silhouette_mask)
+            if click_through_supported():
+                self._click_through_timer.start()
 
         self.mood        = "idle"
         self.mouth_open  = False
@@ -2039,6 +2074,137 @@ class Pet(QWidget):
         else:
             self._turntable_timer.stop()
             self._save_state_debounced()
+
+    # ── Step 16h: VRM click-through ──────────────────────────────────────────
+
+    def _on_silhouette_mask(self, mask) -> None:
+        """Adopt a fresh silhouette (or None while the page has no model)."""
+        self._silhouette = mask
+        if mask is None:
+            self._click_through_controller.reset()
+            self._set_click_through_state(False)
+            return
+        # Re-evaluate now rather than waiting up to one poll interval, so a
+        # click immediately after the model moves or loads is still hers.
+        self._tick_click_through()
+
+    def _click_through_ui_rects(self) -> list[tuple[float, float, float, float]]:
+        """Visible chrome and resize handles that must stay interactive."""
+        rects: list[tuple[float, float, float, float]] = []
+        widgets = (
+            self.bubble,
+            self.input_bubble,
+            self.typing_label,
+            self.status_indicator,
+            getattr(self, "_bubble_tail", None),
+        )
+        for widget in widgets:
+            if widget is None or not widget.isVisible():
+                continue
+            pos = widget.mapTo(self, QPoint(0, 0))
+            rects.append(
+                (float(pos.x()), float(pos.y()),
+                 float(widget.width()), float(widget.height()))
+            )
+        face = self._face_widget()
+        if face is not None:
+            # Invisible resize strips just outside the face square.  They are
+            # empty pixels, but dropping them would remove the only resize
+            # affordance the pet has ever had.
+            band = float(self._RESIZE_BAND)
+            height = float(self._face_height_px)
+            rects.append((float(face.x()) - band, float(face.y()),
+                          band, height))
+            rects.append((float(face.x()) + height, float(face.y()),
+                          band, height))
+        return rects
+
+    def _tick_click_through(self) -> None:
+        """One cursor-poll sample for the click-through policy."""
+        if (
+            not self._click_through_enabled
+            or not self._is_vrm()
+            or not click_through_supported()
+            or not self.isVisible()
+        ):
+            self._click_through_controller.reset()
+            self._set_click_through_state(False)
+            return
+
+        global_pos = QCursor.pos()
+        local = self.mapFromGlobal(global_pos)
+        inside = self.rect().contains(local)
+        mask = self._silhouette
+        face = self._face_widget()
+        over_body = False
+        if mask is not None and face is not None:
+            face_local = face.mapFromGlobal(global_pos)
+            if face.rect().contains(face_local):
+                over_body = mask.contains(
+                    face_local.x(),
+                    face_local.y(),
+                    self._click_through_margin_px,
+                )
+        over_ui = inside and rect_union_contains(
+            self._click_through_ui_rects(), local.x(), local.y()
+        )
+        transparent = self._click_through_controller.update(
+            now=time.monotonic(),
+            inside=inside,
+            over_ui=bool(over_ui),
+            over_body=bool(over_body),
+            buttons_down=QApplication.mouseButtons() != Qt.NoButton,
+            enabled=True,
+            mask_available=mask is not None and not mask.empty,
+        )
+        self._set_click_through_state(transparent)
+
+    def _set_click_through_state(self, transparent: bool) -> None:
+        transparent = bool(transparent)
+        if transparent == self._click_through_active:
+            return
+        if not transparent:
+            apply_click_through(self, False)
+            self._click_through_active = False
+        elif apply_click_through(self, True):
+            self._click_through_active = True
+        else:
+            # The native handle is not ready (or the platform does not support
+            # it): stay interactive and retry on the next sample.
+            self._click_through_controller.reset()
+            return
+        self._click_through_timer.setInterval(
+            self._click_through_controller.poll_interval_ms()
+        )
+        logger.debug(
+            "[vrm] click-through %s", "on" if transparent else "off"
+        )
+
+    def set_vrm_click_through(
+        self, enabled: bool, *, persist: bool = False
+    ) -> None:
+        """Enable/disable empty-space click-through (tray View menu)."""
+        enabled = bool(enabled)
+        self._click_through_enabled = enabled
+        if not enabled:
+            self._click_through_controller.reset()
+            self._set_click_through_state(False)
+        if persist:
+            try:
+                raw = load_avatar_config(CONFIG_DIR)
+                vrm = raw.get("vrm")
+                if not isinstance(vrm, dict):
+                    vrm = {}
+                vrm["click_through"] = enabled
+                raw["vrm"] = vrm
+                write_avatar_config(CONFIG_DIR, raw)
+            except Exception as exc:  # noqa: BLE001 - preference is non-fatal
+                logger.warning(
+                    "[vrm] could not persist click-through: %s", exc
+                )
+        logger.info(
+            "[vrm] click-through %s", "enabled" if enabled else "disabled"
+        )
 
     def _turntable_step(self) -> None:
         if not self._is_vrm():
@@ -3852,6 +4018,13 @@ def main():
         perf_action.toggled.connect(pet.set_vrm_perf)
         view_menu.addAction(perf_action)
         pet._vrm_perf_action = perf_action
+        click_action = QAction("Click-through", checkable=True)
+        click_action.setChecked(bool(pet._click_through_enabled))
+        click_action.toggled.connect(
+            lambda on: pet.set_vrm_click_through(on, persist=True)
+        )
+        view_menu.addAction(click_action)
+        pet._vrm_click_through_action = click_action
     if pet._is_vrm() and hasattr(pet, "pick_vrm_model"):
         tray_menu.addAction("Load model...", pet.pick_vrm_model)
         recent_menu = tray_menu.addMenu("Recent models")

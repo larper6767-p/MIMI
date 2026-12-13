@@ -5,6 +5,29 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16h: click-through around her
+
+In VRM mode the empty space around Evelyn now belongs to the desktop: clicks
+there reach whatever is behind her, while her body, bubble, input box, status
+pill, and resize strips stay interactive.
+
+- The page renders her into a small offscreen target (<= 192 px on the long
+  side) at most ten times a second, packs the alpha coverage into a 1-bit
+  bitmask, and sends it as the new `silhouette_mask` event (MSB-first,
+  top-down, base64).  Identical frames are dropped by hash.  The GPU readback
+  uses three's async PBO path when available, so it never stalls a frame.
+- The Windows side polls the global cursor at ~30 Hz and toggles
+  `WS_EX_TRANSPARENT` (never the window shape): 1.6 us per point test versus
+  ~5 ms to rebuild a `QRegion` from the bitmap.  A 120 ms debounce before going
+  transparent and an immediate switch back mean the first hover click is never
+  lost; a press that began on her latches the window interactive until release.
+- Cursor gaze already polls `QCursor.pos()`, so it keeps working while the
+  window is pass-through.
+- `vrm.click_through` (default true) and `vrm.click_through_margin_px`
+  (default 6) live in `config/avatar.json`; the tray View menu has a
+  "Click-through" toggle that writes the setting back.  Live2D and sprite modes
+  are unchanged.
+
 ## 2026-12 - VRM Phase 2, Step 16e: arm and hand gestures
 
 Evelyn now uses real arms and hands, with finger poses and gestures tied to what

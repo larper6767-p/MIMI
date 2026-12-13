@@ -476,6 +476,27 @@ Step 16c VRM view controls and head-yaw diagnosis:
   0 long tasks, 0 bounds recomputes, apply ~0.08 ms, `vrm.update` ~0.5 ms,
   render ~0.9 ms per frame.
 
+Step 16h VRM click-through:
+
+- `web/vrm/avatar.js` renders the scene into a `WebGLRenderTarget` of at most
+  192 px on the long side, at most every 100 ms, reads the alpha channel back
+  with `readRenderTargetPixelsAsync` when the driver supports it, flips WebGL's
+  bottom-up rows to top-down, packs 1 bit per pixel (MSB first) and emits
+  `silhouette_mask` (`width`, `height`, `bits` base64, `viewport_width`,
+  `viewport_height`, optional `coverage`/`hash`).  `avatar/vrm_protocol.py`
+  validates it (including that the byte count covers width x height) and
+  `avatar/silhouette.py` decodes, dilates, and point-tests it in window pixels.
+- `gui/click_through.py` owns the policy: a pure debounced state machine plus
+  the `WS_EX_TRANSPARENT` helper (`SetWindowLongPtrW` + `SetWindowPos` with
+  `SWP_FRAMECHANGED | SWP_NOACTIVATE`).  `app.Pet` polls `QCursor.pos()` at
+  ~30 Hz, treats the silhouette plus visible chrome and the resize strips as
+  interactive, latches while a mouse button is held, and reads
+  `vrm.click_through` / `vrm.click_through_margin_px` from `avatar.json`.
+- The alternative `QWidget.setMask(QRegion)` path was measured with
+  `tools/debug/bench_click_through.py`: ~5 ms per region rebuild (343 row
+  runs) versus 1.6 us per polled point test.  It also changes the window shape
+  on every pose change, which risks clipping/flicker, so the poll was chosen.
+
 Step 16d VRM lip sync:
 
 - `avatar/vrm_lipsync.py` is the VRM-only mouth shaper; the shared Live2D

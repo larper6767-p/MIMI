@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import math
 import subprocess
 import sys
@@ -254,6 +255,67 @@ def test_intent_pose_is_validated() -> None:
 def test_hit_position_must_be_three_numbers() -> None:
     with pytest.raises(ProtocolError, match="exactly three"):
         Event.create("hit", bone="head", position=[1, 2])
+
+
+def test_silhouette_mask_event_validates_and_round_trips() -> None:
+    # 3x2 = 6 pixels -> one byte: bits 1,0,0,1,0,1 -> 0b10010100
+    bits = base64.b64encode(bytes([0b10010100])).decode("ascii")
+    event = Event.create(
+        "silhouette_mask",
+        width=3,
+        height=2,
+        bits=bits,
+        viewport_width=300.0,
+        viewport_height=200.0,
+        coverage=0.5,
+        hash="deadbeef",
+    )
+    assert parse_event(event.to_json()) == event
+    assert event.payload["bits"] == bits
+
+    # Optional fields may be omitted.
+    minimal = Event.create(
+        "silhouette_mask",
+        width=3,
+        height=2,
+        bits=bits,
+        viewport_width=300.0,
+        viewport_height=200.0,
+    )
+    assert parse_event(minimal.to_json()) == minimal
+
+
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        ({"width": 0, "height": 2, "bits": "gA=="}, "width"),
+        ({"width": 3, "height": 2, "bits": "not base64!"}, "base64"),
+        ({"width": 8, "height": 8, "bits": "gA=="}, "do not cover"),
+        ({"width": 3, "height": 2, "bits": "gA==", "coverage": 1.5}, "coverage"),
+    ],
+)
+def test_silhouette_mask_rejects_bad_payloads(payload, match) -> None:
+    data = {
+        "width": 3,
+        "height": 2,
+        "bits": "gA==",
+        "viewport_width": 300.0,
+        "viewport_height": 200.0,
+        **payload,
+    }
+    with pytest.raises(ProtocolError, match=match):
+        Event.create("silhouette_mask", **data)
+
+
+def test_silhouette_mask_requires_the_viewport() -> None:
+    with pytest.raises(ProtocolError, match="viewport_width"):
+        Event.create(
+            "silhouette_mask",
+            width=3,
+            height=2,
+            bits="gA==",
+            viewport_height=200.0,
+        )
 
 
 def test_direct_construction_validates_too() -> None:

@@ -75,7 +75,11 @@ DEFAULT_AVATAR_CONFIG: dict[str, Any] = {
         "scene1_loops": 1,
         "idle_physics_enabled": True,
     },
-    "vrm": {},
+    "vrm": {
+        # Step 16h: empty space around the VRM passes clicks to the desktop.
+        "click_through": True,
+        "click_through_margin_px": 6,
+    },
 }
 
 __all__ = [

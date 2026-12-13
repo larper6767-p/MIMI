@@ -54,6 +54,8 @@
     "idle_physics_enabled": true
   },
   "vrm": {
+    "click_through": true,
+    "click_through_margin_px": 6,
     "camera": {
       "yaw": 11.0,
       "pitch": 3.0,
