@@ -1192,6 +1192,7 @@ function setIntentPose(pose) {
 }
 
 function disposeModel() {
+  expressionConflictCache = {};
   if (!vrm) return;
   pendingProbe = null;
   if (probeTimer) clearTimeout(probeTimer);
@@ -1316,6 +1317,8 @@ function loadModel(command) {
       modelCenter.copy(framing.center);
       modelBoundsCache = preciseBox;
       scene.add(vrm.scene);
+      expressionOverridePolicy = normalizeExpressionOverrides();
+      expressionConflictCache = measureExpressionConflicts();
       applyAutoBlink(intentPose.auto_blink);
       applyView();
       renderer.render(scene, camera);
@@ -1343,6 +1346,8 @@ function loadModel(command) {
       }
       const capabilities = modelCapabilities(vrm);
       capabilities.calibration = calibrationState;
+      capabilities.expressionConflicts = expressionConflictCache;
+      capabilities.expressionOverridePolicy = expressionOverridePolicy;
       sendEvent('loaded', { capabilities });
       requestAnimationFrame(reportModelBounds);
     },
@@ -1414,6 +1419,137 @@ function applyRestPose(bones) {
   restPose = normalizeRestPose(bones);
   const applied = applyRestPoseToModel(vrm, restPose);
   console.log('[vrm] rest pose stored:', applied, 'bones');
+}
+
+// Step 16i: expression conflicts.  VRoid presets are combined morphs (for
+// example Fcl_ALL_Joy contains eye-close and mouth-open shapes), so comparing
+// morph *names* with blink/visemes misses the real conflict.  Instead, project
+// each expression's morph deltas onto the blink and aa reference fields: 1.0
+// means "as much eye closure as a full blink" or "as much mouth opening as a
+// full aa".  This is measured from the loaded model, never a hard-coded name.
+let expressionConflictCache = {};
+let expressionOverridePolicy = { normalized: 0, expressions: [] };
+
+function buildMorphReference(names) {
+  const refs = new Map();
+  const manager = vrm && vrm.expressionManager;
+  if (!manager) return refs;
+  for (const name of names) {
+    const e = manager.getExpression(name);
+    if (!e) continue;
+    for (const bind of e.binds) {
+      if (!Array.isArray(bind.primitives) || typeof bind.index !== 'number') {
+        continue;
+      }
+      for (const mesh of bind.primitives) {
+        const attr = (mesh.geometry.morphAttributes.position || [])[bind.index];
+        if (!attr) continue;
+        let entry = refs.get(mesh.uuid);
+        if (!entry) {
+          entry = { mesh, vectors: new Float32Array(attr.count * 3) };
+          refs.set(mesh.uuid, entry);
+        }
+        for (let v = 0; v < attr.count; v += 1) {
+          entry.vectors[v * 3] += attr.getX(v) * bind.weight;
+          entry.vectors[v * 3 + 1] += attr.getY(v) * bind.weight;
+          entry.vectors[v * 3 + 2] += attr.getZ(v) * bind.weight;
+        }
+      }
+    }
+  }
+  return refs;
+}
+
+function projectionRatio(mesh, index, weight, refs) {
+  const entry = refs.get(mesh.uuid);
+  if (!entry) return 0;
+  const attr = (mesh.geometry.morphAttributes.position || [])[index];
+  if (!attr) return 0;
+  let numerator = 0;
+  let denominator = 0;
+  for (let v = 0; v < attr.count; v += 1) {
+    const rx = entry.vectors[v * 3];
+    const ry = entry.vectors[v * 3 + 1];
+    const rz = entry.vectors[v * 3 + 2];
+    if (!rx && !ry && !rz) continue;
+    numerator += weight * (attr.getX(v) * rx + attr.getY(v) * ry + attr.getZ(v) * rz);
+    denominator += rx * rx + ry * ry + rz * rz;
+  }
+  return denominator ? numerator / denominator : 0;
+}
+
+function measureExpressionConflicts() {
+  const manager = vrm && vrm.expressionManager;
+  if (!manager) return {};
+  const blinkRefs = buildMorphReference(['blink']);
+  const mouthRefs = buildMorphReference(['aa']);
+  const out = {};
+  for (const e of manager.expressions) {
+    let eye = 0;
+    let mouth = 0;
+    for (const bind of e.binds) {
+      if (!Array.isArray(bind.primitives) || typeof bind.index !== 'number') {
+        continue;
+      }
+      for (const mesh of bind.primitives) {
+        eye = Math.max(eye, projectionRatio(mesh, bind.index, bind.weight, blinkRefs));
+        mouth = Math.max(mouth, projectionRatio(mesh, bind.index, bind.weight, mouthRefs));
+      }
+    }
+    out[e.expressionName] = {
+      eye: Math.round(Math.max(0, eye) * 1e4) / 1e4,
+      mouth: Math.round(Math.max(0, mouth) * 1e4) / 1e4,
+    };
+  }
+  return out;
+}
+
+// Blink and the visemes must never be suppressed by another expression.  VRM
+// 1.0 presets can carry overrideBlink/overrideMouth = 'block', which makes
+// three-vrm scale blink/mouth by (1 - weight) - the "eyes closed, mouth pinned"
+// report.  Keep overrideLookAt untouched (gaze is a separate feature).
+function normalizeExpressionOverrides() {
+  const manager = vrm && vrm.expressionManager;
+  if (!manager) return { normalized: 0, expressions: [] };
+  const protectedNames = new Set([
+    'blink', 'blinkLeft', 'blinkRight',
+    'aa', 'ih', 'ou', 'ee', 'oh',
+    'lookLeft', 'lookRight', 'lookUp', 'lookDown',
+  ]);
+  const changed = [];
+  for (const e of manager.expressions) {
+    if (protectedNames.has(e.expressionName)) continue;
+    let touched = false;
+    if (e.overrideBlink !== 'none') {
+      e.overrideBlink = 'none';
+      touched = true;
+    }
+    if (e.overrideMouth !== 'none') {
+      e.overrideMouth = 'none';
+      touched = true;
+    }
+    if (touched) changed.push(e.expressionName);
+  }
+  return { normalized: changed.length, expressions: changed };
+}
+
+function faceState() {
+  const manager = vrm && vrm.expressionManager;
+  if (!manager) return null;
+  let eye = 0;
+  let mouth = 0;
+  for (const e of manager.expressions) {
+    const conflict = expressionConflictCache[e.expressionName];
+    if (!conflict) continue;
+    eye += e.weight * conflict.eye;
+    mouth += e.weight * conflict.mouth;
+  }
+  const closed = Math.max(0, Math.min(1, eye));
+  return {
+    eye_close: closed,
+    eye_open: 1 - closed,
+    mouth_open: Math.max(0, mouth),
+  };
 }
 
 function applyLookAtAndExpressions(clearMissing = true) {
@@ -1974,6 +2110,19 @@ window.vrmCapabilities = () => {
   return capabilities;
 };
 window.vrmCalibration = () => calibrationState;
+window.vrmExpressionConflicts = () => ({ ...expressionConflictCache });
+window.vrmExpressionOverridePolicy = () => ({ ...expressionOverridePolicy });
+window.vrmFaceState = faceState;
+window.vrmApplyFace = (weights) => {
+  const manager = vrm && vrm.expressionManager;
+  if (!manager) return null;
+  manager.resetValues();
+  for (const [name, weight] of Object.entries(weights || {})) {
+    manager.setValue(name, weight);
+  }
+  manager.update();
+  return faceState();
+};
 window.vrmBoneScreenPoint = boneScreenPoint;
 window.vrmArmPoseSnapshot = armPoseSnapshot;
 window.vrmRaycast = raycastAt;

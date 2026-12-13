@@ -5,6 +5,34 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - VRM Phase 2, Step 16i: face-safe moods
+
+Mood expressions no longer close her eyes or pin her mouth open while she
+speaks.
+
+- Measured MIMI2 (and MIMI3/MIMI4, identical): the presets are combined morphs
+  (`happy` -> `Fcl_ALL_Joy`, `surprised` -> `Fcl_ALL_Surprised`), and every
+  override flag is already `none`.  The reported hypothesis about
+  `overrideBlink`/`overrideMouth = block` does not hold on this model; the
+  conflict is inside the combined morph.  At the old weights, `excited` left
+  the eyes 37 % open and the mouth at 2.44x rest, and `joyful`/`love` were
+  similar - with blink fully closed the eyes still reached 0, so blink itself
+  was never blocked.
+- The page now measures each expression's eye/mouth conflict from the real
+  morph deltas and clears blink/mouth overrides on non-blink expressions.
+  `happy` measures 0.63 blink-equivalents of eye closure and 1.65
+  `aa`-equivalents of mouth opening per unit weight.
+- Mood expression weights are capped by an eye-open floor (0.8) and a mouth
+  budget (0.08 speaking, 0.35 idle), with per-mood `speaking_max_weight` caps.
+  For example `joyful`'s happy weight drops from 0.8 to 0.048, giving 0.97 eye
+  openness and 0.08 mood mouth over the lip sync.  Blink and lip sync keep
+  their full range.  The remaining trade-off is that the combined morph cannot
+  be split into a smile-only part, so the mood's facial contribution is subtle
+  while the head/body intents still carry it.
+- `avatar/vrm_moods.py` owns `face_safe_weights()`; the VRM renderer re-derives
+  it every tick and logs when a mood is capped.  Live2D and its goldens are
+  untouched.
+
 ## 2026-12 - Step 16g: voice setup, doctor, dedupe and maintenance
 
 - **Voice id is validated once at startup.** `config/personality.json` shipped

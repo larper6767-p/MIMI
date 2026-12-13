@@ -35,6 +35,8 @@ __all__ = [
     "VrmMoodMap",
     "compose_expression_weights",
     "ease_weights",
+    "expression_conflict_load",
+    "face_safe_weights",
     "load_vrm_moods",
 ]
 
@@ -80,6 +82,9 @@ class MoodSpec:
     name: str
     expressions: dict[str, float] = field(default_factory=dict)
     intents: dict[str, float] = field(default_factory=dict)
+    # Step 16i: hard cap on the expression layer while speaking, on top of the
+    # automatic conflict cap.  1.0 means "only the conflict cap applies".
+    speaking_max_weight: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +94,11 @@ class VrmMoodMap:
     moods: dict[str, MoodSpec]
     source: Path | None = None
     crossfade_k: float = DEFAULT_CROSSFADE_K
+    # Step 16i: mood expressions may never close the eyes below this while a
+    # blink is not active, and may only open the mouth within these budgets.
+    eye_open_floor: float = 0.8
+    speaking_mouth_budget: float = 0.08
+    idle_mouth_budget: float = 0.35
 
     def mood_names(self) -> list[str]:
         return list(self.moods)
@@ -221,11 +231,32 @@ def load_vrm_moods(path: str | Path | None = None) -> VrmMoodMap:
             {"idle": MoodSpec("idle")}, source=source, crossfade_k=crossfade_k
         )
 
+    face_safe = raw.get("face_safe")
+    if not isinstance(face_safe, Mapping):
+        face_safe = {}
+
+    def _unit(key: str, default: float) -> float:
+        try:
+            value = float(face_safe.get(key, default))
+        except (TypeError, ValueError):
+            return default
+        return value if math.isfinite(value) else default
+
+    eye_open_floor = min(0.95, max(0.0, _unit("eye_open_floor", 0.8)))
+    speaking_mouth_budget = max(0.0, _unit("speaking_mouth_budget", 0.08))
+    idle_mouth_budget = max(0.0, _unit("idle_mouth_budget", 0.35))
+
     moods: dict[str, MoodSpec] = {}
     for raw_name, raw_cfg in raw_moods.items():
         name = str(raw_name).strip().lower()
         if not name or name.startswith("_") or not isinstance(raw_cfg, Mapping):
             continue
+        try:
+            speaking_cap = float(raw_cfg.get("speaking_max_weight", 1.0))
+        except (TypeError, ValueError):
+            speaking_cap = 1.0
+        if not math.isfinite(speaking_cap):
+            speaking_cap = 1.0
         moods[name] = MoodSpec(
             name,
             expressions=_parse_weights(
@@ -243,6 +274,7 @@ def load_vrm_moods(path: str | Path | None = None) -> VrmMoodMap:
                 section="intents",
                 clamp_intent=True,
             ),
+            speaking_max_weight=_clamp01(speaking_cap),
         )
 
     if "idle" not in moods:
@@ -250,9 +282,81 @@ def load_vrm_moods(path: str | Path | None = None) -> VrmMoodMap:
         moods["idle"] = MoodSpec("idle")
 
     logger.info(
-        "VRM moods: %s (crossfade k=%.1f/s)", ", ".join(moods), crossfade_k
+        "VRM moods: %s (crossfade k=%.1f/s, eye floor %.2f, mouth budget "
+        "%.2f speaking / %.2f idle)",
+        ", ".join(moods),
+        crossfade_k,
+        eye_open_floor,
+        speaking_mouth_budget,
+        idle_mouth_budget,
     )
-    return VrmMoodMap(moods, source=source, crossfade_k=crossfade_k)
+    return VrmMoodMap(
+        moods,
+        source=source,
+        crossfade_k=crossfade_k,
+        eye_open_floor=eye_open_floor,
+        speaking_mouth_budget=speaking_mouth_budget,
+        idle_mouth_budget=idle_mouth_budget,
+    )
+
+
+def expression_conflict_load(
+    weights: Mapping[str, float],
+    conflicts: Mapping[str, Mapping[str, float]],
+) -> tuple[float, float]:
+    """Return (eye-close, mouth-open) equivalents for a weight set.
+
+    The per-expression coefficients are measured in the page from the real
+    morph deltas: 1.0 eye means as closed as a full blink, 1.0 mouth means as
+    open as a full ``aa``.
+    """
+    eye = 0.0
+    mouth = 0.0
+    for name, weight in weights.items():
+        conflict = conflicts.get(name) or {}
+        eye += float(weight) * max(0.0, float(conflict.get("eye", 0.0)))
+        mouth += float(weight) * max(0.0, float(conflict.get("mouth", 0.0)))
+    return eye, mouth
+
+
+def face_safe_weights(
+    spec: MoodSpec,
+    conflicts: Mapping[str, Mapping[str, float]],
+    *,
+    speaking: bool,
+    eye_open_floor: float = 0.8,
+    speaking_mouth_budget: float = 0.08,
+    idle_mouth_budget: float = 0.35,
+) -> dict[str, float]:
+    """Scale a mood's expressions so it cannot pin the eyes or mouth.
+
+    VRM mood presets are combined morphs: ``happy`` both closes the eyes and
+    opens the mouth.  A blink or a viseme cannot be separated from that morph,
+    so the mood weight is reduced until its measured eye closure fits under
+    ``1 - eye_open_floor`` and its mouth opening fits the budget (tight while
+    speaking, looser while idle).  Blink and lip sync then own those shapes.
+    """
+    cap = _clamp01(spec.speaking_max_weight) if speaking else 1.0
+    weights = {
+        name: _clamp01(weight) * cap
+        for name, weight in spec.expressions.items()
+    }
+    eye_budget = max(0.0, 1.0 - min(1.0, max(0.0, float(eye_open_floor))))
+    mouth_budget = max(
+        0.0,
+        float(speaking_mouth_budget if speaking else idle_mouth_budget),
+    )
+    eye, mouth = expression_conflict_load(weights, conflicts)
+    scale = 1.0
+    if eye > eye_budget and eye > 1e-9:
+        scale = min(scale, eye_budget / eye)
+    if mouth > mouth_budget and mouth > 1e-9:
+        scale = min(scale, mouth_budget / mouth)
+    if scale < 1.0:
+        weights = {name: weight * scale for name, weight in weights.items()}
+    return {
+        name: weight for name, weight in weights.items() if weight > 1e-9
+    }
 
 
 def compose_expression_weights(

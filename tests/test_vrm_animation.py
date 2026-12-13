@@ -237,7 +237,11 @@ def test_mouth_follows_the_stored_envelope_and_closes_after_it():
     # aa carries the main weight and a second shape is blended on top.
     assert mouth + viseme > 0.3
     assert expressions["aa"] == pytest.approx(mouth)
-    assert expressions["happy"] == pytest.approx(0.8)
+    # Step 16i: while speaking the mood's expression layer is capped so it
+    # cannot pin the mouth; the lip sync above is unaffected.
+    assert expressions["happy"] == pytest.approx(
+        0.8 * renderer._moods.spec("joyful").speaking_max_weight
+    )
 
     # Past the end of the 700 ms envelope the mouth releases to exactly zero
     # instead of sticking (dt-scaled release, so it takes a few ticks).
@@ -295,6 +299,70 @@ def test_blink_still_works_during_a_mood():
     assert pose["expressions"]["happy"] == pytest.approx(0.8)
     assert pose["expressions"]["blinkLeft"] == pytest.approx(1.0)
     assert pose["expressions"]["blinkRight"] == pytest.approx(1.0)
+
+
+_CONFLICTS = {
+    "happy": {"eye": 0.6261, "mouth": 1.6536},
+    "surprised": {"eye": 0.0, "mouth": 1.551},
+}
+
+
+def test_mood_expression_is_capped_by_measured_conflicts():
+    renderer, _, _ = _mood_renderer()
+    renderer._expression_conflicts = dict(_CONFLICTS)
+    renderer.update_art("joyful", False, crossfade=False)
+
+    happy = renderer._mood_expr_target["happy"]
+    assert 0.0 < happy < 0.8
+    eye = happy * _CONFLICTS["happy"]["eye"]
+    mouth = happy * _CONFLICTS["happy"]["mouth"]
+    assert eye <= 1.0 - renderer._moods.eye_open_floor + 1e-9
+    assert mouth <= renderer._moods.idle_mouth_budget + 1e-9
+
+
+def test_speaking_tightens_the_mood_mouth_budget():
+    renderer, _, _ = _mood_renderer()
+    renderer._expression_conflicts = dict(_CONFLICTS)
+
+    renderer.update_art("joyful", False, crossfade=False)
+    idle = renderer._mood_expr_target["happy"]
+    renderer.update_art("joyful", True, crossfade=False)
+    speaking = renderer._mood_expr_target["happy"]
+
+    assert speaking < idle
+    assert speaking * _CONFLICTS["happy"]["mouth"] <= (
+        renderer._moods.speaking_mouth_budget + 1e-9
+    )
+    # Blink still gets its own full expression under the mood.
+    renderer.set_intents({}, {"eye.left.open": 0.0, "eye.right.open": 0.0})
+    pose = _latest(renderer._widget)["pose"]
+    assert pose["expressions"]["blinkLeft"] == pytest.approx(1.0)
+    assert pose["expressions"]["blinkRight"] == pytest.approx(1.0)
+
+
+def test_mood_cap_disappears_without_conflict_data():
+    renderer, _, _ = _mood_renderer()
+    renderer.update_art("joyful", False, crossfade=False)
+    assert renderer._mood_expr_target["happy"] == pytest.approx(0.8)
+
+
+def test_loaded_conflicts_and_override_policy_are_adopted():
+    renderer, _, _ = _mood_renderer()
+    renderer.update_art("joyful", False, crossfade=False)
+    caps = dict(_LOADED_CAPS)
+    caps["expressionConflicts"] = {
+        "happy": {"eye": 0.5, "mouth": 1.0},
+    }
+    caps["expressionOverridePolicy"] = {
+        "normalized": 1, "expressions": ["happy"],
+    }
+    renderer._on_loaded(caps)
+
+    assert renderer._expression_conflicts["happy"] == {
+        "eye": 0.5, "mouth": 1.0,
+    }
+    # The current mood is re-derived with the fresh conflicts.
+    assert renderer._mood_expr_target["happy"] < 0.8
 
 
 def test_mood_change_command_stream_golden():
