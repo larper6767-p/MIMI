@@ -331,6 +331,79 @@ def _vrm_pet(monkeypatch, tmp_path):
     return pet, views, Qt
 
 
+def test_click_through_adopts_and_clears_the_silhouette(monkeypatch, tmp_path):
+    from avatar.silhouette import SilhouetteMask
+
+    pet, _, _ = _vrm_pet(monkeypatch, tmp_path)
+    pet._click_through_timer.stop()
+    pet.set_vrm_click_through(False)
+    mask = SilhouetteMask(
+        4, 4, bytes([1, 0, 0, 0]) * 4, 400.0, 400.0
+    )
+    pet._on_silhouette_mask(mask)
+    assert pet._silhouette is mask
+    pet._on_silhouette_mask(None)
+    assert pet._silhouette is None
+    assert pet._click_through_active is False
+
+
+def test_click_through_policy_uses_the_global_cursor(monkeypatch, tmp_path):
+    from PySide6.QtCore import QPoint
+
+    from avatar.silhouette import SilhouetteMask
+
+    pet, _, _ = _vrm_pet(monkeypatch, tmp_path)
+    pet._click_through_timer.stop()
+    pet.set_vrm_click_through(True)
+    pet._click_through_controller.transparent_delay_s = 0.0
+    pet.setGeometry(0, 0, 320, 420)
+    pet.show()
+    _app.processEvents()
+    face = pet._face_widget()
+
+    class _FakeCursor:
+        point = QPoint()
+
+        @classmethod
+        def pos(cls):
+            return cls.point
+
+    monkeypatch.setattr(APP, "QCursor", _FakeCursor)
+    states = []
+    monkeypatch.setattr(
+        APP, "apply_click_through",
+        lambda widget, on: states.append(bool(on)) or True,
+    )
+
+    pixels = bytearray(20 * 20)
+    pixels[10 * 20 + 10] = 1
+    _FakeCursor.point = QPoint(2, 2)
+    pet._on_silhouette_mask(
+        SilhouetteMask(
+            20, 20, pixels, float(face.width()), float(face.height())
+        )
+    )
+    # The adoption tick already ran with the fake cursor; start the assertions
+    # from a known interactive state.
+    pet._click_through_controller.reset()
+    pet._click_through_active = False
+    states.clear()
+
+    # Empty corner: the click belongs to the desktop.
+    _FakeCursor.point = QPoint(2, 2)
+    pet._tick_click_through()
+    assert pet._click_through_active is True
+
+    # Over her middle: the window is interactive again, immediately.
+    _FakeCursor.point = face.mapToGlobal(
+        QPoint(face.width() // 2, face.height() // 2)
+    )
+    pet._tick_click_through()
+    assert pet._click_through_active is False
+    assert states == [True, False]
+    pet.close()
+
+
 def test_vrm_shift_drag_pans_and_preserves_orbit(monkeypatch, tmp_path):
     from PySide6.QtCore import QEvent, Qt
 

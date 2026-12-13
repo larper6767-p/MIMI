@@ -11,11 +11,13 @@ Python -> JS commands:
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
-    clip_finished, view_state
+    clip_finished, view_state, silhouette_mask
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -44,6 +46,17 @@ def _string(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("must be a non-empty string")
     return value
+
+
+def _base64_string(value: Any) -> str:
+    """Validate and canonicalise a base64 payload (padding included)."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("must be a non-empty base64 string")
+    try:
+        data = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("must be valid base64") from exc
+    return base64.b64encode(data).decode("ascii")
 
 
 def _optional_string(value: Any) -> str:
@@ -345,6 +358,21 @@ _EVENT_SCHEMA: dict[
         {"yaw": _number, "pitch": _number, "zoom": _number},
         {"pan_x": _number, "pan_y": _number, "pan_z": _number},
     ),
+    # Step 16h: packed 1-bit alpha coverage for Windows click-through.  Bits are
+    # row-major, top-down, MSB first, with zero padding in the final byte.
+    "silhouette_mask": (
+        {
+            "width": _int_in_range(1, 512),
+            "height": _int_in_range(1, 512),
+            "bits": _base64_string,
+            "viewport_width": _positive_number,
+            "viewport_height": _positive_number,
+        },
+        {
+            "coverage": _ratio,
+            "hash": _free_string,
+        },
+    ),
 }
 
 COMMAND_TYPES = frozenset(_COMMAND_SCHEMA)
@@ -449,6 +477,16 @@ class Event(_Message):
         normalized = _validate_payload(
             "event", self.kind, self.payload, _EVENT_SCHEMA[self.kind]
         )
+        if self.kind == "silhouette_mask":
+            width = int(normalized["width"])
+            height = int(normalized["height"])
+            expected = (width * height + 7) // 8
+            length = len(base64.b64decode(normalized["bits"], validate=True))
+            if length != expected:
+                raise ProtocolError(
+                    "event 'silhouette_mask': field 'bits': "
+                    f"{length} bytes do not cover {width}x{height}"
+                )
         object.__setattr__(self, "payload", normalized)
 
     @classmethod

@@ -19,6 +19,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QWidget
 
+from avatar.silhouette import SilhouetteMask
 from avatar.vrm_protocol import (
     PROTOCOL_VERSION,
     Command,
@@ -69,6 +70,8 @@ class VrmWidget(QWebEngineView):
     perf = Signal(dict)
     clip_finished = Signal(str)
     view_state = Signal(dict)
+    # Step 16h: a decoded SilhouetteMask, or None while the page has no model.
+    silhouette_mask = Signal(object)
     protocol_error = Signal(str)
 
     def __init__(
@@ -164,6 +167,9 @@ class VrmWidget(QWebEngineView):
             payload["rest_pose"] = {
                 str(bone): dict(axes) for bone, axes in rest_pose.items()
             }
+        # A stale silhouette must never keep the *new* model clickable (or
+        # block the desktop) while the page is loading it.
+        self.silhouette_mask.emit(None)
         self._send(Command.create("load_model", **payload))
 
     def probe_hit(
@@ -305,6 +311,7 @@ class VrmWidget(QWebEngineView):
 
     def dispose(self) -> None:
         """Release the page-side model and clear pending commands."""
+        self.silhouette_mask.emit(None)
         self._pending.clear()
         if self._ready:
             self._send(Command.create("dispose"))
@@ -371,6 +378,13 @@ class VrmWidget(QWebEngineView):
             self.clip_finished.emit(str(event.payload["name"]))
         elif event.kind == "view_state":
             self.view_state.emit(dict(event.payload))
+        elif event.kind == "silhouette_mask":
+            try:
+                mask = SilhouetteMask.from_event(event.payload)
+            except (KeyError, TypeError, ValueError) as exc:
+                logger.warning("[vrm] invalid silhouette mask: %s", exc)
+                return
+            self.silhouette_mask.emit(mask)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.dispose()
