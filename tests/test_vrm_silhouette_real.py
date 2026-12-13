@@ -26,6 +26,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 from avatar.silhouette import SilhouetteMask, unpack_bits  # noqa: E402
+from avatar.vrm_moods import face_safe_weights, load_vrm_moods  # noqa: E402
 
 _MIMI2 = ROOT / "characters" / "MIMI2.vrm"
 
@@ -166,6 +167,77 @@ def test_silhouette_is_deduplicated_by_hash(browser_page) -> None:
     )
 
 
+def _send_face(page, weights: dict[str, float]) -> None:
+    """Drive the mood + lip-sync expression layer through the real command."""
+    page.evaluate(
+        "(w) => window.handleCommand(JSON.stringify({"
+        "type:'set_intents', pose:{expressions:w, auto_blink:false}}))",
+        weights,
+    )
+
+
+def _face(page) -> dict:
+    return page.evaluate("() => window.vrmFaceState()")
+
+
+def _safe_speaking_face(moods, conflicts, mood: str) -> dict[str, float]:
+    weights = face_safe_weights(
+        moods.spec(mood),
+        conflicts,
+        speaking=True,
+        eye_open_floor=moods.eye_open_floor,
+        speaking_mouth_budget=moods.speaking_mouth_budget,
+        idle_mouth_budget=moods.idle_mouth_budget,
+    )
+    return {**weights, "aa": 0.4}
+
+
+def test_moods_stay_face_safe_while_silhouette_readback_runs(
+    browser_page,
+) -> None:
+    """Both features active: face-safe moods and the silhouette capture.
+
+    The 16i fix and the 16h readback touch different layers (expressions vs an
+    offscreen render target), so this proves they do not interfere: every mood
+    keeps the eyes open and the mood's mouth contribution inside the speaking
+    budget, and the capture still fits the frame budget with a mood live.
+    """
+    moods = load_vrm_moods()
+    conflicts = browser_page.evaluate("() => window.vrmExpressionConflicts()")
+    browser_page.evaluate(
+        "() => window.handleCommand(JSON.stringify({type:'set_fps', fps: 60}))"
+    )
+    browser_page.evaluate("() => window.vrmSetSilhouetteEnabled(true)")
+
+    for mood in moods.mood_names():
+        _send_face(browser_page, _safe_speaking_face(moods, conflicts, mood))
+        _frames(browser_page, 2)
+        state = _face(browser_page)
+        assert state["eye_open"] >= 0.8, (mood, state)
+        # 0.4 lip-sync aa plus the <= 0.08 mood mouth budget.
+        assert state["mouth_open"] <= 0.55, (mood, state)
+
+    # Perf with a mood and lip sync live: silhouette off vs on.
+    _send_face(browser_page, _safe_speaking_face(moods, conflicts, "excited"))
+    browser_page.evaluate("() => window.vrmSetSilhouetteEnabled(false)")
+    _frames(browser_page, 3)
+    baseline = _measure(browser_page)
+    browser_page.evaluate("() => window.vrmSetSilhouetteEnabled(true)")
+    _frames(browser_page, 3)
+    enabled = _measure(browser_page)
+    metrics = {"baseline": baseline, "enabled": enabled}
+    target = min(30.0, baseline["fps"] * 0.8)
+    assert enabled["fps"] >= target, metrics
+    assert enabled["fps"] >= baseline["fps"] * 0.75, metrics
+    frame_ms = 1000.0 / max(baseline["fps"], 1.0)
+    assert enabled["averageCaptureMs"] < min(20.0, frame_ms * 0.3), metrics
+    assert enabled["longestTask"] < 200.0, metrics
+
+    # The readback window did not disturb the face.
+    state = _face(browser_page)
+    assert state["eye_open"] >= 0.8, state
+
+
 def _measure(page, seconds: float = 1.2) -> dict:
     return page.evaluate(
         """(seconds) => new Promise((resolve) => {
@@ -226,11 +298,15 @@ def test_silhouette_capture_cost_and_frame_rate(browser_page) -> None:
     enabled = _measure(browser_page)
     metrics = {"baseline": baseline, "enabled": enabled}
 
-    # Software-rendered headless Chromium is much slower than the desktop, so
-    # compare against the same page's own baseline while still requiring the
-    # 30 fps target when the machine can reach it.  The margins are wide
-    # because SwiftShader frame times swing by tens of percent between runs;
-    # the capture-cost assertion below is the tight guard.
+    # Headless Chromium here renders WebGL through SwiftShader (no GPU), so the
+    # whole page runs at ~8-15 fps and its frame time swings by tens of percent
+    # between runs for reasons unrelated to the silhouette (JIT warm-up, host
+    # scheduling, other test processes).  A strict ratio on that noisy baseline
+    # flakes even when the feature is free, so the fps guard uses a 0.8 / 0.75
+    # ratio *of this same page's measured baseline* and still demands 30 fps
+    # whenever the machine can reach it.  The real, tight guard is the
+    # per-capture CPU cost below: rendering the 192 px target plus packing must
+    # stay under 30 % of a frame, and the GPU readback is async (never a stall).
     target = min(30.0, baseline["fps"] * 0.8)
     assert enabled["fps"] >= target, metrics
     assert enabled["fps"] >= baseline["fps"] * 0.75, metrics
