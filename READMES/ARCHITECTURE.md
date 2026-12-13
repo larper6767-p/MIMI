@@ -563,6 +563,25 @@ Step 16e VRM arm, hand, and talking gestures:
   0 long tasks, 0 bounds recomputes, apply ~0.1 ms, `vrm.update` ~0.5 ms,
   render ~0.8 ms per frame.
 
+Step 16i face-safe moods:
+
+- VRoid presets are combined morphs: `happy` is one `Fcl_ALL_Joy` target that
+  contains both eye-close and mouth-open shapes.  Morph-name overlap with
+  blink/visemes therefore misses the conflict, and no bind can be stripped
+  without losing the whole expression.
+- At load, `web/vrm/avatar.js` projects each expression's morph deltas onto
+  the blink and `aa` reference fields (1.0 = as closed as a blink / as open as
+  `aa`), reports the map in `loaded.capabilities.expressionConflicts`, and
+  forces `overrideBlink`/`overrideMouth` to `none` on every non-blink,
+  non-viseme expression (reported as `expressionOverridePolicy`).
+- `avatar/vrm_moods.py` applies `face_safe_weights()`: a mood's expression
+  weights are scaled until eye closure is at most `1 - eye_open_floor` (0.8)
+  and mouth opening is within the budget (0.08 while speaking, 0.35 idle),
+  after the optional per-mood `speaking_max_weight`.  `config/vrm_moods.json`
+  holds those numbers under `face_safe`.  Blink and lip sync are never scaled.
+- `VrmRenderer` re-derives the target every tick (speaking changes the mouth
+  budget) and logs one line when a mood is capped.  Live2D is untouched.
+
 ---
 
 ## Startup sequence

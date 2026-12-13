@@ -27,6 +27,8 @@ from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, V
 from avatar.vrm_map import VrmMap, load_vrm_map
 from avatar.vrm_moods import (
     DEFAULT_MOODS_PATH,
+    expression_conflict_load,
+    face_safe_weights,
     MoodSpec,
     VrmMoodMap,
     ease_weights,
@@ -396,6 +398,9 @@ class VrmRenderer:
         self._scale: float = 1.0
         self._offset: tuple[float, float] = (0.0, 0.0)
         self._current_mood: str = "idle"
+        self._mood_spec: MoodSpec | None = None
+        self._expression_conflicts: dict[str, dict[str, float]] = {}
+        self._face_safe_log: tuple[str, bool, tuple] = ("", False, ())
         self._mood_expr_current: dict[str, float] = {}
         self._mood_expr_target: dict[str, float] = {}
         self._mood_intent_current: dict[str, float] = {}
@@ -798,7 +803,29 @@ class VrmRenderer:
         }
         self._expressions = [str(name) for name in raw_caps.get("expressions", [])]
         self._has_lookat = bool(raw_caps.get("hasLookAt", False))
+        # Step 16i: measured eye/mouth conflict per expression (page-side morph
+        # projection) and the override policy it enforced at load.
+        conflicts = raw_caps.get("expressionConflicts")
+        self._expression_conflicts = {}
+        if isinstance(conflicts, Mapping):
+            for name, values in conflicts.items():
+                if not isinstance(values, Mapping):
+                    continue
+                self._expression_conflicts[str(name)] = {
+                    "eye": float(values.get("eye", 0.0) or 0.0),
+                    "mouth": float(values.get("mouth", 0.0) or 0.0),
+                }
+        policy = raw_caps.get("expressionOverridePolicy")
+        if isinstance(policy, Mapping) and int(policy.get("normalized", 0) or 0):
+            logger.info(
+                "[vrm] blink/mouth overrides cleared on %s expression(s): %s",
+                int(policy.get("normalized", 0) or 0),
+                ", ".join(str(n) for n in policy.get("expressions", [])),
+            )
         self._loaded_caps = self._build_capabilities(raw_caps)
+        # Conflicts arrive with the model; re-derive the current mood's safe
+        # weights now instead of waiting for the next mood change.
+        self._set_mood_target(self._current_mood, snap=True)
         materials = raw_caps.get("materials")
         license_info = _license_from_loaded(raw_caps)
         logger.info(
@@ -1254,6 +1281,51 @@ class VrmRenderer:
 
     # ── one-frame intent composition ──────────────────────────────────────────
 
+    def _face_safe_expression_target(self) -> dict[str, float]:
+        """The mood's expression layer after the blink/mouth safety caps."""
+        if self._mood_spec is None:
+            return {}
+        speaking = bool(self._speaking)
+        weights = face_safe_weights(
+            self._mood_spec,
+            self._expression_conflicts,
+            speaking=speaking,
+            eye_open_floor=self._moods.eye_open_floor,
+            speaking_mouth_budget=self._moods.speaking_mouth_budget,
+            idle_mouth_budget=self._moods.idle_mouth_budget,
+        )
+        eye, mouth = expression_conflict_load(
+            weights, self._expression_conflicts
+        )
+        signature = (
+            self._mood_spec.name,
+            speaking,
+            tuple(sorted(weights.items())),
+        )
+        if signature != self._face_safe_log:
+            self._face_safe_log = signature
+            configured = self._mood_spec.expressions
+            if weights != configured:
+                logger.info(
+                    "[vrm] face-safe mood %r%s: %s (eye %.2f, mouth %.2f; "
+                    "floor %.2f, mouth budget %.2f)",
+                    self._mood_spec.name,
+                    " while speaking" if speaking else "",
+                    ", ".join(
+                        f"{name} {configured.get(name, 0.0):.2f}->{weight:.2f}"
+                        for name, weight in sorted(weights.items())
+                    ) or "(none)",
+                    eye,
+                    mouth,
+                    self._moods.eye_open_floor,
+                    (
+                        self._moods.speaking_mouth_budget
+                        if speaking
+                        else self._moods.idle_mouth_budget
+                    ),
+                )
+        return weights
+
     def _set_mood_target(self, mood: str, *, snap: bool = False) -> None:
         """Resolve *mood* to a configured spec and set both fade targets."""
         requested = str(mood).strip().lower()
@@ -1261,7 +1333,8 @@ class VrmRenderer:
         if spec.name != requested and requested:
             logger.debug("[vrm] unknown mood %r; using idle", requested)
         self._current_mood = spec.name
-        self._mood_expr_target = dict(spec.expressions)
+        self._mood_spec = spec
+        self._mood_expr_target = self._face_safe_expression_target()
         self._mood_intent_target = dict(spec.intents)
         if snap:
             self._mood_expr_current = dict(self._mood_expr_target)
@@ -1269,6 +1342,9 @@ class VrmRenderer:
 
     def _advance_mood(self, dt: float) -> None:
         """Crossfade expression and intent mood layers toward the target."""
+        # Speaking starts/stops between mood changes, and it changes the mouth
+        # budget, so re-derive the expression target every tick.
+        self._mood_expr_target = self._face_safe_expression_target()
         k = self._moods.crossfade_k
         self._mood_expr_current = ease_weights(
             self._mood_expr_current, self._mood_expr_target, dt, k
@@ -1509,8 +1585,8 @@ class VrmRenderer:
     ) -> None:
         if mouth_open:
             self._interrupt_idle_clip()
-        self._set_mood_target(mood, snap=not crossfade)
         self._speaking = bool(mouth_open)
+        self._set_mood_target(mood, snap=not crossfade)
         if not self._speaking:
             self._stop_talking_clip(
                 float(self._clock()), schedule=False
