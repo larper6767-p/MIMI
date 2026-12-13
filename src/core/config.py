@@ -8,6 +8,13 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from core.voice_id import (
+    DEFAULT_VOICE_ID,
+    VOICE_ID_ENV,
+    VOICE_SETUP_HINT,
+    resolve_voice_id,
+)
+
 # Project root is three levels up from this file (src/core/config.py)
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
@@ -70,6 +77,16 @@ _NOISY_LOGGERS = (
     "httpcore", "httpcore2", "httpx", "urllib3", "huggingface_hub",
     "chromadb", "faster_whisper", "comtypes", "PIL", "matplotlib",
 )
+
+# Fish Audio voice configuration.  The first non-empty source wins:
+# FISH_VOICE_ID (.env) -> personality.json voice_id -> this preset default.
+# DEFAULT_VOICE_ID lives in core.voice_id so the doctor can read it without
+# importing this module (tests stub core.config in some suites).
+
+# Model names declared by fish-audio-sdk 1.3.0 (see requirements.lock).  The
+# SDK does not validate at runtime, so an unknown name reaches the server; we
+# only warn, because a newer server may still accept it.
+SUPPORTED_TTS_MODELS = ("speech-1.5", "speech-1.6", "s1", "s2-pro")
 
 
 def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
@@ -288,6 +305,20 @@ class Config:
 
         # ── TTS ────────────────────────────────────────────────────────────
         self.preset_voice_id: str = ""
+        self.voice_id: str = ""
+        self.voice_id_source: str = ""
+        self.voice_id_error: str = ""
+        self.voice_id_hint: str = ""
+        self._voice_error_logged = False
+        self._tts_model_warned = False
+        # Explicit opt-in: when no voice id is configured, call Fish without
+        # reference_id and let it use the account's default voice.  Off by
+        # default because the brief is to stay silent rather than speak in a
+        # voice the user did not choose.
+        self.allow_default_voice: bool = (
+            os.environ.get("FISH_DEFAULT_VOICE_FALLBACK", "").strip().lower()
+            in ("1", "true", "yes", "on")
+        )
         self.tts_model: str = "s2.1-pro-free"
         self.sample_rate: int = 16000
         self.max_history: int = 30
@@ -510,6 +541,60 @@ class Config:
 
     # ── Private ───────────────────────────────────────────────────────────────
 
+    def _resolve_voice_config(self) -> None:
+        """Resolve and validate the Fish Audio voice id once per load.
+
+        Sources, highest priority first: ``FISH_VOICE_ID`` from the
+        environment, ``voice_id`` from personality.json, the preset default.
+        A missing/invalid value leaves :attr:`voice_id` empty and fills
+        :attr:`voice_id_error` / :attr:`voice_id_hint`; Speaker then refuses to
+        call the API instead of failing on every sentence.
+        """
+        sources = [
+            (VOICE_ID_ENV, os.environ.get(VOICE_ID_ENV, "")),
+            ("config/personality.json voice_id", self.preset_voice_id),
+            ("preset default", DEFAULT_VOICE_ID),
+        ]
+        voice_id, source, problem = resolve_voice_id(sources)
+        self.voice_id = voice_id
+        self.voice_id_source = source
+        if problem:
+            if problem == "missing":
+                detail = (
+                    f"no voice_id in {VOICE_ID_ENV}, config/personality.json, "
+                    "or the preset default"
+                )
+            else:
+                detail = f"{source}: {problem}"
+            self.voice_id_error = f"Voice not configured: {detail}."
+            self.voice_id_hint = VOICE_SETUP_HINT
+            if not self._voice_error_logged:
+                logger.error("%s %s", self.voice_id_error, VOICE_SETUP_HINT)
+                self._voice_error_logged = True
+        else:
+            self.voice_id_error = ""
+            self.voice_id_hint = ""
+            self._voice_error_logged = False
+            logger.info("Voice id configured from %s", source)
+        self._check_tts_model()
+
+    def _check_tts_model(self) -> None:
+        """Warn once when the configured Fish model is not in the SDK's list."""
+        model = str(self.tts_model or "").strip()
+        if not model or model in SUPPORTED_TTS_MODELS:
+            return
+        if self._tts_model_warned:
+            return
+        self._tts_model_warned = True
+        logger.warning(
+            "[tts] model %r is not declared by fish-audio-sdk 1.3.0 "
+            "(accepted there: %s). The SDK passes it through, so the server "
+            "may still accept it; if TTS fails with a model error, use one of "
+            "the accepted names.",
+            model,
+            ", ".join(SUPPORTED_TTS_MODELS),
+        )
+
     def _load_personality(self) -> None:
         """Load, validate, and apply personality.json."""
         try:
@@ -538,10 +623,6 @@ class Config:
         if raw["max_reply_length"] < 10:
             raise ValueError("max_reply_length must be ≥ 10")
 
-        # voice_id presence warning
-        if not raw.get("voice_id") and not self.preset_voice_id:
-            logger.warning("No voice_id set in personality.json or config — TTS may fail")
-
         # Apply defaults for optional fields
         for key, default in _DEFAULTS.items():
             raw.setdefault(key, default)
@@ -549,10 +630,10 @@ class Config:
         self.persona = raw
 
         # Push personality fields that have config counterparts
-        if raw.get("voice_id"):
-            self.preset_voice_id = raw["voice_id"]
+        self.preset_voice_id = str(raw.get("voice_id") or "").strip()
         if raw.get("tts_model"):
             self.tts_model = raw["tts_model"]
+        self._resolve_voice_config()
         if raw.get("emotion_template") is not None:
             self.emotion_template = raw["emotion_template"]
         if raw.get("wake_word_enabled") is not None:

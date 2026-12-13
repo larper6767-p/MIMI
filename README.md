@@ -22,6 +22,16 @@ Quick launch on Windows after `setup.bat`:
 run.bat
 ```
 
+If something is not working (no voice, no brain, missing model), run the
+doctor first:
+
+```powershell
+run.bat --doctor
+```
+
+It prints an OK/WARN/FAIL table and exits non-zero on a required problem.
+`--tts` and `--llm` add real one-shot network checks.
+
 Terminal companion:
 
 ```powershell

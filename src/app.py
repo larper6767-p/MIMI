@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from gui.startup import (
-    ensure_env_keys, install_crash_handlers, redirect_missing_std_streams,
+    ensure_env_keys, import_keyboard, install_crash_handlers,
+    redirect_missing_std_streams,
 )
 
 # ── pythonw safety (item 5) ───────────────────────────────────────────────────
@@ -36,7 +37,12 @@ install_crash_handlers(ROOT)
 # ─────────────────────────────────────────────────────────────────────────────
 
 import pygame
-import keyboard
+
+# Global hotkeys need the optional `keyboard` package (Windows-focused).  Keep
+# the app importable on CI / non-Windows: hotkeys are skipped with one log line.
+keyboard, _KEYBOARD_ERROR = import_keyboard()
+_KEYBOARD_AVAILABLE = keyboard is not None
+
 from PySide6.QtCore import (
     Qt, QTimer, QPoint, QRect, QEvent, QObject, QRunnable, QThreadPool, Signal,
 )
@@ -2734,6 +2740,13 @@ class Pet(QWidget):
 
     def on_voice_issue(self, text: str = ""):
         """TTS gave up on a sentence: leave a readable note, never silence."""
+        if text.strip().lower().startswith("voice not set up"):
+            # Step 16g: a configuration hint, not a per-sentence failure.
+            self.typing_label.hide_indicator()
+            self.bubble_text = text.strip()
+            self.show_bubble(self.bubble_text)
+            self.hide_timer.start(12000)
+            return
         note = "(Voice unavailable — the reply is in the bubble.)"
         if "voice unavailable" in self.bubble_text.lower():
             self.hide_timer.start(8000)
@@ -3930,6 +3943,12 @@ def main():
     bus.status.connect(pet.on_status)
     bus.vision.connect(pet.on_vision_flash)
     bus.voice_issue.connect(pet.on_voice_issue)
+    # Step 16g: if the voice id is missing/invalid, show the setup hint once
+    # (the Speaker refuses to call the API per sentence).
+    try:
+        companion.speaker.announce_voice_setup()
+    except Exception as e:
+        logging.getLogger(__name__).debug("voice setup notice skipped: %s", e)
     bus.typing.connect(pet.on_typing)
     bus.proact.connect(pet.on_proactive)
     bus.listening.connect(pet.on_listening)
@@ -4053,10 +4072,24 @@ def main():
             pet.behavior_state.hotkey()
         companion.start_turn()
 
-    try:
-        keyboard.add_hotkey(args.hotkey, _start_turn_hotkey)
-    except Exception as e:
-        pet.on_status(f"Hotkey '{args.hotkey}' unavailable: {e}", False)
+    if not _KEYBOARD_AVAILABLE:
+        logger.warning(
+            "[hotkeys] global hotkeys disabled: 'keyboard' package unavailable (%s)",
+            _KEYBOARD_ERROR,
+        )
+
+    def _add_hotkey(hotkey, callback, label):
+        """Register a global hotkey; no-op (one log line) when unavailable."""
+        if not _KEYBOARD_AVAILABLE:
+            return False
+        try:
+            keyboard.add_hotkey(hotkey, callback)
+            return True
+        except Exception as e:
+            pet.on_status(f"{label} '{hotkey}' unavailable: {e}", False)
+            return False
+
+    _add_hotkey(args.hotkey, _start_turn_hotkey, "Hotkey")
 
     # Feature 8B: text-input hotkey (config/text_input.yaml, default ctrl+t).
     # Fires on the keyboard thread → bus signal → GUI thread, where it focuses
@@ -4064,24 +4097,18 @@ def main():
     _text_hk = (_TEXT_INPUT_CFG.hotkey
                 if _TEXT_INPUT_CFG and _TEXT_INPUT_CFG.enabled else "")
     if _text_hk:
-        try:
-            keyboard.add_hotkey(_text_hk, bus.textinput.emit)
-        except Exception as e:
-            pet.on_status(f"Text input hotkey '{_text_hk}' unavailable: {e}", False)
+        _add_hotkey(_text_hk, bus.textinput.emit, "Text input hotkey")
 
     # Scene1 animation hotkey (configurable, default ctrl+shift+s)
     _scene1_hk = _CFG_LIVE2D.get("scene1_hotkey", "")
     _scene1_loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
     if _scene1_hk and pet._use_live2d and not pet._is_vrm():
-        try:
-            def _play_scene1():
-                if pet.face.motion_is_playing():
-                    pet.face.stop_motion()
-                else:
-                    pet.face.play_motion("scene1", _scene1_loops)
-            keyboard.add_hotkey(_scene1_hk, _play_scene1)
-        except Exception as e:
-            logging.getLogger(__name__).warning(f"Scene1 hotkey '{_scene1_hk}' unavailable: {e}")
+        def _play_scene1():
+            if pet.face.motion_is_playing():
+                pet.face.stop_motion()
+            else:
+                pet.face.play_motion("scene1", _scene1_loops)
+        _add_hotkey(_scene1_hk, _play_scene1, "Scene1 hotkey")
 
     # ── Feature 4: on-demand screen-vision hotkey (default ctrl+alt+s) ────────
     _vision_hk = (_VISION_CFG.hotkey if _VISION_CFG else "")
@@ -4096,7 +4123,7 @@ def main():
                 return
             bus.vision.emit("👀 Got it — I'll look at your screen on your next message.")
         try:
-            keyboard.add_hotkey(_vision_hk, _capture_screen)
+            _add_hotkey(_vision_hk, _capture_screen, "Vision hotkey")
             if not (_VISION_CFG.vision_model or "").strip():
                 logging.getLogger(__name__).warning(
                     "[vision] enabled but no vision_model set in config/vision.yaml — "
@@ -4119,7 +4146,7 @@ def main():
             except Exception:
                 pass
         try:
-            keyboard.add_hotkey(_shush_hk, _shush_her)
+            _add_hotkey(_shush_hk, _shush_her, "Shush hotkey")
         except Exception as e:
             logging.getLogger(__name__).warning(
                 f"Shush hotkey '{_shush_hk}' unavailable: {e}")
@@ -4152,7 +4179,8 @@ def main():
             STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
         except Exception:
             pass
-        keyboard.unhook_all()
+        if _KEYBOARD_AVAILABLE:
+            keyboard.unhook_all()
         companion.speaker.stop()
         # Dispose Live2D before the GL context is destroyed
         if pet._use_live2d:

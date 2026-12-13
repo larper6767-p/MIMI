@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from gui.startup import ensure_env_keys                       # noqa: E402
+from gui.startup import ensure_env_keys, import_keyboard       # noqa: E402
 
 
 def _fake_dotenv(monkeypatch, calls):
@@ -47,3 +47,18 @@ def test_present_keys_do_not_prompt(monkeypatch, tmp_path):
     ensure_env_keys(tmp_path)
 
     assert calls == []
+
+def test_import_keyboard_failure_is_not_fatal(monkeypatch):
+    """Step 16g: a missing/unsupported `keyboard` package must not break app."""
+    monkeypatch.setitem(sys.modules, "keyboard", None)
+    module, error = import_keyboard()
+    assert module is None
+    assert isinstance(error, ImportError)
+
+
+def test_import_keyboard_success(monkeypatch):
+    fake = types.ModuleType("keyboard")
+    monkeypatch.setitem(sys.modules, "keyboard", fake)
+    module, error = import_keyboard()
+    assert module is fake
+    assert error is None

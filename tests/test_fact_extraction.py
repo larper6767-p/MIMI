@@ -145,46 +145,99 @@ class TestSemanticDedupe:
     def test_finds_semantic_duplicates(self):
         mock_store = MagicMock()
         mock_store.enabled = True
-        mock_store.query.return_value = [
-            ("The user enjoys pizza", 0.95),  # Very similar
-            ("The user likes pasta", 0.70),   # Somewhat similar
+        mock_store.space = "l2"
+        # Real shape from VectorStore.search_memories(): distance is squared L2
+        # on unit vectors, so cosine = 1 - d/2.  0.05 -> 0.975.
+        mock_store.search_memories.return_value = [
+            {"id": "a", "text": "The user enjoys pizza", "distance": 0.05,
+             "score": 0.952, "cosine": 0.975},
+            {"id": "b", "text": "The user likes pasta", "distance": 3.6,
+             "score": 0.217, "cosine": -0.8},
         ]
-        
+
         new_facts = ["The user likes pizza"]
         existing = ["The user enjoys pizza"]
-        
+
         unique, dupes = semantic_dedupe(new_facts, existing, mock_store, threshold=0.92)
-        
+
         assert len(unique) == 0
         assert len(dupes) == 1
         assert dupes[0][0] == "The user likes pizza"
         assert dupes[0][1] == "The user enjoys pizza"
         assert dupes[0][2] >= 0.92
-    
+
+    def test_converts_l2_distance_when_cosine_missing(self):
+        mock_store = MagicMock()
+        mock_store.enabled = True
+        mock_store.space = "l2"
+        # No "cosine" key: 0.04 squared-L2 -> 0.98 cosine, above 0.92.
+        mock_store.search_memories.return_value = [
+            {"id": "a", "text": "The user is a teacher", "distance": 0.04},
+        ]
+        unique, dupes = semantic_dedupe(
+            ["The user teaches"], [], mock_store, threshold=0.92)
+        assert unique == []
+        assert dupes and abs(dupes[0][2] - 0.98) < 1e-9
+
     def test_keeps_distinct_facts(self):
         mock_store = MagicMock()
         mock_store.enabled = True
-        mock_store.query.return_value = [
-            ("The user lives in NYC", 0.30),  # Not similar
+        mock_store.space = "l2"
+        # 1.4 squared-L2 -> 0.3 cosine: not a duplicate.
+        mock_store.search_memories.return_value = [
+            {"id": "a", "text": "The user lives in NYC", "distance": 1.4},
         ]
-        
+
         new_facts = ["The user likes pizza"]
         unique, dupes = semantic_dedupe(new_facts, [], mock_store, threshold=0.92)
-        
+
         assert len(unique) == 1
         assert len(dupes) == 0
-    
+
+    def test_calls_search_memories_not_query(self):
+        mock_store = MagicMock()
+        mock_store.enabled = True
+        mock_store.space = "l2"
+        mock_store.search_memories.return_value = []
+        semantic_dedupe(["The user likes tea"], [], mock_store)
+        mock_store.search_memories.assert_called_once_with("The user likes tea", top_k=3)
+        assert not mock_store.query.called
+
     def test_handles_query_errors_gracefully(self):
         mock_store = MagicMock()
         mock_store.enabled = True
-        mock_store.query.side_effect = Exception("Query failed")
-        
+        mock_store.space = "l2"
+        mock_store.search_memories.side_effect = Exception("Query failed")
+
         new_facts = ["The user likes pizza"]
         unique, dupes = semantic_dedupe(new_facts, [], mock_store)
-        
+
         # On error, should keep the fact
         assert unique == new_facts
         assert dupes == []
+
+    def test_warns_once_on_repeated_failures(self):
+        # Use the function's own globals: some suites pop ``core`` from
+        # sys.modules, so a fresh ``import core.fact_extraction`` can be a
+        # different module object than the one that defined this function.
+        module_globals = semantic_dedupe.__globals__
+        warnings = []
+        original_warning = module_globals["logger"].warning
+        module_globals["_DEDUPE_WARNING_SHOWN"] = False
+        module_globals["logger"].warning = (
+            lambda message, *args, **kwargs: warnings.append(message % args))
+        mock_store = MagicMock()
+        mock_store.enabled = True
+        mock_store.search_memories.side_effect = RuntimeError("boom")
+        try:
+            semantic_dedupe(["a fact", "another fact"], [], mock_store)
+            semantic_dedupe(["a third fact"], [], mock_store)
+        finally:
+            module_globals["logger"].warning = original_warning
+            module_globals["_DEDUPE_WARNING_SHOWN"] = False
+
+        assert len(warnings) == 1
+        assert "similarity search failed" in warnings[0]
 
 
 class TestDurabilityClassifier:
@@ -271,8 +324,10 @@ class TestEndToEndPipeline:
     def test_extract_and_validate_with_semantic_dedupe(self):
         mock_store = MagicMock()
         mock_store.enabled = True
-        mock_store.query.return_value = [
-            ("The user enjoys pizza", 0.95),
+        mock_store.space = "l2"
+        mock_store.search_memories.return_value = [
+            {"id": "a", "text": "The user enjoys pizza", "distance": 0.05,
+             "score": 0.95, "cosine": 0.975},
         ]
         
         raw = '{"facts": ["The user likes pizza"]}'

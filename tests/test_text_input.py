@@ -427,7 +427,7 @@ def test_wired_into_the_gui():
     assert "returnPressed.connect(self._on_input_submit)" in app_src
     assert "installEventFilter(self)" in app_src
     assert "bus.textinput.connect(pet.prompt_text_input)" in app_src
-    assert "keyboard.add_hotkey(_text_hk, bus.textinput.emit)" in app_src
+    assert "_add_hotkey(_text_hk, bus.textinput.emit, " in app_src
     assert "def focus_text_input" in app_src
     assert "_on_hide_timeout" in app_src
     cfg_src = (root / "config" / "text_input.yaml").read_text(

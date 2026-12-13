@@ -7,7 +7,7 @@ diagnose_out.txt.  This is what you send back to the developer when something
 isn't working.
 
 Run:
-    .venv\\Scripts\\python tools/diagnose_live2d.py
+    .venv\\Scripts\\python tools/debug/diagnose_live2d.py
     .. or double-click diagnose.bat
 
 It never sends anything anywhere — the output is a local text file you can
@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "diagnose_out.txt"
+OUT = Path(__file__).resolve().parent.parent.parent / "diagnose_out.txt"
 
 REQUIRED = [
     "PySide6", "pygame", "numpy", "sounddevice", "keyboard",
@@ -70,7 +70,7 @@ def main() -> int:
 
     lines.append("")
     lines.append("Live2D model (characters/marin/live2d/):")
-    model = Path(__file__).resolve().parent.parent / "characters" / "marin" / "live2d" / "简.model3.json"
+    model = Path(__file__).resolve().parent.parent.parent / "characters" / "marin" / "live2d" / "简.model3.json"
     lines.append(f"  {model} : {'present' if model.exists() else 'MISSING (sprite mode expected)'}")
     lines.append("")
 

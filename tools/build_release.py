@@ -43,11 +43,11 @@ LOOSE_FILES = [
     "setup.bat",
     "run.bat",
     "diagnose.bat",
-    "tools/diagnose_live2d.py",   # friendly diagnostic (see Stage E of plan)
+    "tools/debug/diagnose_live2d.py",   # friendly diagnostic (see Stage E of plan)
 ]
 
 # tools copied from the working tree (exclude probe/scratch output)
-TOOLS_KEEP = ["diagnose_live2d.py"]
+TOOLS_KEEP = ["debug/diagnose_live2d.py"]
 
 DIRS_WITH_FILES = ["src", "config", "tools"]
 

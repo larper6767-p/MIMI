@@ -28,6 +28,46 @@ pill, and resize strips stay interactive.
   "Click-through" toggle that writes the setting back.  Live2D and sprite modes
   are unchanged.
 
+## 2026-12 - Step 16g: voice setup, doctor, dedupe and maintenance
+
+- **Voice id is validated once at startup.** `config/personality.json` shipped
+  `"voice_id": ""`, so every TTS call sent `reference_id=""` and Fish Audio
+  answered HTTP 400 while the app only logged a warning.  `core/voice_id.py`
+  now resolves `FISH_VOICE_ID` (new, documented in `.env.example`) →
+  `personality.json voice_id` → preset default, strips whitespace, accepts a
+  pasted `fish.audio` URL, and requires `^[A-Za-z0-9_-]{1,128}$`.  Missing or
+  invalid ids log **one** ERROR with the fix, show one bubble hint, and stop
+  per-sentence API calls.
+- Checked against fish-audio-sdk 1.3.0: `reference_id` is optional
+  (`str | None = None`), so `FISH_DEFAULT_VOICE_FALLBACK=1` can opt into the
+  account's default voice; it is off by default.  The SDK's declared models are
+  `speech-1.5`, `speech-1.6`, `s1`, `s2-pro`; `s2.1-pro-free` is not declared
+  but is passed through unvalidated, so the doctor reports it as a warning
+  rather than a failure.
+- **Doctor:** `run.bat --doctor` / `python -m src.doctor` prints a colour-coded
+  table: `.env` keys, voice id, model name, config, data dir, Whisper cache,
+  VRM asset (with Git-LFS pointer detection), renderer availability,
+  input/output devices, protocol version, Ollama reachability, plus opt-in
+  `--tts` (saves a WAV, prints bytes + duration, `--play` to hear it) and
+  `--llm`.  Exits non-zero when a required check is red.
+- **Fact dedupe works again.** `semantic_dedupe` called the non-existent
+  `vector_store.query()`, and the failure was swallowed at DEBUG.  It now uses
+  `search_memories()` and its real dict results, warns once if the store
+  fails, and compares **cosine** similarity.  chromadb has no `hnsw:space`
+  configured, so it uses squared L2; both embedders are L2-normalised, giving
+  `cos = 1 - d/2` (vs `1 - d` for cosine/IP).  The 0.92 threshold now means a
+  cosine of 0.92 (L2 distance 0.16), not an arbitrary distance.
+- `import keyboard` is behind `gui.startup.import_keyboard()`; a missing or
+  unsupported package no longer stops the app from importing, and hotkeys are
+  skipped with one log line.
+- **Renderer policy ADR:** `docs/adr/0001-renderer-support.md` — VRM is
+  primary, Live2D is supported but frozen (bug fixes only), sprite is the
+  fallback.
+- Moved `diagnose_live2d.py`, `diagnose_motion.py` and `test_live2d_minimal.py`
+  to `tools/debug/`, updating `diagnose.bat`, the README table, release
+  staging and each script's project-root calculation.  Live2D/VRM goldens are
+  unchanged.
+
 ## 2026-12 - VRM Phase 2, Step 16e: arm and hand gestures
 
 Evelyn now uses real arms and hands, with finger poses and gestures tied to what

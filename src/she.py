@@ -133,7 +133,7 @@ class VoiceCompanion:
         logger.info(f"Fish Audio read timeout: {self._tts_timeout:.0f}s")
         self.speaker = Speaker(
             client=self.fish_client,
-            voice_id=config.preset_voice_id,
+            voice_id=getattr(config, "voice_id", "") or config.preset_voice_id,
             model=config.tts_model,
             emotion_template=config.emotion_template,
             volume=config.volume,
@@ -143,6 +143,9 @@ class VoiceCompanion:
             ducking_enabled=config.audio_ducking_enabled,
             ducking_volume=config.audio_ducking_volume,
             synth_timeout_s=config.tts_synth_timeout_s,
+            allow_default_voice=bool(
+                getattr(config, "allow_default_voice", False)
+            ),
         )
         # Feature 8: mood-driven delivery — per-mood speed multipliers from
         # config/mood_delivery.json.  The provider re-reads the file when its

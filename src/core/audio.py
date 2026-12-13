@@ -21,6 +21,7 @@ from core.sfx import SfxPlayer, detect_sfx  # noqa: E402
 # Feature 12c: positional splicing — the mapped word is removed from the TTS
 # text and its cue plays at that exact spot (core/sound_splice.py).
 from core.sound_splice import split_text  # noqa: E402
+from core.voice_id import VOICE_SETUP_HINT, normalize_voice_id  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,10 @@ class TTSCache:
 
 # ── Speaker ───────────────────────────────────────────────────────────────────
 
+class VoiceNotConfigured(RuntimeError):
+    """No usable Fish Audio voice id; synthesis must not call the API."""
+
+
 class Speaker:
     """Synthesises and plays TTS audio with caching, emotion, speed, and ducking."""
 
@@ -199,12 +204,23 @@ class Speaker:
         lip_sync_enabled: bool = True,
         synth_timeout_s: float = 30.0,
         synth_retries: int = 1,
+        allow_default_voice: bool = False,
     ):
         pygame.mixer.init()
         pygame.mixer.music.set_volume(volume)
 
         self.client = client
-        self.voice_id = voice_id
+        # Step 16g: an empty/invalid id used to reach the API on every sentence
+        # and fail with HTTP 400.  Validate once; refuse to call without one.
+        self.voice_id = normalize_voice_id(voice_id)
+        self.allow_default_voice = bool(allow_default_voice)
+        self.voice_configured = bool(self.voice_id)
+        self.voice_usable = self.voice_configured or self.allow_default_voice
+        self._voice_setup_notified = False
+        if not self.voice_usable:
+            logger.debug("Speaker: no voice id; synthesis disabled")
+        elif not self.voice_configured:
+            logger.info("Speaker: no voice id; using Fish Audio's default voice")
         self.model = model
         self.emotion_template = emotion_template
         self.enabled = True
@@ -264,14 +280,33 @@ class Speaker:
         self._play_thread.start()
 
         logger.info(
-            f"Speaker ready  voice={voice_id}  vol={volume}  speed={self.speed}  "
+            f"Speaker ready  voice={self.voice_id or ('default' if self.voice_usable else 'NOT SET')}  "
+            f"vol={volume}  speed={self.speed}  "
             f"duck={self.ducking_enabled}  cache={cache_enabled}"
         )
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    def announce_voice_setup(self) -> bool:
+        """Show the one-time voice setup hint; return True if it was emitted."""
+        if (getattr(self, "voice_usable", True)
+                or getattr(self, "_voice_setup_notified", False)):
+            return False
+        self._voice_setup_notified = True
+        callback = getattr(self, "on_tts_failure", None)
+        if callback is not None:
+            try:
+                callback(VOICE_SETUP_HINT)
+            except Exception:
+                logger.warning("Voice setup callback error", exc_info=True)
+        return True
+
     def say(self, text: str, mood: Optional[str] = None,
             tags: Optional[List] = None) -> None:
+        if not getattr(self, "voice_usable", True):
+            # No API call per sentence: the setup hint is shown once instead.
+            self.announce_voice_setup()
+            return
         # Feature 12c: shape the sentence before cleaning.  With splice on,
         # symbols/onomatopoeia become positional cue parts and the spoken
         # fragments around them stay as written — the word is never
@@ -392,6 +427,10 @@ class Speaker:
 
     def _synth(self, text: str, mood: Optional[str]) -> bytes:
         """Synthesise text → MP3 bytes (with cache check)."""
+        if not getattr(self, "voice_usable", True):
+            raise VoiceNotConfigured(
+                "no Fish Audio voice id configured; set FISH_VOICE_ID or personality.json voice_id"
+            )
         # Feature 8: per-mood speed.  Used for the request AND the cache key so
         # two speeds of the same sentence never share a cached clip.
         eff_speed = self._effective_speed(mood)
@@ -408,12 +447,14 @@ class Speaker:
 
         logger.debug(f"Synthesising ({mood or 'neutral'} @ {eff_speed:.2f}x): {tts_text[:60]!r}")
 
-        # Build Fish Audio call kwargs — speed is passed if not 1.0
+        # Build Fish Audio call kwargs.  reference_id is optional in
+        # fish-audio-sdk 1.3.0; omitting it uses the account's default voice.
         tts_kwargs = dict(
             text=tts_text,
-            reference_id=self.voice_id,
             model=self.model,
         )
+        if getattr(self, "voice_configured", bool(getattr(self, "voice_id", ""))):
+            tts_kwargs["reference_id"] = self.voice_id
         if abs(eff_speed - 1.0) > 0.05:
             tts_kwargs["speed"] = eff_speed  # type: ignore[assignment]
 

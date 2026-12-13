@@ -74,6 +74,27 @@ def stable_id(kind: str, text: str) -> str:
     return f"{kind}-{digest[:40]}"
 
 
+def distance_to_cosine(distance: Optional[float], space: str = "l2") -> Optional[float]:
+    """Convert a chromadb distance to a cosine similarity.
+
+    Both embedders in this module return **unit-length** vectors (chromadb's
+    ONNX MiniLM normalises, and :class:`HashingEmbeddingFunction` normalises
+    too), which makes the conversion exact:
+
+    * ``l2`` (chromadb's default, squared L2): ``d = 2 - 2*cos``
+    * ``cosine``: ``d = 1 - cos``
+    * ``ip`` (inner product): ``d = 1 - dot`` → same form for unit vectors
+
+    Anything else is treated as squared L2.
+    """
+    if distance is None:
+        return None
+    d = float(distance)
+    kind = (space or "l2").strip().lower()
+    cosine = 1.0 - (d if kind in ("cosine", "ip") else d / 2.0)
+    return max(-1.0, min(1.0, cosine))
+
+
 def _resolve_path(value: Any) -> Path:
     p = Path(str(value)).expanduser()
     return p if p.is_absolute() else (PROJECT_ROOT / p)
@@ -225,6 +246,20 @@ class VectorStore:
         self._embed = embedding_function or self._make_embedder(embedding, hash_dim)
         # We always supply explicit embeddings, so no embedding_function here.
         self._collection = client.get_or_create_collection(name=collection_name)
+        self.space = self._collection_space()
+
+    def _collection_space(self) -> str:
+        """The HNSW distance space in use ("l2" unless configured otherwise).
+
+        Nothing sets ``hnsw:space`` today, so chromadb's default applies:
+        **squared L2**.  Read it from the collection rather than assuming, so a
+        custom store that *did* choose cosine keeps working.
+        """
+        try:
+            meta = getattr(self._collection, "metadata", None) or {}
+            return str(meta.get("hnsw:space", "l2")).strip().lower() or "l2"
+        except Exception:
+            return "l2"
 
     @staticmethod
     def _make_embedder(embedding: str, hash_dim: int) -> Callable[[Sequence[str]], List[List[float]]]:
@@ -398,6 +433,7 @@ class VectorStore:
                 "text": text,
                 "distance": dist,
                 "score": None if dist is None else 1.0 / (1.0 + float(dist)),
+                "cosine": distance_to_cosine(dist, self.space),
                 "metadata": metas[i] if i < len(metas) else {},
             })
         return hits
