@@ -1,4 +1,5 @@
 """Audio recording: VAD, per-turn recalibration, interrupt detection, wake-word stub."""
+import os
 import re
 import time
 import logging
@@ -19,6 +20,34 @@ logger = logging.getLogger(__name__)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _input_device() -> Optional[int]:
+    """Resolve ``EVELYN_MIC_DEVICE`` (index or name) to a sounddevice index.
+
+    The control panel writes the raw choice to ``.env``; accepting either the
+    numeric index shown in the list or a device-name substring keeps the value
+    portable when PortAudio renumbers devices after a reboot.
+    """
+    raw = (os.environ.get("EVELYN_MIC_DEVICE") or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        pass
+    if sd is None:
+        return None
+    try:
+        needle = raw.lower()
+        for index, device in enumerate(sd.query_devices()):
+            if int(device.get("max_input_channels", 0)) <= 0:
+                continue
+            if needle in str(device.get("name") or "").lower():
+                return index
+    except Exception:
+        logger.debug("Could not resolve microphone %r", raw, exc_info=True)
+    return None
+
 
 def rms(block: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(block))))
@@ -124,6 +153,7 @@ def record_until_silence(
             channels=1,
             dtype="float32",
             blocksize=block,
+            device=_input_device(),
         ) as stream:
             # Re-calibrate every turn against current ambient noise
             threshold = calibrate_noise(stream, block)
@@ -302,6 +332,7 @@ class InterruptMonitor:
                 channels=1,
                 dtype="float32",
                 blocksize=block,
+                device=_input_device(),
             ) as stream:
                 noise_samples = [rms(stream.read(block)[0]) for _ in range(12)]
                 noise = float(np.mean(noise_samples))
@@ -372,6 +403,7 @@ class WakeWordDetector:
                 channels=1,
                 dtype="int16",
                 blocksize=chunk_size,
+                device=_input_device(),
             ) as stream:
                 while True:
                     data, _ = stream.read(chunk_size)
@@ -426,7 +458,11 @@ def _record_short(sample_rate: int, max_seconds: float = 2.5) -> Optional[np.nda
     chunks = []
     try:
         with sd.InputStream(
-            samplerate=sample_rate, channels=1, dtype="float32", blocksize=block
+            samplerate=sample_rate,
+            channels=1,
+            dtype="float32",
+            blocksize=block,
+            device=_input_device(),
         ) as stream:
             threshold = calibrate_noise(stream, block, samples=5)
             t0 = time.time()

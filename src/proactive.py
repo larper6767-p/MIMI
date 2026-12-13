@@ -74,6 +74,29 @@ class ProactiveScheduler:
         self._day = None                          # datetime.date of the current day
         self._daily_count = 0
 
+    def set_limits(self, **changes: object) -> None:
+        """Replace selected limits live (used by the Step 18a panel)."""
+        current = self._limits
+        allowed = {
+            "min_interval_minutes",
+            "daily_cap",
+            "quiet_start_hour",
+            "quiet_end_hour",
+            "dnd",
+        }
+        values = {
+            "min_interval_minutes": current.min_interval_minutes,
+            "daily_cap": current.daily_cap,
+            "quiet_start_hour": current.quiet_start_hour,
+            "quiet_end_hour": current.quiet_end_hour,
+            "dnd": current.dnd,
+            "ignored_min_interval_mult": current.ignored_min_interval_mult,
+        }
+        for key, value in changes.items():
+            if key in allowed:
+                values[key] = value
+        self._limits = ProactiveLimits(**values)
+
     # ── helpers ──────────────────────────────────────────────────────────────
 
     def _in_quiet_hours(self, now: datetime) -> bool:

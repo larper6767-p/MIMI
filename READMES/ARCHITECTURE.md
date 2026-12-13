@@ -81,6 +81,9 @@ reusable window code:
 | `gui/bus.py` | Qt signal contract between controller and window |
 | `gui/widgets.py` | `FaceLabel`, `TypingIndicator`, `StatusIndicator`, `TouchZoneOverlay`, `BubbleTail` |
 | `gui/runtime.py` | `ProactiveTimer`, `WakeWordThread` |
+| `gui/panel_window.py` | Normal Qt window hosting the generated control panel and owning its local server |
+| `gui/panel_server.py` | `127.0.0.1` static/API server with a per-session token and origin checks |
+| `gui/panel_bridge.py` | Qt-free apply/reset/undo/action/status bridge for every panel setting |
 
 `app.py` re-exports the public names (`Bus`, `FaceLabel`, `TypingIndicator`,
 `StatusIndicator`, `TouchZoneOverlay`, `BubbleTail`, `ProactiveTimer`,
@@ -100,6 +103,7 @@ and to drive the Live2D viewer.
 | Area | Modules | Notes |
 |---|---|---|
 | Configuration | `core/config.py` | Validation, hot reload, logging policy, persona + runtime state |
+| Settings panel | `core/settings.py`, `core/atomic.py` | Schema validation, storage resolution, atomic config/.env writers, secret masking |
 | LLM | `core/model.py` | Cerebras default, Ollama fallback, stop-sequence cap, streaming |
 | Speech input | `core/recording.py`, `core/turn_taking.py`, `core/whisper_cache.py` | VAD, endpointing, interrupt monitor, cached Whisper load |
 | Speech output | `core/audio.py` | Fish Audio synthesis, timeout guard, retry, cache, ducking, failure callback |
@@ -680,6 +684,43 @@ and provider usage from `logs/evelyn.log` without reading prompt text.
 
 Tests in `tests/test_bubble_side.py`, `tests/test_headless.py`, and
 `tests/test_vision.py` lock these contracts.
+
+---
+
+## Control panel (Step 18a)
+
+The control panel is generated from `config/settings_schema.json`, not
+hand-written HTML. Each setting has one id, group, type, default, storage
+location, one-line description, apply mode (`live` or `restart`), and optional
+advanced flag; buttons use `storage.kind = action`.
+
+Data flow:
+
+- `gui/panel_window.py` creates a normal `QMainWindow` + `QWebEngineView` and
+  starts `gui/panel_server.py` on `127.0.0.1` with port 0 and a per-session
+  `secrets.token_urlsafe(32)`.
+- The server injects the token into `web/panel/index.html`; every `/api/*`
+  request must send `X-Panel-Token`, and a present `Origin` must be the same
+  host:port. Static responses carry CSP, no-store, and no CORS.
+- `gui/panel_bridge.py` owns apply/reset/undo/action/status. It validates
+  through `core/settings.py`, writes through the storage-specific atomic
+  writers, then calls the matching app setter for live changes. Restart
+  settings are only written and flagged.
+- `core/settings.py` supports `avatar`, `personality`, `state`, `json`, `env`,
+  `none`, and `action` storage. Unknown keys are preserved; secrets are
+  write-only, masked in state, and written only to `.env`.
+- Closing the panel stops the HTTP server and destroys the web view. The page
+  has no background polling; there are no panel-owned timers, so an idle pet is
+  unaffected.
+
+Calibration reads the current model profile for framing and expression tags;
+preview uses `VrmRenderer.preview_expression`, and saving a tag writes back to
+the model profile, not tracked config. Studio is a placeholder; Step 18a does
+not modify animation code.
+
+Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
+`tests/test_panel_server.py`, `tests/test_panel_playwright.py`. Screenshots:
+`READMES/step18a/`.
 
 ---
 

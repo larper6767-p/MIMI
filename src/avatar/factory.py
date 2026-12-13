@@ -259,6 +259,7 @@ def _build_vrm(
                 common.get("breath_pause_hold", (1.0, 1.5))
             ),
             cursor_follow=bool(common.get("cursor_follow", True)),
+            gaze_strength=float(vrm_cfg.get("gaze_strength", 1.0)),
             view_yaw=view.yaw,
             view_pitch=view.pitch,
             view_zoom=view.zoom,

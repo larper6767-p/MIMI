@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="panel-token" content="__PANEL_TOKEN__">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
+  <title>Evelyn · Control Panel</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Control panel sections">
+      <a class="brand" href="#" data-go="home" aria-label="Evelyn control panel home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img">
+            <path d="M24 7c7.5 0 13 5.6 13 13.2v9.2c0 7.6-5.5 13.2-13 13.2s-13-5.6-13-13.2v-9.2C11 12.6 16.5 7 24 7Z" fill="url(#g)"/>
+            <path d="M17 23.4c1.7-1.4 3.4-1.4 5.1 0M26 23.4c1.7-1.4 3.4-1.4 5.1 0" fill="none" stroke="#3a3348" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M20.5 30.2c2.2 1.7 4.8 1.7 7 0" fill="none" stroke="#3a3348" stroke-width="2.2" stroke-linecap="round"/>
+            <defs><linearGradient id="g" x1="12" y1="8" x2="38" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#b9e8d6"/><stop offset=".55" stop-color="#ded2f7"/><stop offset="1" stop-color="#ffd7e7"/></linearGradient></defs>
+          </svg>
+        </span>
+        <span class="brand-text"><strong>Evelyn</strong><small>control panel</small></span>
+      </a>
+
+      <nav id="nav" class="nav" aria-label="Sections"></nav>
+
+      <div class="sidebar-foot">
+        <button id="undo" class="ghost-button" type="button" disabled>
+          <span class="icon" data-icon="undo" aria-hidden="true"></span>
+          <span id="undo-label">Undo last change</span>
+        </button>
+        <div class="theme-switch" role="group" aria-label="Colour theme">
+          <button type="button" data-theme-set="light" aria-pressed="true">
+            <span class="icon" data-icon="sun" aria-hidden="true"></span> Light
+          </button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">
+            <span class="icon" data-icon="moon" aria-hidden="true"></span> Dark
+          </button>
+        </div>
+        <p class="tiny">Local only · 127.0.0.1 · no remote assets</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="headline">
+          <p class="eyebrow" id="page-eyebrow">Control panel</p>
+          <h1 id="page-title">Home</h1>
+          <p id="page-blurb" class="blurb">Loading her status…</p>
+        </div>
+        <div class="top-actions">
+          <span id="status-pill" class="status-pill is-loading">checking…</span>
+          <button id="reset-tab" class="icon-button" type="button" title="Reset every setting in this tab to its default" aria-label="Reset this tab to defaults">
+            <span class="icon" data-icon="reset" aria-hidden="true"></span>
+          </button>
+          <button id="open-browser" class="icon-button" type="button" title="Open this panel in your browser">
+            <span class="icon" data-icon="external" aria-hidden="true"></span>
+            <span class="sr-only">Open in browser</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="content" class="content" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="panel.js"></script>
+</body>
+</html>

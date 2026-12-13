@@ -21,6 +21,11 @@ class ProactiveTimer:
         self._timer = QTimer(singleShot=True)
         self._timer.timeout.connect(self._fire)
 
+    def set_interval_minutes(self, minutes: float) -> None:
+        """Change the quiet-period length live and restart the countdown."""
+        self._interval_ms = max(1, int(round(float(minutes)))) * 60 * 1000
+        self.reset()
+
     def reset(self) -> None:
         """Restart the idle countdown, if proactive messages are enabled."""
         self._timer.stop()

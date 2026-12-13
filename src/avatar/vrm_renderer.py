@@ -275,6 +275,7 @@ class VrmRenderer:
         rng: random.Random | None = None,
         start_timer: bool = True,
         cursor_follow: bool = True,
+        gaze_strength: float = 1.0,
         cursor_provider: Callable[[], Any] | None = None,
         view_yaw: float = DEFAULT_YAW,
         view_pitch: float = DEFAULT_PITCH,
@@ -473,6 +474,8 @@ class VrmRenderer:
         self._cursor_cur_x: float = 0.0
         self._cursor_cur_y: float = 0.0
         self._cursor_follow = bool(cursor_follow)
+        self._gaze_strength = _clamp(float(gaze_strength), 0.0, 2.0)
+        self._blink_enabled = True
         self._cursor_provider = cursor_provider or QCursor.pos
 
         # Orbit camera view, shared with the app/tray through VrmView.
@@ -1394,11 +1397,14 @@ class VrmRenderer:
             self._fold_director_eye_deltas(additive)
 
         # Blink is a short reflex and stays active even when idle motion is off.
-        left, right = frame.blink
-        if left is not None:
-            override["eye.left.open"] = left
-        if right is not None:
-            override["eye.right.open"] = right
+        # Step 18a: the panel can keep the eyes open without disabling the
+        # director's other work.
+        if self._blink_enabled:
+            left, right = frame.blink
+            if left is not None:
+                override["eye.left.open"] = left
+            if right is not None:
+                override["eye.right.open"] = right
 
         # Mood body offsets are a second additive layer: they fade with the
         # mood and never replace the director, actions, lip sync, or cursor.
@@ -1423,27 +1429,31 @@ class VrmRenderer:
 
         # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
         # pitch at 12/10 degrees, eyes at half scale of their normalized range.
+        # The 18a panel can disable it entirely or scale it without touching
+        # the authored per-mood intents.
         ease = 1.0 - math.exp(-10.0 * dt)
         self._cursor_cur_x += (self._cursor_x - self._cursor_cur_x) * ease
         self._cursor_cur_y += (self._cursor_y - self._cursor_cur_y) * ease
-        if abs(self._cursor_cur_x) > 1e-6:
-            additive["head.yaw"] = (
-                additive.get("head.yaw", 0.0)
-                + self._cursor_cur_x * _CURSOR_HEAD_YAW_DEG
-            )
-            additive["eyes.x"] = (
-                additive.get("eyes.x", 0.0)
-                + self._cursor_cur_x * _CURSOR_EYE_SCALE
-            )
-        if abs(self._cursor_cur_y) > 1e-6:
-            additive["head.pitch"] = (
-                additive.get("head.pitch", 0.0)
-                + self._cursor_cur_y * _CURSOR_HEAD_PITCH_DEG
-            )
-            additive["eyes.y"] = (
-                additive.get("eyes.y", 0.0)
-                + self._cursor_cur_y * _CURSOR_EYE_SCALE
-            )
+        if self._cursor_follow and self._gaze_strength > 1e-6:
+            gain = self._gaze_strength
+            if abs(self._cursor_cur_x) > 1e-6:
+                additive["head.yaw"] = (
+                    additive.get("head.yaw", 0.0)
+                    + self._cursor_cur_x * _CURSOR_HEAD_YAW_DEG * gain
+                )
+                additive["eyes.x"] = (
+                    additive.get("eyes.x", 0.0)
+                    + self._cursor_cur_x * _CURSOR_EYE_SCALE * gain
+                )
+            if abs(self._cursor_cur_y) > 1e-6:
+                additive["head.pitch"] = (
+                    additive.get("head.pitch", 0.0)
+                    + self._cursor_cur_y * _CURSOR_HEAD_PITCH_DEG * gain
+                )
+                additive["eyes.y"] = (
+                    additive.get("eyes.y", 0.0)
+                    + self._cursor_cur_y * _CURSOR_EYE_SCALE * gain
+                )
 
         return additive, override
 
@@ -1685,6 +1695,101 @@ class VrmRenderer:
         self._widget.set_fps(self._fps)
         if self._timer is not None:
             self._timer.setInterval(max(1, round(1000.0 / self._fps)))
+
+    # ── Step 18a live controls ────────────────────────────────────────────────
+
+    def set_mouth_params(
+        self,
+        *,
+        mouth_max: float | None = None,
+        mouth_gain: float | None = None,
+        mouth_floor: float | None = None,
+    ) -> None:
+        """Update the VRM mouth shaper without rebuilding the renderer."""
+        shaper = self._mouth_shaper
+        if mouth_max is not None:
+            shaper.mouth_max = _clamp(float(mouth_max), 0.0, 1.0)
+        if mouth_gain is not None:
+            shaper.mouth_gain = max(0.0, float(mouth_gain))
+        if mouth_floor is not None:
+            shaper.mouth_floor = _clamp(float(mouth_floor), 0.0, 0.999)
+
+    def set_lip_sync_enabled(self, enabled: bool) -> None:
+        self._lip_sync_enabled = bool(enabled)
+        if not self._lip_sync_enabled:
+            self._lip.clear()
+
+    def set_lip_sync_offset_ms(self, value: float) -> None:
+        self._lip_sync_offset_ms = float(value)
+        self._lip.offset_ms = self._lip_sync_offset_ms
+
+    def set_blink_enabled(self, enabled: bool) -> None:
+        self._blink_enabled = bool(enabled)
+
+    def set_cursor_follow(self, enabled: bool) -> None:
+        self._cursor_follow = bool(enabled)
+        if not self._cursor_follow:
+            self._cursor_x = 0.0
+            self._cursor_y = 0.0
+
+    def set_gaze_strength(self, value: float) -> None:
+        self._gaze_strength = _clamp(float(value), 0.0, 2.0)
+
+    def set_idle_clips_enabled(self, enabled: bool) -> None:
+        self._idle_clips_enabled = bool(enabled)
+        if not self._idle_clips_enabled:
+            self._stop_idle_clip(float(self._clock()), schedule=False)
+
+    def set_idle_clip_bounds(
+        self, min_s: float | None = None, max_s: float | None = None
+    ) -> None:
+        if min_s is not None:
+            self._idle_clip_min_s = max(0.1, float(min_s))
+        if max_s is not None:
+            self._idle_clip_max_s = max(self._idle_clip_min_s, float(max_s))
+        self._idle_clip_max_s = max(
+            self._idle_clip_min_s, self._idle_clip_max_s
+        )
+
+    def set_talking_gestures_enabled(self, enabled: bool) -> None:
+        self._talking_gestures_enabled = bool(enabled)
+        if not self._talking_gestures_enabled:
+            self._stop_talking_clip(float(self._clock()), schedule=False)
+
+    def set_talking_gesture_gain(self, value: float) -> None:
+        self._talking_gain = max(0.1, float(value))
+
+    def preview_expression(
+        self, name: str, weight: float = 1.0, reset_after_ms: int = 2500
+    ) -> bool:
+        """Briefly show an expression, then release it (18a calibration)."""
+        expression = str(name or "").strip()
+        if not expression or expression not in self._expressions:
+            return False
+        self._widget.set_expression(expression, weight=weight)
+        QTimer.singleShot(
+            max(100, int(reset_after_ms)),
+            lambda: self._widget.set_expression(expression, 0.0),
+        )
+        return True
+
+    def save_expression_tag(self, tag: str, expression: str) -> str:
+        """Persist ``tag -> expression`` into the current model profile."""
+        clean_tag = str(tag or "").strip()
+        clean_expression = str(expression or "").strip()
+        if not clean_tag:
+            raise ValueError("A mood tag is required")
+        if clean_expression not in self._expressions:
+            raise ValueError(f"Unknown expression {clean_expression!r} for this model")
+        if self._profile_path is None:
+            raise ValueError("No model profile is available to save into")
+        tags = self._profile.get("expression_tags")
+        if not isinstance(tags, dict):
+            tags = {}
+            self._profile["expression_tags"] = tags
+        tags[clean_tag] = clean_expression
+        save_profile(self._profile_path, self._profile)
+        return str(self._profile_path)
 
     def set_behavior_director(self, enabled: bool) -> None:
         self._director_enabled = bool(enabled)

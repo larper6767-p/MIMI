@@ -25,6 +25,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from core.atomic import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 AVATAR_CONFIG_NAME = "avatar.json"
@@ -58,6 +60,7 @@ DEFAULT_AVATAR_CONFIG: dict[str, Any] = {
             "mood_multiplier": 1.0,
         },
         "idle_loop": True,
+        "cursor_follow": True,
     },
     "live2d": {
         "scale": 2.2,
@@ -79,6 +82,22 @@ DEFAULT_AVATAR_CONFIG: dict[str, Any] = {
         # Step 16h: empty space around the VRM passes clicks to the desktop.
         "click_through": True,
         "click_through_margin_px": 6,
+        # Step 18a: the control-panel defaults for the VRM face, gaze, idle
+        # clips, and talking gestures.  They live here so a fresh install and
+        # "reset to default" resolve real keys, and the panel schema can point
+        # at them without guessing.
+        "mouth_max": 0.55,
+        "mouth_gain": 1.0,
+        "mouth_floor": 0.0,
+        "lip_sync_offset_ms": 0.0,
+        "gaze_strength": 1.0,
+        "idle_clips_enabled": True,
+        "idle_clip_min_s": 12.0,
+        "idle_clip_max_s": 30.0,
+        "talking_gestures_enabled": True,
+        "talking_gesture_min_s": 3.0,
+        "talking_gesture_max_s": 8.0,
+        "talking_gesture_gain": 1.0,
     },
 }
 
@@ -244,10 +263,8 @@ def write_avatar_config(
 ) -> Path:
     """Write ``avatar.json`` in the nested schema; never touch the legacy file."""
     path = avatar_config_path(config_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
     normalized = normalize_avatar_config(data)
-    path.write_text(
-        json.dumps(normalized, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    atomic_write_text(
+        path, json.dumps(normalized, indent=2, ensure_ascii=False) + "\n"
     )
     return path

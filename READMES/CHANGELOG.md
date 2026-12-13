@@ -5,6 +5,47 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - Step 18a: one control panel for everything
+
+A single generated window, opened from the tray or the right-click menu, now
+covers every user-facing setting without touching the pet's rendering path.
+
+- `config/settings_schema.json` is the source of truth: 60 settings across nine
+  tabs (Home, Avatar, Face, Voice, Behaviour, Brain, Calibration, System,
+  Studio), with labels, ranges, defaults, storage, apply mode, and one-line
+  descriptions. Buttons are actions, not stored values.
+- `src/core/settings.py` validates the schema, resolves each storage kind
+  (`avatar`, `personality`, `state`, `json`, `env`, `none`, `action`), coerces
+  values, masks secrets, and writes atomically through `core/atomic.py`.
+  Unknown keys survive; secrets go only to `.env`, never to tracked config or
+  the page.
+- `src/gui/panel_bridge.py` is the Qt-free apply/reset/undo/action/state layer.
+  Live changes call the same setters the app uses; restart-only changes are
+  marked "needs restart"; per-setting reset, per-tab reset, and a single undo
+  step are supported.
+- `src/gui/panel_server.py` serves `web/panel/` from `127.0.0.1` on an
+  ephemeral port with a per-session token and same-origin checks. No remote
+  URLs, CDNs, or CORS. `src/gui/panel_window.py` is a normal, non-always-on-top
+  `QWebEngineView` window (minimum 900x650); closing it stops the server and
+  leaves no timers behind.
+- `web/panel/` is the pastel light/dark UI: sidebar navigation, rounded cards,
+  large controls with live values, inline SVG icons, a vendored Nunito font,
+  keyboard focus states, mood preview chips, a doctor table, and a Studio
+  placeholder. The tray and right-click menus both open it; it can also be
+  opened in the browser.
+- New VRM live setters cover mouth cap/gain/floor, lip-sync enable/offset,
+  blink, cursor gaze strength/follow, idle clips, talking gestures, expression
+  preview, and per-model expression-tag mapping. `Speaker` can change voice id
+  and TTS model live; recording honours `EVELYN_MIC_DEVICE`; proactive limits
+  can change without a restart.
+- Tests: schema coverage, bridge apply/reset/undo/secrets, server token/origin/
+  static safety, a Playwright smoke pass over every tab, slider, theme, secret,
+  and per-tab reset, plus the existing full suite. Screenshots for every tab in
+  light and dark live in `READMES/step18a/`. A real VRM renderer benchmark held
+  30 fps median with the panel closed and open. Live2D goldens are untouched.
+- This step deliberately stops before any animation/Studio work; Studio is a
+  placeholder only.
+
 ## 2026-12 - VRM Phase 2, Step 16i: face-safe moods
 
 Mood expressions no longer close her eyes or pin her mouth open while she
