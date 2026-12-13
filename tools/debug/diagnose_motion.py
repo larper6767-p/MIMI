@@ -6,7 +6,7 @@ Samples widget._current for the key idle params across ~4 s and prints them,
 so we can see if breath/sway/pose are oscillating or pinned static.
 
 Run from project root:
-    .venv\\Scripts\\python tools\\diagnose_motion.py
+    .venv\\Scripts\\python tools\\debug\\diagnose_motion.py
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 try:

@@ -47,6 +47,20 @@ def install_crash_handlers(root: Path) -> None:
     )
 
 
+def import_keyboard():
+    """Import the optional global-hotkey package.
+
+    Returns ``(module, error)``.  ``keyboard`` is Windows-focused and needs a
+    real input stack, so on CI/headless/non-Windows hosts the import can fail;
+    that must not stop the app from starting.
+    """
+    try:
+        import keyboard
+        return keyboard, None
+    except Exception as exc:  # ImportError, or a platform-specific OSError
+        return None, exc
+
+
 def load_env(root: Path, fields: Sequence[tuple[str, str]] = KEY_FIELDS) -> dict[str, str]:
     """Load ``root/.env`` and return the current key values (never logs them)."""
     try:

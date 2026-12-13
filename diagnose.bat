@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" tools\diagnose_live2d.py
+".venv\Scripts\python.exe" tools\debug\diagnose_live2d.py
 if errorlevel 1 (
     echo.
     echo  Diagnostic script failed to run.

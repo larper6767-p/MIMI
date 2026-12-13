@@ -133,7 +133,7 @@ moves or resizes the model window.
 ├── logs/                      rotating runtime logs (created at runtime)
 ├── memory_store/              local vector database (created when enabled)
 ├── .env                       private API keys (never commit)
-├── setup.bat / run.bat        Windows setup and launcher
+├── setup.bat / run.bat        Windows setup and launcher (`run.bat --doctor`)
 └── diagnose.bat               writes diagnose_out.txt
 ```
 
@@ -237,7 +237,7 @@ than deleting them.
 | `tools/measure_prompt.py` | Prompt-size and provider-usage summary from logs (supports `--since`) |
 | `tools/live2d_preview.py` | Tune framing, liveliness, and body behavior |
 | `tools/vrm_preview.py` | Render one `.vrm` on a transparent standalone window through `VrmRenderer` (includes the configured rest pose) |
-| `tools/diagnose_live2d.py` | Live2D/system diagnostics (`diagnose.bat`) |
+| `tools/debug/diagnose_live2d.py` | Live2D/system diagnostics (`diagnose.bat`) |
 | `tools/gen_sfx.py` | Generate SFX clips in her voice |
 | `tools/gen_sfx_foley.py` | Generate foley clips |
 | `tools/behavior_state_table.py` | Print behavior-state response tables |
@@ -289,11 +289,12 @@ checklist for anything that needs a real window, microphone, or speakers.
 | Symptom | Check |
 |---|---|
 | `Python not found` during setup | Reinstall Python with **Add Python to PATH** |
-| No reply or no voice | Check `CEREBRAS_API_KEY` and `FISH_API_KEY` in `.env` |
+| No reply or no voice | Run `run.bat --doctor`; check `CEREBRAS_API_KEY`, `FISH_API_KEY`, and `voice_id` |
 | First reply is slow | Whisper downloads its model once, then uses the cache |
-| App will not start | Run `diagnose.bat`, inspect `diagnose_out.txt` and `logs/` |
+| App will not start | Run `run.bat --doctor` or `diagnose.bat`, inspect `logs/` |
 | Memory seems inconsistent | Run `tools/memory_doctor.py`; back up before restoring |
 | TTS fails | The reply stays in the bubble with a one-time voice-unavailable note |
+| Voice id rejected | Use 1–128 chars from `A-Z a-z 0-9 _ -`; a fish.audio URL is accepted |
 | No Live2D model | The sprite fallback is intentional; check `renderer` in `config/avatar.json` |
 
 ---
