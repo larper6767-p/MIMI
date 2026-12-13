@@ -17,6 +17,10 @@ if not exist ".env" (
     copy /y ".env.example" ".env" >nul
 )
 
+rem ---- Doctor mode: health table instead of launching the pet ------
+if /I "%~1"=="--doctor" goto :doctor
+if /I "%~1"=="doctor" goto :doctor
+
 echo  Starting Evelyn...
 echo  (The app will ask for your API keys on first launch.)
 echo.
@@ -29,3 +33,9 @@ if errorlevel 1 (
     echo.
     pause
 )
+exit /b 0
+
+:doctor
+shift
+".venv\Scripts\python.exe" -m src.doctor %1 %2 %3 %4 %5 %6
+exit /b %errorlevel%

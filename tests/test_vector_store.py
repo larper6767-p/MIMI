@@ -130,6 +130,36 @@ def test_search_returns_most_relevant_first(store):
     assert hits[0]["distance"] <= hits[-1]["distance"]     # closest first
 
 
+def test_search_hits_include_cosine_similarity(store):
+    """Step 16g: dedupe needs a cosine, not chromadb's raw distance."""
+    import math
+    store.add_memory("I love coffee in the morning.", metadata={"kind": "fact"})
+    hits = store.search_memories("coffee", top_k=1)
+    assert hits[0]["cosine"] is not None
+    assert -1.0 <= hits[0]["cosine"] <= 1.0
+    assert math.isclose(hits[0]["cosine"], 1.0 - hits[0]["distance"] / 2.0)
+
+
+def test_distance_to_cosine_conversions():
+    from memory.vector_store import distance_to_cosine
+
+    # Default chromadb space: squared L2 on unit vectors.
+    assert distance_to_cosine(0.0, "l2") == pytest.approx(1.0)
+    assert distance_to_cosine(0.2, "l2") == pytest.approx(0.9)
+    assert distance_to_cosine(2.0, "l2") == pytest.approx(0.0)
+    # Explicit cosine / inner-product spaces report 1 - cos.
+    assert distance_to_cosine(0.1, "cosine") == pytest.approx(0.9)
+    assert distance_to_cosine(0.1, "ip") == pytest.approx(0.9)
+    # Clamped, and None passes through.
+    assert distance_to_cosine(10.0, "l2") == -1.0
+    assert distance_to_cosine(None) is None
+
+
+def test_store_reports_its_hnsw_space(store):
+    # Nothing sets hnsw:space, so chromadb's default applies.
+    assert store.space in ("l2", "cosine", "ip")
+
+
 def test_search_empty_query_returns_empty(store):
     store.add_memory("something")
     assert store.search_memories("   ") == []

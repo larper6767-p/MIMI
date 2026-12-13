@@ -148,6 +148,50 @@ def extract_facts_structured(
 
 # ── Semantic deduplication ───────────────────────────────────────────────────
 
+#: Warn once per process when the similarity search itself fails; a broken
+#: store must not spam the log on every extracted fact.
+_DEDUPE_WARNING_SHOWN = False
+
+#: chromadb's default HNSW space; ``VectorStore`` reports the real one.
+_DEFAULT_SPACE = "l2"
+
+
+def _cosine_from_hit(hit: Any, space: str) -> Optional[float]:
+    """Return the cosine similarity for one ``search_memories`` hit.
+
+    Real hits are dicts ``{"text", "distance", "score", "cosine", ...}`` (see
+    :meth:`memory.vector_store.VectorStore.search_memories`).  ``score`` there
+    is ``1/(1+distance)``, which is *not* a cosine, so it is only a fallback.
+    """
+    if isinstance(hit, dict):
+        if hit.get("cosine") is not None:
+            return float(hit["cosine"])
+        distance = hit.get("distance")
+        # Imported lazily so this module stays importable without chromadb.
+        try:
+            from memory.vector_store import distance_to_cosine
+        except Exception:  # pragma: no cover - defensive
+            distance_to_cosine = None  # type: ignore[assignment]
+        if distance is not None:
+            if distance_to_cosine is not None:
+                return distance_to_cosine(distance, space)
+            d = float(distance)
+            return max(-1.0, min(1.0, 1.0 - (d if space in ("cosine", "ip") else d / 2.0)))
+        score = hit.get("score")
+        return None if score is None else float(score)
+    if isinstance(hit, (tuple, list)) and len(hit) >= 2:
+        return float(hit[1])
+    return None
+
+
+def _hit_text(hit: Any) -> str:
+    if isinstance(hit, dict):
+        return str(hit.get("text") or "")
+    if isinstance(hit, (tuple, list)) and hit:
+        return str(hit[0])
+    return ""
+
+
 def semantic_dedupe(
     new_facts: List[str],
     existing_facts: List[str],
@@ -155,49 +199,60 @@ def semantic_dedupe(
     threshold: float = 0.92
 ) -> Tuple[List[str], List[Tuple[str, str, float]]]:
     """Deduplicate facts using semantic similarity.
-    
+
     Args:
         new_facts: New facts to check
-        existing_facts: Existing facts in memory
-        vector_store: Optional vector store with similarity search
-        threshold: Similarity threshold (0.92 = very similar)
-    
+        existing_facts: Existing facts in memory (kept for API compatibility;
+            the vector store is the source of truth)
+        vector_store: Optional vector store with ``search_memories()``
+        threshold: **Cosine similarity** threshold (0.92 = very similar)
+
     Returns:
-        (unique_facts, duplicates) where duplicates is list of (new_fact, similar_to, score)
+        (unique_facts, duplicates) where duplicates is list of
+        (new_fact, similar_to, cosine).
     """
+    global _DEDUPE_WARNING_SHOWN
+
     if not vector_store or not hasattr(vector_store, 'enabled') or not vector_store.enabled:
         # No vector store, return all facts as unique
         return new_facts, []
-    
+
+    space = str(getattr(vector_store, "space", _DEFAULT_SPACE) or _DEFAULT_SPACE)
     unique = []
     duplicates = []
-    
+
     for fact in new_facts:
         try:
-            # Query for similar facts
-            results = vector_store.query(fact, k=3)
-            
-            # Check if any result is too similar
-            found_duplicate = False
-            for text, score in results:
-                if score >= threshold:
-                    # Too similar to existing fact
-                    duplicates.append((fact, text, score))
-                    found_duplicate = True
-                    logger.info(
-                        f"[semantic-dedupe] rejected: {fact!r} "
-                        f"(similar to: {text!r}, score={score:.3f})"
-                    )
-                    break
-            
-            if not found_duplicate:
-                unique.append(fact)
-        
+            # The real store exposes search_memories(); VectorStore used to be
+            # called with a non-existent query() and the error was swallowed at
+            # DEBUG, so dedupe silently never ran.
+            results = vector_store.search_memories(fact, top_k=3)
         except Exception as e:
-            logger.debug(f"[semantic-dedupe] query failed for {fact!r}: {e}")
-            # On error, keep the fact
+            if not _DEDUPE_WARNING_SHOWN:
+                logger.warning(
+                    "[semantic-dedupe] similarity search failed (%s); "
+                    "keeping every fact", e)
+                _DEDUPE_WARNING_SHOWN = True
             unique.append(fact)
-    
+            continue
+
+        found_duplicate = False
+        for hit in results or []:
+            cosine = _cosine_from_hit(hit, space)
+            if cosine is None or cosine < threshold:
+                continue
+            text = _hit_text(hit)
+            duplicates.append((fact, text, cosine))
+            found_duplicate = True
+            logger.info(
+                f"[semantic-dedupe] rejected: {fact!r} "
+                f"(similar to: {text!r}, cosine={cosine:.3f})"
+            )
+            break
+
+        if not found_duplicate:
+            unique.append(fact)
+
     return unique, duplicates
 
 

@@ -4,12 +4,12 @@
 Purpose: find out whether the model renders and ANIMATES on this machine,
 independent of the Evelyn app. Based on the official examples/main_pyside6.py.
 
-Run from the project folder (put this file in tools/ or the project root):
+Run from the project folder (this file lives in tools/debug/):
 
-    .venv\\Scripts\\python test_live2d_minimal.py
-    .venv\\Scripts\\python test_live2d_minimal.py --canvas        (use the Canvas FBO like the app)
-    .venv\\Scripts\\python test_live2d_minimal.py --app-format    (use the same GL format as the app)
-    .venv\\Scripts\\python test_live2d_minimal.py --model "C:\\path\\to\\简.model3.json"
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py --canvas        (use the Canvas FBO like the app)
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py --app-format    (use the same GL format as the app)
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py --model "C:\\path\\to\\简.model3.json"
 
 What you should see:
   * the model, with a transparent background
@@ -21,9 +21,9 @@ What you should see:
 PROOF TEST for the "model goes static" bug (run both, with --no-auto so the SDK
 is not animating anything for you):
 
-    .venv\\Scripts\\python test_live2d_minimal.py --no-auto --legacy-set
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py --no-auto --legacy-set
         -> head does NOT sway; console shows wrote=... read_back=0.0
-    .venv\\Scripts\\python test_live2d_minimal.py --no-auto
+    .venv\\Scripts\\python tools/debug/test_live2d_minimal.py --no-auto
         -> head sways; console shows read_back close to wrote
 
 Controls: drag with left mouse button to move, right click or Esc to quit.
@@ -61,7 +61,7 @@ def find_model() -> Path:
     if args.model:
         return Path(args.model)
     here = Path(__file__).resolve().parent
-    for root in (here, here.parent):
+    for root in (here, here.parent, here.parent.parent):
         p = root / "characters" / "marin" / "live2d" / "简.model3.json"
         if p.exists():
             return p
