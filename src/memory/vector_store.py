@@ -43,6 +43,8 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from core.notices import RateLimitedWarner, notify_safely
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -187,6 +189,7 @@ class NullVectorStore:
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.top_k = 0
+        self.on_error: Optional[Callable[[str], None]] = kwargs.get("on_error")
 
     def add_memory(self, text: str, metadata: Optional[Dict[str, Any]] = None,
                    mem_id: Optional[str] = None) -> str:
@@ -228,12 +231,15 @@ class VectorStore:
         telemetry: bool = False,
         client: Any = None,
         embedding_function: Optional[Callable[[Sequence[str]], List[List[float]]]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
     ) -> None:
         import chromadb  # lazy: disabled feature must not require the dep
 
         self.collection_name = collection_name
         self.top_k = max(1, int(top_k))
         self.max_distance = max_distance
+        self.on_error = on_error
+        self._search_warn = RateLimitedWarner("memory.vector_store.search", logger)
 
         if client is None:
             Path(path).mkdir(parents=True, exist_ok=True)
@@ -404,6 +410,13 @@ class VectorStore:
         return self._delete([i for i, m in zip(ids, metas)
                              if (m or {}).get("kind") == "fact"])
 
+    def _search_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_search_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_store.search", logger)
+            self._search_warn = warner
+        return warner
+
     def search_memories(self, query: str, top_k: Optional[int] = None) -> List[Dict[str, Any]]:
         """Return the ``top_k`` memories most similar to ``query`` (closest first)."""
         query = (query or "").strip()
@@ -414,7 +427,13 @@ class VectorStore:
             emb = self._embed([query])
             res = self._collection.query(query_embeddings=emb, n_results=k)
         except Exception as e:
-            logger.debug("Vector search failed: %s", e)
+            if self._search_warner().warn(
+                    "Vector search failed: %s", e, exc_info=True):
+                notify_safely(
+                    getattr(self, "on_error", None),
+                    "Memory warning: semantic memory search failed; "
+                    "continuing without it for now.",
+                )
             return []
 
         ids = (res.get("ids") or [[]])[0]
@@ -488,6 +507,7 @@ def create_vector_store(
     collection: Optional[str] = None,
     client: Any = None,
     embedding_function: Optional[Callable[[Sequence[str]], List[List[float]]]] = None,
+    on_error: Optional[Callable[[str], None]] = None,
 ) -> Any:
     """Build the configured store, or a :class:`NullVectorStore`.  Never raises.
 
@@ -499,7 +519,7 @@ def create_vector_store(
 
     # A real client implies an explicit request (tests); otherwise honour `enabled`.
     if client is None and not cfg.get("enabled"):
-        return NullVectorStore()
+        return NullVectorStore(on_error=on_error)
 
     try:
         return VectorStore(
@@ -512,10 +532,11 @@ def create_vector_store(
             telemetry=bool(cfg.get("telemetry", False)),
             client=client,
             embedding_function=embedding_function,
+            on_error=on_error,
         )
     except Exception as e:
         logger.warning("Vector memory unavailable (%s) — continuing without it", e)
-        return NullVectorStore()
+        return NullVectorStore(on_error=on_error)
 
 
 __all__ = [

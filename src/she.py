@@ -46,6 +46,7 @@ from core.config import Config
 from core import prompt_budget
 from core.memory import MemoryManager
 from core.model import ModelInterface, parse_mood_tag, split_sentences, next_fallback
+from core.notices import RateLimitedWarner
 from core.recording import record_until_silence, WakeWordDetector
 from core.whisper_cache import load_cached as load_whisper_cached
 from memory.vector_store import create_vector_store
@@ -74,6 +75,7 @@ class VoiceCompanion:
             state_dir=config.state_dir,
             tiers=config.closeness_tiers,
             closeness_enabled=config.closeness_enabled,
+            notice_callback=self._notify_user,
         )
         raw_facts = config.load_memory()
         self.memory.load_facts(raw_facts)
@@ -83,6 +85,10 @@ class VoiceCompanion:
         # the memory pipeline is byte-identical to before.
         try:
             self.vector_store = create_vector_store()
+            try:
+                self.vector_store.on_error = self._notify_user
+            except Exception:
+                pass
             if getattr(self.vector_store, "enabled", False):
                 self.memory.attach_vector_store(self.vector_store)
                 # Feature 2 maintenance: after the collection rename the old
@@ -183,6 +189,7 @@ class VoiceCompanion:
                 wake_word=config.wake_word,
                 sample_rate=config.sample_rate,
                 transcribe_fn=self.transcribe,
+                on_error=self._notify_user,
             )
             logger.info(f"Wake word enabled: '{config.wake_word}'")
 
@@ -237,6 +244,23 @@ class VoiceCompanion:
         except Exception as e:
             logger.debug(f"Restart continuity skipped: {e}")
             return 0
+
+    def _notify_user(self, message: str) -> None:
+        """Show a degraded-feature warning in the terminal (CLI path)."""
+        text = (message or "").strip()
+        if not text:
+            return
+        try:
+            print(f"  ! {text}", flush=True)
+        except Exception:
+            pass
+
+    def _fact_extract_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_fact_extract_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("she.fact_extraction", logger)
+            self._fact_extract_warn = warner
+        return warner
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
 
@@ -1078,7 +1102,11 @@ class VoiceCompanion:
                     f"(method={result.method}, candidates={result.total_candidates})"
                 )
         except Exception as e:
-            logger.debug(f"Fact extraction skipped: {e}")
+            if self._fact_extract_warner().warn(
+                    "Fact extraction failed: %s", e, exc_info=True):
+                self._notify_user(
+                    "Memory warning: fact extraction failed; this turn's "
+                    "details weren't saved.")
 
     _MISSED_PHRASES = [
         "Sorry, I didn't catch that. Say it again?",
@@ -1106,9 +1134,13 @@ class VoiceCompanion:
         print(f"✓ Remembered: {fact}")
 
     def cmd_forget(self) -> None:
-        self.memory.clear_facts()
+        ok = self.memory.clear_facts()
         self.config.save_memory([])
-        print("✓ Memory facts cleared")
+        if ok is False:
+            print("✗ Facts cleared locally, but semantic memory could not "
+                  "be erased; old semantic memories are hidden for now.")
+        else:
+            print("✓ Memory facts cleared")
 
     def cmd_mute(self) -> None:
         self.speaker.enabled = not self.speaker.enabled

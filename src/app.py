@@ -475,8 +475,9 @@ placeholder = _ui_art.placeholder
 
 class PetCompanion(VoiceCompanion):
     def __init__(self, config: Config, bus: Bus):
-        super().__init__(config)
+        # Set before super so startup warnings can reach the GUI bus.
         self.bus = bus
+        super().__init__(config)
         # Feature 23c: the Speaker reports abandoned synthesis from its worker
         # thread; the bus marshals the notice to the GUI thread.
         self.speaker.on_tts_failure = self._on_tts_failure
@@ -526,6 +527,26 @@ class PetCompanion(VoiceCompanion):
             self.bus.voice_issue.emit(text or "")
         except Exception:
             pass
+
+    def _notify_user(self, message: str) -> None:
+        """Show a degraded-feature warning without wiping the current reply."""
+        note = (message or "").strip()
+        if not note:
+            return
+        bus = getattr(self, "bus", None)
+        if bus is None:
+            return
+        try:
+            sig = getattr(bus, "notice", None)
+            if sig is not None:
+                sig.emit(note)
+            else:
+                status = getattr(bus, "status", None)
+                if status is not None:
+                    status.emit(note, False)
+        except Exception:
+            logging.getLogger(__name__).debug(
+                "Could not emit user notice", exc_info=True)
 
     def _state_line(self) -> Optional[str]:
         """The short self-feeling line, or None when the state feature is off.
@@ -2759,6 +2780,20 @@ class Pet(QWidget):
         self.show_bubble(self.bubble_text)
         self.hide_timer.start(8000)
 
+    def on_notice(self, text: str = ""):
+        """Append a non-destructive degraded-feature note to the bubble."""
+        note = (text or "").strip()
+        if not note:
+            return
+        self.typing_label.hide_indicator()
+        current = (getattr(self, "bubble_text", "") or "").rstrip()
+        if note in current:
+            self.hide_timer.start(8000)
+            return
+        self.bubble_text = (current + "\n\n" + note).strip() if current else note
+        self.show_bubble(self.bubble_text)
+        self.hide_timer.start(8000)
+
     def on_status(self, msg: str, keep: bool):
         self.on_start()
         self.on_text(msg)
@@ -3943,6 +3978,7 @@ def main():
     bus.status.connect(pet.on_status)
     bus.vision.connect(pet.on_vision_flash)
     bus.voice_issue.connect(pet.on_voice_issue)
+    bus.notice.connect(pet.on_notice)
     # Step 16g: if the voice id is missing/invalid, show the setup hint once
     # (the Speaker refuses to call the API per sentence).
     try:

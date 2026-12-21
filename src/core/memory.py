@@ -4,9 +4,11 @@ import logging
 import threading
 from datetime import datetime, date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import shutil
+
+from core.notices import RateLimitedWarner, notify_safely
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -208,6 +210,7 @@ class MemoryManager:
         vector_store: Any = None,
         data_dir: Optional[Path] = None,
         runtime_dir: Optional[Path] = None,
+        notice_callback: Optional[Callable[[str], None]] = None,
     ):
         provided_config_dir = config_dir is not None
         if config_dir is None:
@@ -237,6 +240,34 @@ class MemoryManager:
         # exact pre-feature behaviour — nothing is embedded or searched.
         self.vector_store: Any = vector_store
         self._vector_top_k: int = 4
+        self.notice_callback: Optional[Callable[[str], None]] = notice_callback
+        self._vector_search_warn = RateLimitedWarner(
+            "memory.vector_search", logger)
+        self._vector_clear_warn = RateLimitedWarner(
+            "memory.vector_clear", logger)
+        # If /forget cannot erase the fact embeddings, hide semantic recall
+        # until a later clear succeeds instead of resurrecting old memories.
+        self._vector_fact_recall_blocked = False
+
+    def set_notice_callback(self, callback: Optional[Callable[[str], None]]) -> None:
+        self.notice_callback = callback
+
+    def _notify(self, message: str) -> None:
+        notify_safely(getattr(self, "notice_callback", None), message)
+
+    def _search_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_vector_search_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_search", logger)
+            self._vector_search_warn = warner
+        return warner
+
+    def _clear_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_vector_clear_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_clear", logger)
+            self._vector_clear_warn = warner
+        return warner
 
     def _migrate_runtime_state(self) -> None:
         if not getattr(self, "_config_dir_provided", False):
@@ -286,13 +317,18 @@ class MemoryManager:
 
     def relevant_memories(self, query: str, top_k: Optional[int] = None) -> List[str]:
         """Return memory texts semantically relevant to ``query`` (may be empty)."""
-        if not query or self.vector_store is None:
+        if (not query or self.vector_store is None
+                or getattr(self, "_vector_fact_recall_blocked", False)):
             return []
         try:
             hits = self.vector_store.search_memories(
                 query, top_k=top_k or self._vector_top_k)
         except Exception as e:
-            logger.debug(f"Vector search skipped: {e}")
+            if self._search_warner().warn(
+                    "Vector search failed: %s", e, exc_info=True):
+                self._notify(
+                    "Memory warning: semantic recall failed; continuing "
+                    "without it for now.")
             return []
         return [h["text"] for h in hits if h.get("text")]
 
@@ -311,15 +347,31 @@ class MemoryManager:
             if self.vector_store is not None:
                 self.vector_store.add_memory(fact, metadata={"kind": "fact"})
 
-    def clear_facts(self) -> None:
+    def clear_facts(self) -> bool:
+        """Clear facts locally and in the vector store.
+
+        Returns False if the flat list was cleared but the semantic embeddings
+        could not be erased; semantic fact recall is then blocked until a
+        later clear succeeds so /forget cannot be undone by old vectors.
+        """
         self._facts.clear()
         # Forgetting must also forget the embeddings, or semantic recall would
         # keep resurrecting the facts the user just wiped.
         if self.vector_store is not None:
             try:
                 self.vector_store.clear_facts()
+                self._vector_fact_recall_blocked = False
             except Exception as e:
-                logger.debug("Vector fact clear skipped: %s", e)
+                self._vector_fact_recall_blocked = True
+                if self._clear_warner().warn(
+                        "Vector fact clear failed: %s", e, exc_info=True):
+                    self._notify(
+                        "Memory warning: couldn't erase old semantic "
+                        "memories; their recall is hidden for now.")
+                return False
+        else:
+            self._vector_fact_recall_blocked = False
+        return True
 
     def sync_vector_store(self) -> int:
         """Mirror flat facts and current summaries into the semantic store.

@@ -207,8 +207,15 @@ class CommandHandler:
     
     def cmd_forget(self) -> CommandResult:
         """Clear all memory facts."""
-        self.memory.clear_facts()
+        ok = self.memory.clear_facts()
         self.config.save_memory([])
+        if ok is False:
+            return CommandResult(
+                success=False,
+                message="⚠ Facts cleared locally, but semantic memory could not "
+                        "be erased; old semantic memories are hidden for now.",
+                speak=False,
+            )
         return CommandResult(
             success=True,
             message="✓ Memory facts cleared",
