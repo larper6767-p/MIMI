@@ -197,8 +197,6 @@ class VoiceCompanion:
         # Stores the most recent (user_text, reply_text). Injected into the system
         # prompt below so she can reference continuity without the whole history.
         self.last_exchange: Optional[tuple] = None
-        self._turns_since_fact_scan: int = 0
-        self._FACT_SCAN_EVERY = 2   # every N turns, to limit API cost on CLI
 
         # Feature 27b: same-day restart continuity.
         self._load_today_history()
@@ -1045,17 +1043,16 @@ class VoiceCompanion:
     def _extract_facts(self, user_text: str, reply_text: str) -> None:
         """Phase 4A: Extract durable facts using structured JSON and validation.
 
-        Runs every few turns (not each turn) to limit token/API cost. Uses the
-        Phase 4 hybrid extraction pipeline with structured outputs, semantic
-        deduplication (when vector store is available), and durability
-        classification.
+        Runs on every eligible turn.  The old every-other-turn gate
+        (``_FACT_SCAN_EVERY = 2``) started at turn 1, incremented to 1, returned
+        early on every odd turn and reset only on the following turn; facts
+        first stated on a skipped turn were never queued or reconsidered.
+        Uses the Phase 4 hybrid extraction pipeline with structured outputs,
+        semantic deduplication/reconciliation (when vector store is available),
+        and durability classification.
         """
         if not self.config.auto_extract_facts:
             return
-        self._turns_since_fact_scan += 1
-        if self._turns_since_fact_scan < self._FACT_SCAN_EVERY:
-            return
-        self._turns_since_fact_scan = 0
 
         try:
             from core.fact_extraction import (

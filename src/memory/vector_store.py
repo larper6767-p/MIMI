@@ -195,7 +195,10 @@ class NullVectorStore:
                    mem_id: Optional[str] = None) -> str:
         return ""
 
-    def search_memories(self, query: str, top_k: Optional[int] = None) -> List[Dict[str, Any]]:
+    def search_memories(
+        self, query: str, top_k: Optional[int] = None,
+        include_historical: bool = False,
+    ) -> List[Dict[str, Any]]:
         return []
 
     def count(self) -> int:
@@ -209,6 +212,10 @@ class NullVectorStore:
 
     def clear_facts(self) -> int:
         return 0
+
+    def mark_fact_historical(self, text: str,
+                             superseded_by: str = "") -> bool:
+        return False
 
     def migrate_from_json(self, path: Path, kind: str = "fact") -> int:
         return 0
@@ -240,6 +247,8 @@ class VectorStore:
         self.max_distance = max_distance
         self.on_error = on_error
         self._search_warn = RateLimitedWarner("memory.vector_store.search", logger)
+        self._historical_warn = RateLimitedWarner(
+            "memory.vector_store.historical", logger)
 
         if client is None:
             Path(path).mkdir(parents=True, exist_ok=True)
@@ -284,6 +293,10 @@ class VectorStore:
         meta = dict(metadata or {})
         if not meta:                      # chromadb rejects empty metadata
             meta = {"kind": "memory"}
+        if meta.get("kind") == "fact" and "historical" not in meta:
+            # Active facts are explicit so re-asserting a previously retired
+            # fact replaces its historical metadata instead of staying hidden.
+            meta["historical"] = False
         mid = mem_id or stable_id(str(meta.get("kind", "memory")), text)
         try:
             emb = self._embed([text])
@@ -294,6 +307,44 @@ class VectorStore:
         except Exception as e:
             logger.warning("Could not store memory: %s", e)
             return ""
+
+    def mark_fact_historical(self, text: str,
+                             superseded_by: str = "") -> bool:
+        """Retire an active fact vector without deleting its document.
+
+        Historical vectors keep the fact text/embedding for audit but are
+        excluded from default search results.
+        """
+        text = (text or "").strip()
+        if not text:
+            return False
+        mid = stable_id("fact", text)
+        meta = {
+            "kind": "fact",
+            "historical": True,
+            "superseded_by": str(superseded_by or ""),
+        }
+        try:
+            existing = self._collection.get(ids=[mid])
+            ids = existing.get("ids") if isinstance(existing, dict) else None
+            if not ids:
+                return False
+            self._collection.update(ids=[mid], metadatas=[meta])
+            return True
+        except Exception as e:
+            warner = getattr(self, "_historical_warn", None)
+            if warner is None:
+                warner = RateLimitedWarner(
+                    "memory.vector_store.historical", logger)
+                self._historical_warn = warner
+            if warner.warn("Could not mark fact historical: %s", e,
+                           exc_info=True):
+                notify_safely(
+                    getattr(self, "on_error", None),
+                    "Memory warning: an older fact could not be archived; "
+                    "it will be hidden from recall.",
+                )
+            return False
 
     # ── read ──────────────────────────────────────────────────────────────────
 
@@ -331,11 +382,13 @@ class VectorStore:
             return 0
 
     def sync_facts(self, facts: Sequence[str]) -> int:
-        """Make ``kind=fact`` vectors mirror the flat fact list.
+        """Make active ``kind=fact`` vectors mirror the flat fact list.
 
-        Adds missing facts and removes fact vectors no longer in memory.json,
-        so forgetting or hand-editing facts cannot be undone by semantic
-        recall.  Idempotent: running it again with the same list changes 0.
+        Adds missing facts and removes stale active fact vectors, so forgetting
+        or hand-editing facts cannot be undone by semantic recall.  Superseded
+        vectors carry ``historical: True`` and are preserved (kept for audit,
+        excluded from default search).  Idempotent: running it again with the
+        same list changes 0.
         """
         wanted: Dict[str, str] = {}
         for fact in facts or []:
@@ -344,12 +397,18 @@ class VectorStore:
                 wanted[stable_id("fact", text)] = text
 
         ids, _docs, metas = self._snapshot()
-        existing = {i for i, m in zip(ids, metas)
-                   if (m or {}).get("kind") == "fact"}
-        changed = self._delete([i for i in existing if i not in wanted])
+        active_fact_ids = {
+            i for i, m in zip(ids, metas)
+            if ((m or {}).get("kind") == "fact"
+                and not (m or {}).get("historical"))
+        }
+        # Historical facts are kept (not deleted) and stay out of default
+        # recall; only active fact vectors mirror the flat fact list.
+        changed = self._delete(
+            [i for i in active_fact_ids if i not in wanted])
 
         missing = [(i, text) for i, text in wanted.items()
-                   if i not in existing]
+                   if i not in active_fact_ids]
         if missing:
             try:
                 embeddings = self._embed([text for _, text in missing])
@@ -357,7 +416,8 @@ class VectorStore:
                     ids=[i for i, _ in missing],
                     documents=[text for _, text in missing],
                     embeddings=embeddings,
-                    metadatas=[{"kind": "fact"} for _ in missing],
+                    metadatas=[{"kind": "fact", "historical": False}
+                               for _ in missing],
                 )
                 changed += len(missing)
             except Exception as e:
@@ -417,15 +477,28 @@ class VectorStore:
             self._search_warn = warner
         return warner
 
-    def search_memories(self, query: str, top_k: Optional[int] = None) -> List[Dict[str, Any]]:
-        """Return the ``top_k`` memories most similar to ``query`` (closest first)."""
+    def search_memories(
+        self, query: str, top_k: Optional[int] = None,
+        include_historical: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Return the ``top_k`` memories most similar to ``query`` (closest first).
+
+        Historical (superseded) facts are excluded unless
+        ``include_historical=True``; ask for extra rows when filtering so old
+        vectors cannot crowd out active memories.
+        """
         query = (query or "").strip()
-        if not query or self.count() == 0:
+        count = self.count()
+        if not query or count == 0:
             return []
         k = max(1, int(top_k or self.top_k))
+        request_k = k
+        if not include_historical:
+            request_k = min(count, max(k * 2 + 8, k))
         try:
             emb = self._embed([query])
-            res = self._collection.query(query_embeddings=emb, n_results=k)
+            res = self._collection.query(
+                query_embeddings=emb, n_results=request_k)
         except Exception as e:
             if self._search_warner().warn(
                     "Vector search failed: %s", e, exc_info=True):
@@ -443,6 +516,9 @@ class VectorStore:
 
         hits: List[Dict[str, Any]] = []
         for i, text in enumerate(docs):
+            meta = metas[i] if i < len(metas) else {}
+            if not include_historical and (meta or {}).get("historical"):
+                continue
             dist = dists[i] if i < len(dists) else None
             if (self.max_distance is not None and dist is not None
                     and dist > float(self.max_distance)):
@@ -453,8 +529,10 @@ class VectorStore:
                 "distance": dist,
                 "score": None if dist is None else 1.0 / (1.0 + float(dist)),
                 "cosine": distance_to_cosine(dist, self.space),
-                "metadata": metas[i] if i < len(metas) else {},
+                "metadata": meta,
             })
+            if len(hits) >= k:
+                break
         return hits
 
     # ── migration ─────────────────────────────────────────────────────────────
@@ -489,9 +567,14 @@ class VectorStore:
         before = self.count()
         ids = [stable_id(kind, t) for t in texts]
         embs = self._embed(texts)
+        metadatas = [
+            {"kind": kind, "historical": False} if kind == "fact"
+            else {"kind": kind}
+            for _ in texts
+        ]
         self._collection.upsert(
             ids=ids, documents=texts, embeddings=embs,
-            metadatas=[{"kind": kind} for _ in texts],
+            metadatas=metadatas,
         )
         added = max(0, self.count() - before)
         logger.info("Vector memory migration: %d new of %d", added, len(texts))
