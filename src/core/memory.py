@@ -39,7 +39,8 @@ class EpisodeStore:
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
-    def record(self, role: str, text: str, mood: Optional[str] = None) -> None:
+    def record(self, role: str, text: str, mood: Optional[str] = None,
+               interrupted: bool = False) -> None:
         """Append one turn to today's episode file."""
         entry: Dict[str, Any] = {
             "ts": datetime.now().isoformat(timespec="seconds"),
@@ -47,6 +48,8 @@ class EpisodeStore:
             "text": text[:2000],  # hard cap per entry
             "mood": mood,
         }
+        if interrupted:
+            entry["interrupted"] = True
         path = self._today_file()
         with self._lock:
             episodes = self._read_file(path)
@@ -612,8 +615,9 @@ class MemoryManager:
 
     # ── Episodes ──────────────────────────────────────────────────────────────
 
-    def log_turn(self, role: str, text: str, mood: Optional[str] = None) -> None:
-        self.episode_store.record(role, text, mood)
+    def log_turn(self, role: str, text: str, mood: Optional[str] = None,
+                 interrupted: bool = False) -> None:
+        self.episode_store.record(role, text, mood, interrupted=interrupted)
 
     def save_summary(self, day: str, summary: str) -> None:
         self.episode_store.save_summary(day, summary)
