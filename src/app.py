@@ -562,8 +562,17 @@ class PetCompanion(VoiceCompanion):
         self.turn_lock = threading.Lock()
         self.interrupt_monitor = InterruptMonitor(
             sample_rate=config.sample_rate,
-            threshold_multiplier=3.5,
+            threshold_multiplier=float(getattr(
+                config, "barge_in_threshold_multiplier", 3.5)),
+            noise_floor=float(getattr(config, "barge_in_noise_floor", 0.015)),
+            calibration_samples=int(getattr(
+                config, "barge_in_calibration_samples", 12)),
         )
+        # Sync the wake detector + monitor with the loaded/validated config.
+        try:
+            self.apply_audio_config()
+        except Exception as e:
+            logger.debug("[audio] initial sensitivity sync failed: %s", e)
         self._reply_token_seq = 0
         self._active_reply_token = None
         self._reply_lifecycle_lock = threading.Lock()
@@ -661,6 +670,14 @@ class PetCompanion(VoiceCompanion):
                 reset()
         except Exception:
             logger.debug("[interrupt] monitor reset failed", exc_info=True)
+
+    def _barge_in_grace_seconds(self) -> float:
+        """Configured feedback-protection grace after her first audio starts."""
+        try:
+            ms = float(getattr(self.config, "barge_in_grace_ms", 500))
+        except (TypeError, ValueError):
+            ms = 500.0
+        return max(0.0, ms / 1000.0)
 
     def _stop_speaker_if_token_active(self, token, monitor) -> bool:
         lock = self._get_reply_lifecycle_lock()
@@ -1080,11 +1097,13 @@ class PetCompanion(VoiceCompanion):
 
         # Part 3-A: start the interrupt monitor now; keep it alive until TTS
         # drains completely (not just until LLM streaming ends).
-        # A 500 ms grace period at start prevents her own speaker output from
-        # immediately triggering the threshold (feedback false-positive).
+        # A 500 ms (configurable via barge_in_grace_ms) grace period at start
+        # prevents her own speaker output from immediately triggering the
+        # threshold (feedback false-positive).
         reply_token = self._next_reply_token()
         reply_monitor = self._start_monitor_for_reply(reply_token)
         _grace_until = [0.0]   # mutable cell for lambda; set after first audio
+        _grace_s = self._barge_in_grace_seconds()
 
         import time as _time
 
@@ -1144,7 +1163,7 @@ class PetCompanion(VoiceCompanion):
                         spoken_parts.append(spoken)
                     # Start grace period on first queued sentence
                     if _grace_until[0] == 0.0:
-                        _grace_until[0] = _time.monotonic() + 0.5
+                        _grace_until[0] = _time.monotonic() + _grace_s
 
             # item 14: don't speak leftover buffer if the user interrupted
             if not mood_done and not interrupted:
@@ -1155,7 +1174,7 @@ class PetCompanion(VoiceCompanion):
                 if spoken:
                     spoken_parts.append(spoken)
                 if _grace_until[0] == 0.0:
-                    _grace_until[0] = _time.monotonic() + 0.5
+                    _grace_until[0] = _time.monotonic() + _grace_s
 
             # Feature 19: she yields the floor after a real mid-reply cut-off
             if interrupted:
@@ -1230,7 +1249,7 @@ class PetCompanion(VoiceCompanion):
 
         def _speak(text, mood, tags):
             if _grace_until[0] == 0.0:
-                _grace_until[0] = _time.monotonic() + 0.5
+                _grace_until[0] = _time.monotonic() + self._barge_in_grace_seconds()
             # Features 28/29: the voice gets the spoken text only.  Silent
             # narration (double-asterisk beats) is diverted to the bubble
             # display instead, and {{remember: ...}} self-notes vanish (they
@@ -4369,6 +4388,13 @@ def main():
         if hasattr(companion.config, "tts_model"):
             companion.config.tts_model = value
 
+    def _set_audio_setting(attr: str, value, cast) -> None:
+        if hasattr(companion.config, attr):
+            setattr(companion.config, attr, cast(value))
+        apply_audio = getattr(companion, "apply_audio_config", None)
+        if callable(apply_audio):
+            apply_audio()
+
     def _panel_callbacks() -> Dict[str, Callable]:
         return {
             "avatar.click_through": lambda v: pet.set_vrm_click_through(bool(v)),
@@ -4404,6 +4430,30 @@ def main():
             "voice.speed": lambda v: _set_voice_speed(float(v)),
             "voice.volume": lambda v: companion.speaker.set_volume(float(v)),
             "voice.mute": lambda v: setattr(companion.speaker, "enabled", not bool(v)),
+            "voice.mic_sensitivity": lambda v: _set_audio_setting(
+                "vad_threshold_multiplier", v, float
+            ),
+            "voice.mic_noise_floor": lambda v: _set_audio_setting(
+                "vad_noise_floor", v, float
+            ),
+            "voice.mic_calibration_samples": lambda v: _set_audio_setting(
+                "vad_calibration_samples", v, int
+            ),
+            "voice.wake_calibration_samples": lambda v: _set_audio_setting(
+                "wake_word_calibration_samples", v, int
+            ),
+            "voice.barge_in_sensitivity": lambda v: _set_audio_setting(
+                "barge_in_threshold_multiplier", v, float
+            ),
+            "voice.barge_in_noise_floor": lambda v: _set_audio_setting(
+                "barge_in_noise_floor", v, float
+            ),
+            "voice.barge_in_calibration_samples": lambda v: _set_audio_setting(
+                "barge_in_calibration_samples", v, int
+            ),
+            "voice.barge_in_grace_ms": lambda v: _set_audio_setting(
+                "barge_in_grace_ms", v, int
+            ),
             "voice.tts_model": lambda v: _set_tts_model(str(v)),
             "behaviour.liveliness": lambda v: pet.set_liveliness(float(v)),
             "behaviour.behavior_director": lambda v: pet.set_behavior_director_enabled(bool(v)),

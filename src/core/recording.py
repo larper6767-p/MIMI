@@ -59,12 +59,27 @@ def rms(block: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(block))))
 
 
-def calibrate_noise(stream: Any, block: int, samples: int = 15) -> float:
-    """Measure ambient noise floor and return a safe threshold."""
-    readings = [rms(stream.read(block)[0]) for _ in range(samples)]
+def calibrate_noise(
+    stream: Any,
+    block: int,
+    samples: int = 15,
+    threshold_multiplier: float = 3.0,
+    noise_floor: float = 0.01,
+) -> float:
+    """Measure ambient noise floor and return a safe threshold.
+
+    ``threshold_multiplier`` and ``noise_floor`` default to the historical
+    constants (3.0 / 0.01) so callers that omit them keep the same behaviour;
+    the voice recorder passes the user's configured sensitivity values in.
+    """
+    count = max(1, int(samples))
+    readings = [rms(stream.read(block)[0]) for _ in range(count)]
     noise = float(np.mean(readings))
-    threshold = max(noise * 3.0, 0.01)
-    logger.debug(f"Noise floor: {noise:.4f}  threshold: {threshold:.4f}")
+    threshold = max(noise * float(threshold_multiplier), float(noise_floor))
+    logger.debug(
+        "Noise floor: %.4f  threshold: %.4f (x%.2f, floor %.4f, %d samples)",
+        noise, threshold, float(threshold_multiplier), float(noise_floor), count,
+    )
     return threshold
 
 
@@ -102,6 +117,8 @@ def record_until_silence(
     pause_judge: Optional[Callable[[np.ndarray, float], Optional[dict]]] = None,
     extreme_silence_s: float = 40.0,
     post_grace_s: float = 0.0,
+    noise_floor: float = 0.01,
+    calibration_samples: int = 15,
 ) -> Optional[np.ndarray]:
     """Record when voice is detected; stop on silence or interrupt signal.
 
@@ -162,7 +179,13 @@ def record_until_silence(
             device=_input_device(),
         ) as stream:
             # Re-calibrate every turn against current ambient noise
-            threshold = calibrate_noise(stream, block)
+            threshold = calibrate_noise(
+                stream,
+                block,
+                samples=calibration_samples,
+                threshold_multiplier=threshold_multiplier,
+                noise_floor=noise_floor,
+            )
 
             t0 = time.time()
             while True:
@@ -303,9 +326,17 @@ class InterruptMonitor:
     finalizer from turn N cannot disturb turn N+1.
     """
 
-    def __init__(self, sample_rate: int = 16000, threshold_multiplier: float = 3.5):
+    def __init__(
+        self,
+        sample_rate: int = 16000,
+        threshold_multiplier: float = 3.5,
+        noise_floor: float = 0.015,
+        calibration_samples: int = 12,
+    ):
         self.sample_rate = sample_rate
         self.threshold_multiplier = threshold_multiplier
+        self.noise_floor = noise_floor
+        self.calibration_samples = max(1, int(calibration_samples))
         self._event = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -457,12 +488,15 @@ class InterruptMonitor:
                 device=_input_device(),
             ) as stream:
                 noise_samples = []
-                for _ in range(12):
+                for _ in range(self.calibration_samples):
                     if stop_event.is_set() or generation != self._generation:
                         return
                     noise_samples.append(rms(stream.read(block)[0]))
                 noise = float(np.mean(noise_samples))
-                threshold = max(noise * self.threshold_multiplier, 0.015)
+                threshold = max(
+                    noise * float(self.threshold_multiplier),
+                    float(self.noise_floor),
+                )
 
                 while not stop_event.is_set() and generation == self._generation:
                     data, _ = stream.read(block)
@@ -502,11 +536,17 @@ class WakeWordDetector:
         sample_rate: int = 16000,
         transcribe_fn: Optional[Callable[[np.ndarray], str]] = None,
         on_error: Optional[Callable[[str], None]] = None,
+        threshold_multiplier: float = 3.0,
+        noise_floor: float = 0.01,
+        calibration_samples: int = 5,
     ):
         self.wake_word = wake_word.lower()
         self.sample_rate = sample_rate
         self.transcribe_fn = transcribe_fn  # injected by VoiceCompanion
         self.on_error = on_error
+        self.threshold_multiplier = float(threshold_multiplier)
+        self.noise_floor = float(noise_floor)
+        self.calibration_samples = max(1, int(calibration_samples))
         self._use_oww = False
 
         # Try openwakeword
@@ -574,6 +614,9 @@ class WakeWordDetector:
                 self.sample_rate, max_seconds=2.5,
                 on_error=self.on_error,
                 stop_event=stop_event,
+                threshold_multiplier=self.threshold_multiplier,
+                noise_floor=self.noise_floor,
+                calibration_samples=self.calibration_samples,
             )
             if stop_event is not None and stop_event.is_set():
                 return
@@ -601,6 +644,9 @@ def _record_short(
     max_seconds: float = 2.5,
     on_error: Optional[Callable[[str], None]] = None,
     stop_event: Optional[threading.Event] = None,
+    threshold_multiplier: float = 3.0,
+    noise_floor: float = 0.01,
+    calibration_samples: int = 5,
 ) -> Optional[np.ndarray]:
     """Record a short clip only if voice energy is present."""
     if sd is None:
@@ -615,7 +661,13 @@ def _record_short(
             blocksize=block,
             device=_input_device(),
         ) as stream:
-            threshold = calibrate_noise(stream, block, samples=5)
+            threshold = calibrate_noise(
+                stream,
+                block,
+                samples=calibration_samples,
+                threshold_multiplier=threshold_multiplier,
+                noise_floor=noise_floor,
+            )
             t0 = time.time()
             voice_seen = False
             while time.time() - t0 < max_seconds:

@@ -1,0 +1,11 @@
+{
+  "_comment": "Microphone and barge-in sensitivity. Defaults preserve the original hardcoded constants. Lower threshold multipliers make the mic/barge-in more sensitive (easier to trigger); noise floors set the quietest trigger level; calibration samples learn the current room noise before each capture. Edited live from the Voice tab of the control panel.",
+  "vad_threshold_multiplier": 3.0,
+  "vad_noise_floor": 0.01,
+  "vad_calibration_samples": 15,
+  "wake_word_calibration_samples": 5,
+  "barge_in_threshold_multiplier": 3.5,
+  "barge_in_noise_floor": 0.015,
+  "barge_in_calibration_samples": 12,
+  "barge_in_grace_ms": 500
+}

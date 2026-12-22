@@ -2,6 +2,7 @@
 import json
 import logging
 import logging.handlers
+import math
 import os
 import random
 import shutil
@@ -160,7 +161,32 @@ def setup_logging(log_dir: Path) -> None:
 
 logger = logging.getLogger(__name__)
 
-# ── Schema: required fields + expected types ──────────────────────────────────
+# ── Audio input sensitivity (config/audio_input.json) ─────────────────────────
+# Defaults reproduce the historical hardcoded constants exactly.  The control
+# panel writes the same file through config/settings_schema.json (json storage)
+# and applies the updated values live via VoiceCompanion.apply_audio_config().
+_AUDIO_INPUT_DEFAULTS: Dict[str, Any] = {
+    "vad_threshold_multiplier": 3.0,
+    "vad_noise_floor": 0.01,
+    "vad_calibration_samples": 15,
+    "wake_word_calibration_samples": 5,
+    "barge_in_threshold_multiplier": 3.5,
+    "barge_in_noise_floor": 0.015,
+    "barge_in_calibration_samples": 12,
+    "barge_in_grace_ms": 500,
+}
+
+# key -> (kind, minimum, maximum)
+_AUDIO_INPUT_RANGES: Dict[str, tuple] = {
+    "vad_threshold_multiplier": (float, 1.0, 10.0),
+    "vad_noise_floor": (float, 0.0, 0.2),
+    "vad_calibration_samples": (int, 1, 100),
+    "wake_word_calibration_samples": (int, 1, 100),
+    "barge_in_threshold_multiplier": (float, 1.0, 10.0),
+    "barge_in_noise_floor": (float, 0.0, 0.2),
+    "barge_in_calibration_samples": (int, 1, 100),
+    "barge_in_grace_ms": (int, 0, 5000),
+}
 _REQUIRED: Dict[str, type] = {
     "name": str,
     "system_prompt": (str, list),
@@ -285,6 +311,7 @@ class Config:
         self.pet_state_file = self.state_dir / "pet_state.json"
         self.aliveness_file = self.config_dir / "aliveness.yaml"
         self.prompt_budget_file = self.config_dir / "prompt_budget.yaml"
+        self.audio_input_file = self.config_dir / "audio_input.json"
         self.log_dir = PROJECT_ROOT / "logs"
 
         # Set up logging first so everything below is logged
@@ -349,8 +376,18 @@ class Config:
         # Feature 23b: per-sentence TTS clock cap (seconds); see Speaker.
         self.tts_synth_timeout_s: float = 30.0
 
-        # ── Recording ──────────────────────────────────────────────────────
+        # ── Recording / microphone sensitivity ──────────────────────────────
+        # Values come from config/audio_input.json; defaults preserve the old
+        # hardcoded constants (3.0 / 0.01 / 15, wake 5 samples).
         self.vad_threshold_multiplier: float = 3.0
+        self.vad_noise_floor: float = 0.01
+        self.vad_calibration_samples: int = 15
+        self.wake_word_calibration_samples: int = 5
+        # Barge-in detection while she is speaking (InterruptMonitor).
+        self.barge_in_threshold_multiplier: float = 3.5
+        self.barge_in_noise_floor: float = 0.015
+        self.barge_in_calibration_samples: int = 12
+        self.barge_in_grace_ms: int = 500
         self.min_audio_length: float = 0.5
 
         # ── Wake word ──────────────────────────────────────────────────────
@@ -387,6 +424,7 @@ class Config:
         }
 
         self.persona: Dict[str, Any] = {}
+        self._load_audio_input()
         self._load_personality()
 
     # ── Public helpers ────────────────────────────────────────────────────────
@@ -448,8 +486,9 @@ class Config:
                     pass
 
     def reload(self) -> None:
-        """Hot-reload personality.json without restarting."""
-        logger.info("Reloading personality.json...")
+        """Hot-reload personality.json and audio_input.json without restarting."""
+        logger.info("Reloading personality.json and audio_input.json...")
+        self._load_audio_input()
         self._load_personality()
         logger.info(f"Personality reloaded: {self.persona['name']}")
 
@@ -593,6 +632,65 @@ class Config:
             "the accepted names.",
             model,
             ", ".join(SUPPORTED_TTS_MODELS),
+        )
+
+    def _load_audio_input(self) -> None:
+        """Load and validate config/audio_input.json into runtime attributes.
+
+        Missing keys and invalid/out-of-range values fall back to the
+        behavior-preserving defaults with a warning, so a typo cannot break
+        microphone capture or barge-in.
+        """
+        for key, default in _AUDIO_INPUT_DEFAULTS.items():
+            setattr(self, key, default)
+        path = self.audio_input_file
+        if not path.is_file():
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception as exc:
+            logger.warning("audio_input.json unreadable (%s); using defaults", exc)
+            return
+        if not isinstance(raw, dict):
+            logger.warning("audio_input.json must contain an object; using defaults")
+            return
+        for key, (kind, low, high) in _AUDIO_INPUT_RANGES.items():
+            if key not in raw:
+                continue
+            value = raw[key]
+            try:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError("not a number")
+                number = float(value)
+                if not math.isfinite(number):
+                    raise ValueError("not finite")
+                if kind is int:
+                    if abs(number - round(number)) > 1e-9:
+                        raise ValueError("not a whole number")
+                    parsed: Any = int(round(number))
+                else:
+                    parsed = number
+                if not (low <= parsed <= high):
+                    raise ValueError(f"outside {low:g}..{high:g}")
+            except (TypeError, ValueError) as exc:
+                logger.warning(
+                    "audio_input.json %s=%r invalid (%s); using default %r",
+                    key, value, exc, _AUDIO_INPUT_DEFAULTS[key],
+                )
+                continue
+            setattr(self, key, parsed)
+        logger.debug(
+            "Audio input settings: mic x%.2f floor %.4f samples=%d wake=%d; "
+            "barge-in x%.2f floor %.4f samples=%d grace=%dms",
+            self.vad_threshold_multiplier,
+            self.vad_noise_floor,
+            self.vad_calibration_samples,
+            self.wake_word_calibration_samples,
+            self.barge_in_threshold_multiplier,
+            self.barge_in_noise_floor,
+            self.barge_in_calibration_samples,
+            self.barge_in_grace_ms,
         )
 
     def _load_personality(self) -> None:
