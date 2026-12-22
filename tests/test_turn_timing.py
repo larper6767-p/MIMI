@@ -5,6 +5,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+# test_headless stubs core.* at import time; drop those before importing real.
+for _m in ("core", "core.memory", "core.turn_timing"):
+    sys.modules.pop(_m, None)
+
 from core.turn_timing import TurnTiming  # noqa: E402
 from core.memory import MemoryManager  # noqa: E402
 

@@ -210,6 +210,10 @@ class VoiceCompanion:
         # Feature 27b: same-day restart continuity.
         self._load_today_history()
 
+        # Warm the semantic embedder while the window is still appearing, so
+        # the first real query does not pay the ONNX session load.
+        self._start_latency_warmup()
+
         logger.info("Initialisation complete")
 
     # ── Per-turn latency instrumentation ──────────────────────────────────────
@@ -287,6 +291,22 @@ class VoiceCompanion:
                 except Exception:
                     pass
         self._timer_mark(timer, "log_summary")
+
+    def _start_latency_warmup(self) -> None:
+        """Load heavy local models in a daemon thread during startup."""
+        store = getattr(self, "vector_store", None)
+        warm = getattr(store, "warmup", None) if store is not None else None
+        if not callable(warm):
+            return
+
+        def _run() -> None:
+            try:
+                warm()
+            except Exception as e:
+                logger.debug("memory warmup skipped: %s", e)
+
+        threading.Thread(
+            target=_run, daemon=True, name="memory-warmup").start()
 
     def _load_today_history(self) -> int:
         """Feature 27b: same-day restart continuity.

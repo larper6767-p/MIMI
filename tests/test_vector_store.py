@@ -372,3 +372,32 @@ def test_companion_syncs_vector_store_at_startup():
     src = (Path(__file__).parent.parent / "src" / "she.py").read_text(
         encoding="utf-8")
     assert "sync_vector_store()" in src
+
+
+@pytest.mark.slow
+def test_cached_onnx_embedder_matches_chromadb_default():
+    """The cached dynamic-padding embedder is numerically the same model."""
+    _purge_poisoned()
+    pytest.importorskip("chromadb")
+    from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import (
+        ONNXMiniLM_L6_V2,
+    )
+
+    model_file = (ONNXMiniLM_L6_V2.DOWNLOAD_PATH
+                  / ONNXMiniLM_L6_V2.EXTRACTED_FOLDER_NAME / "model.onnx")
+    if not model_file.is_file():
+        pytest.skip("chromadb ONNX MiniLM model is not cached")
+
+    import numpy as np
+    from memory.vector_store import _get_onnx_embedder
+
+    texts = [
+        "Where does the user live?",
+        "short",
+        "A longer memory sentence about coffee, family and weekend plans.",
+    ]
+    ours = _get_onnx_embedder()(texts)
+    theirs = ONNXMiniLM_L6_V2()(texts)
+    assert len(ours) == len(theirs) == len(texts)
+    for a, b in zip(ours, theirs):
+        assert np.allclose(np.asarray(a), np.asarray(b), atol=1e-5)

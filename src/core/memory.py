@@ -1,6 +1,7 @@
 """Episodic memory: timestamped conversation log, relationship progression, closeness tiers."""
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, date
@@ -15,6 +16,28 @@ from core.fact_reconciliation import classify_fact_relation, facts_equivalent
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 logger = logging.getLogger(__name__)
+
+
+# Very short or purely social turns ("hi", "thanks", "good morning") do not
+# benefit from semantic recall; skipping them saves the whole embedding +
+# Chroma query on a large fraction of casual turns.
+_SEMANTIC_SKIP_RE = re.compile(
+    r"^(?:hi|hello|hey|yo|sup|good(?:morning|afternoon|evening|night)|"
+    r"howareyou(?:doing|today)?|howisitgoing|whatsup|thanks(?:you)?|"
+    r"ok(?:ay)?|yes|no|bye|goodbye|seeyou(?:later)?|nicetomeetyou)"
+    r"(?:evelyn|there)?$"
+)
+
+
+def should_skip_semantic_retrieval(query: str) -> bool:
+    """True for empty, very short (<=2 words) or greeting-only queries."""
+    text = (query or "").strip().lower()
+    if not text:
+        return True
+    words = re.sub(r"[^a-z0-9 ]+", " ", text).split()
+    if len(words) <= 2:
+        return True
+    return bool(_SEMANTIC_SKIP_RE.match("".join(words)))
 
 
 class EpisodeStore:
@@ -415,6 +438,9 @@ class MemoryManager:
         try:
             if (not query or self.vector_store is None
                     or getattr(self, "_vector_fact_recall_blocked", False)):
+                return []
+            if (not include_historical
+                    and should_skip_semantic_retrieval(query)):
                 return []
             skipped = False
             kwargs = {"top_k": top_k or self._vector_top_k}
