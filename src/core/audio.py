@@ -245,6 +245,10 @@ class Speaker:
 
         self.cache = TTSCache(cache_max_size) if cache_enabled else None
         self.gen = 0                        # increments on stop() to cancel queued items
+        # Per-turn timing hooks keyed by generation; helpers tolerate bare test
+        # objects that never ran __init__.
+        self._turn_timers: Dict[int, object] = {}
+        self._turn_timers_lock = threading.Lock()
         # Feature 23b: hard wall-clock cap per synth attempt + retries.  The
         # provider's own read timeout is 240 s — one stalled read used to
         # block the ONLY synth thread that long, muting every reply queued
@@ -286,6 +290,33 @@ class Speaker:
         )
 
     # ── Public API ────────────────────────────────────────────────────────────
+
+    def begin_turn_timing(self, timer: object) -> None:
+        """Bind a TurnTiming to the current generation for TTS/playback marks."""
+        lock = getattr(self, "_turn_timers_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._turn_timers_lock = lock
+        timers = getattr(self, "_turn_timers", None)
+        if timers is None:
+            timers = {}
+            self._turn_timers = timers
+        with lock:
+            timers[int(getattr(self, "gen", 0))] = timer
+            if len(timers) > 8:
+                for old in sorted(timers)[:-8]:
+                    timers.pop(old, None)
+
+    def _timer_for(self, gen: int) -> object:
+        lock = getattr(self, "_turn_timers_lock", None)
+        timers = getattr(self, "_turn_timers", None)
+        if lock is None or timers is None:
+            return None
+        try:
+            with lock:
+                return timers.get(int(gen))
+        except Exception:
+            return None
 
     def announce_voice_setup(self) -> bool:
         """Show the one-time voice setup hint; return True if it was emitted."""
@@ -566,6 +597,9 @@ class Speaker:
                 continue
             try:
                 first = True                       # reveal/tags fire once
+                timer = self._timer_for(gen)
+                tts_started = False
+                first_audio_marked = False
                 for kind, payload in parts:
                     if gen != self.gen:
                         break
@@ -576,8 +610,21 @@ class Speaker:
                                         tags if first else [], payload, None, t0))
                         first = False
                         continue
+                    if not tts_started:
+                        tts_started = True
+                        if timer is not None:
+                            try:
+                                timer.start_tts()
+                            except Exception:
+                                pass
                     data = self._synth_guarded(payload, mood)
                     if data:
+                        if timer is not None and not first_audio_marked:
+                            first_audio_marked = True
+                            try:
+                                timer.mark_tts_first_audio()
+                            except Exception:
+                                pass
                         self.audio.put((gen, reveal if first else "", mood,
                                         tags if first else [], (), data, t0))
                         first = False
@@ -632,6 +679,12 @@ class Speaker:
                 # the device was told to play (Step 16d: the mouth must use this,
                 # not the bubble-reveal time).
                 played_at = time.monotonic()
+                timer = self._timer_for(gen)
+                if timer is not None and gen == self.gen:
+                    try:
+                        timer.mark_playback_start(played_at)
+                    except Exception:
+                        pass
                 # Tags (and the lip-sync envelope) fire at the START of the
                 # sentence's audio (cached or not), from the playback thread.
                 # Interrupted generations are skipped by the gen check above and

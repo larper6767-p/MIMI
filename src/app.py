@@ -873,6 +873,9 @@ class PetCompanion(VoiceCompanion):
         if not self.turn_lock.acquire(blocking=False):
             return
         b = self.bus
+        timer = None
+        stt_started = None
+        stt_marked = False
         try:
             b.status.emit("Listening…", True)
             b.listening.emit(True)   # Phase 2b: user is speaking (recording active)
@@ -887,21 +890,49 @@ class PetCompanion(VoiceCompanion):
                 self._missed_ack()
                 return
 
+            timer = self._begin_turn_timing()
+            stt_started = time.monotonic()
             text = self.transcribe(audio)
+            if timer is not None:
+                self._timer_mark(timer, "mark_stt", time.monotonic() - stt_started)
+                stt_marked = True
             if not text:
                 b.status.emit("(didn't catch that)", False)
                 self._missed_ack()
                 return
 
+            self._pending_turn_timing = timer
             self._respond(text)
 
         except Exception as e:
             b.status.emit(f"Error: {e}", False)
         finally:
+            if timer is not None:
+                if stt_started is not None and not stt_marked:
+                    self._timer_mark(timer, "mark_stt",
+                                     time.monotonic() - stt_started)
+                if getattr(self, "_pending_turn_timing", None) is timer:
+                    self._pending_turn_timing = None
+                self._finish_turn_timing(timer)
             b.typing.emit(False)
             self.turn_lock.release()
 
     def _respond(self, text: str):
+        """Run one turn with per-turn timing instrumentation around ``_respond_impl``."""
+        timer = getattr(self, "_pending_turn_timing", None)
+        if timer is not None:
+            self._pending_turn_timing = None
+            self._current_turn_timing = timer
+            self._publish_turn_timing(timer.snapshot())
+        else:
+            timer = self._begin_turn_timing()
+        self._bind_speaker_timing(timer)
+        try:
+            return self._respond_impl(text)
+        finally:
+            self._finish_turn_timing(timer)
+
+    def _respond_impl(self, text: str):
         """Command handling + history + reply for one turn (voice OR typed).
 
         Shared by ``_run_turn`` (voice) and ``_run_text_turn`` (Feature 5) so a
@@ -1108,6 +1139,9 @@ class PetCompanion(VoiceCompanion):
         import time as _time
 
         body_on = _BODY_CONTROL and _live2d_active()
+        timer = getattr(self, "_current_turn_timing", None)
+        first_llm_token = False
+        self._timer_mark(timer, "start_llm")
         if _BODY_LOG:
             if body_on:
                 logger.info("[body] BODY section + tag parsing ON "
@@ -1131,6 +1165,9 @@ class PetCompanion(VoiceCompanion):
             mood_done = False
             spoken_parts: List[str] = []
             for chunk in self.model.stream_chat(messages, image_png=image_png):
+                if not first_llm_token:
+                    first_llm_token = True
+                    self._timer_mark(timer, "mark_llm_first_token")
                 # Only check interrupt after grace period has elapsed
                 if (self.interrupt_monitor.triggered
                         and _time.monotonic() > _grace_until[0]):
@@ -1193,6 +1230,7 @@ class PetCompanion(VoiceCompanion):
             raise
 
         finally:
+            self._timer_mark(timer, "mark_llm_total")
             # Part 3-A: poll until all TTS has finished, then stop the monitor.
             # This is done in a daemon thread so the finally block returns fast.
             # The token check makes a finalizer from turn N exit as soon as turn
@@ -1308,7 +1346,12 @@ class PetCompanion(VoiceCompanion):
             full_parts.append(f.text)
             _speak(f.text, f.mood, f.tags)
 
+        timer = getattr(self, "_current_turn_timing", None)
+        first_llm_token = False
         for chunk in self.model.stream_chat(messages, image_png=image_png):
+            if not first_llm_token:
+                first_llm_token = True
+                self._timer_mark(timer, "mark_llm_first_token")
             if (self.interrupt_monitor.triggered
                     and _time.monotonic() > _grace_until[0]):
                 self.speaker.stop()
@@ -4663,18 +4706,25 @@ def main():
             except RuntimeError:
                 panel_state["window"] = None
 
-        from gui.panel_bridge import PanelBridge
+        from gui.panel_bridge import PanelBridge, _default_status
         from gui.panel_window import PanelWindow
 
         def _expressions() -> list:
             caps = pet.face.capabilities() if pet.face is not None else None
             return list(getattr(caps, "expressions", []) or [])
 
+        def _panel_status() -> dict:
+            data = _default_status(ROOT)
+            data["turn_timing"] = dict(
+                getattr(companion, "last_turn_timing", {}) or {})
+            return data
+
         bridge = PanelBridge(
             ROOT,
             callbacks=_panel_callbacks(),
             actions=_panel_actions(),
             options_provider={"expressions": _expressions},
+            status_provider=_panel_status,
         )
         window = PanelWindow(bridge, ROOT)
         panel_state["window"] = window

@@ -68,6 +68,10 @@ class VoiceCompanion:
         # sections hold references only for the duration of one turn.
         self.last_prompt_report: Optional[prompt_budget.PromptReport] = None
         self._prompt_sections: List[Tuple[str, str]] = []
+        # Per-turn latency instrumentation snapshot (also exposed to the panel).
+        self.last_turn_timing: Dict[str, Any] = {}
+        self._current_turn_timing: Any = None
+        self._pending_turn_timing: Any = None
 
         # ── Memory ────────────────────────────────────────────────────────────
         self.memory = MemoryManager(
@@ -207,6 +211,82 @@ class VoiceCompanion:
         self._load_today_history()
 
         logger.info("Initialisation complete")
+
+    # ── Per-turn latency instrumentation ──────────────────────────────────────
+
+    def _publish_turn_timing(self, snapshot: Dict[str, Any]) -> None:
+        """Keep the latest timing snapshot available to the control panel."""
+        try:
+            self.last_turn_timing = dict(snapshot or {})
+        except Exception:
+            pass
+
+    def _begin_turn_timing(self) -> Any:
+        """Create and install a fresh TurnTiming for this turn (best effort)."""
+        try:
+            from core.turn_timing import TurnTiming
+            timer = TurnTiming(on_change=self._publish_turn_timing)
+            self._current_turn_timing = timer
+            self._publish_turn_timing(timer.snapshot())
+            return timer
+        except Exception as exc:
+            logger.debug("turn timing unavailable: %s", exc)
+            return None
+
+    def _bind_speaker_timing(self, timer: Any) -> None:
+        """Attach the current turn timer to the Speaker's synthesis/playback."""
+        if timer is None:
+            return
+        binder = getattr(self.speaker, "begin_turn_timing", None)
+        if callable(binder):
+            try:
+                binder(timer)
+            except Exception:
+                logger.debug("speaker timing binding failed", exc_info=True)
+
+    def _record_memory_timing(self, timer: Any) -> None:
+        """Copy the MemoryManager's last retrieval timing into the turn timer."""
+        if timer is None:
+            return
+        memory = getattr(self, "memory", None)
+        elapsed = getattr(memory, "last_retrieval_s", None)
+        if elapsed is None:
+            return
+        try:
+            timer.mark_memory(
+                float(elapsed),
+                skipped=bool(getattr(memory, "last_retrieval_skipped", False)),
+            )
+        except Exception:
+            logger.debug("memory timing update failed", exc_info=True)
+
+    def _timer_mark(self, timer: Any, method: str, *args: Any, **kwargs: Any) -> None:
+        if timer is None:
+            return
+        fn = getattr(timer, method, None)
+        if callable(fn):
+            try:
+                fn(*args, **kwargs)
+            except Exception:
+                logger.debug("turn timing mark %s failed", method, exc_info=True)
+
+    def _finish_turn_timing(self, timer: Any, *, defer_if_playing: bool = True) -> None:
+        """Publish/log the timer unless playback is still running (it logs later)."""
+        if timer is None:
+            return
+        try:
+            self._publish_turn_timing(timer.snapshot())
+        except Exception:
+            pass
+        if defer_if_playing:
+            is_playing = getattr(getattr(self, "speaker", None), "is_playing", None)
+            if callable(is_playing):
+                try:
+                    if is_playing():
+                        return
+                except Exception:
+                    pass
+        self._timer_mark(timer, "log_summary")
 
     def _load_today_history(self) -> int:
         """Feature 27b: same-day restart continuity.
@@ -742,6 +822,7 @@ class VoiceCompanion:
         self._prompt_report_finalized = False
         if log:
             prompt_budget.log_plan(report, cfg, logger)
+        self._record_memory_timing(getattr(self, "_current_turn_timing", None))
         return [system] + selected
 
     def _finalize_prompt_report(self, log: bool = True) -> None:
@@ -883,11 +964,17 @@ class VoiceCompanion:
         full = buf = head = ""
         mood: Optional[str] = None
         mood_done = False
+        timer = getattr(self, "_current_turn_timing", None)
+        first_token = False
+        self._timer_mark(timer, "start_llm")
 
         print(f" {self.config.persona['name']}: ", end="", flush=True)
 
         try:
             for chunk in self.model.stream_chat(messages, image_png=image_png):
+                if not first_token:
+                    first_token = True
+                    self._timer_mark(timer, "mark_llm_first_token")
                 piece = chunk["message"]["content"]
 
                 if not mood_done:
@@ -926,6 +1013,8 @@ class VoiceCompanion:
             if full:
                 return full.strip(), mood
             raise
+        finally:
+            self._timer_mark(timer, "mark_llm_total")
 
     def _speak_apart(self, text: str, mood: Optional[str] = None) -> None:
         """Features 28/29 (CLI speaking path): say only the voice part.
@@ -957,26 +1046,31 @@ class VoiceCompanion:
 
         self.history.append({"role": "user", "content": text})
         self._maybe_summarize()
-        messages = self.build_messages(query=text)
-
+        timer = self._begin_turn_timing()
+        self._bind_speaker_timing(timer)
         try:
-            reply_text, mood = self.stream_reply(messages)
-            self._finalize_prompt_report()
-            self.history.append({"role": "assistant", "content": reply_text})
-            self._trim_history()
-            self.memory.log_turn("user", text)
-            self.memory.log_turn("assistant", reply_text, mood)
-            self.memory.after_turn()
-            self.last_exchange = (text, reply_text)
+            messages = self.build_messages(query=text)
+
             try:
-                self._harvest_memory_notes(reply_text)
+                reply_text, mood = self.stream_reply(messages)
+                self._finalize_prompt_report()
+                self.history.append({"role": "assistant", "content": reply_text})
+                self._trim_history()
+                self.memory.log_turn("user", text)
+                self.memory.log_turn("assistant", reply_text, mood)
+                self.memory.after_turn()
+                self.last_exchange = (text, reply_text)
+                try:
+                    self._harvest_memory_notes(reply_text)
+                except Exception as e:
+                    logger.debug(f"[self-notes] harvest skipped: {e}")
+                self._extract_facts(text, reply_text)
             except Exception as e:
-                logger.debug(f"[self-notes] harvest skipped: {e}")
-            self._extract_facts(text, reply_text)
-        except Exception as e:
-            self._finalize_prompt_report()
-            logger.error(f"Turn failed: {e}")
-            self.history.pop()
+                self._finalize_prompt_report()
+                logger.error(f"Turn failed: {e}")
+                self.history.pop()
+        finally:
+            self._finish_turn_timing(timer)
 
     # ── Intelligence helpers ──────────────────────────────────────────────────
 

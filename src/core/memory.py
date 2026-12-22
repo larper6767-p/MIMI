@@ -2,6 +2,7 @@
 import json
 import logging
 import threading
+import time
 from datetime import datetime, date
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -259,6 +260,9 @@ class MemoryManager:
         # Superseded facts are archived here (and marked historical in the
         # vector store) so they survive for audit but are not recalled.
         self._historical_facts: List[Dict[str, Any]] = []
+        # Latest semantic retrieval timing / skip marker for per-turn telemetry.
+        self.last_retrieval_s: Optional[float] = None
+        self.last_retrieval_skipped: bool = False
         self._load_history()
 
     def set_notice_callback(self, callback: Optional[Callable[[str], None]]) -> None:
@@ -406,48 +410,55 @@ class MemoryManager:
         Superseded (historical) facts are excluded by default; pass
         ``include_historical=True`` for explicit history views.
         """
-        if (not query or self.vector_store is None
-                or getattr(self, "_vector_fact_recall_blocked", False)):
-            return []
-        kwargs = {"top_k": top_k or self._vector_top_k}
+        started = time.monotonic()
+        skipped = True
         try:
-            if include_historical:
-                try:
-                    hits = self.vector_store.search_memories(
-                        query, include_historical=True, **kwargs)
-                except TypeError:
+            if (not query or self.vector_store is None
+                    or getattr(self, "_vector_fact_recall_blocked", False)):
+                return []
+            skipped = False
+            kwargs = {"top_k": top_k or self._vector_top_k}
+            try:
+                if include_historical:
+                    try:
+                        hits = self.vector_store.search_memories(
+                            query, include_historical=True, **kwargs)
+                    except TypeError:
+                        hits = self.vector_store.search_memories(query, **kwargs)
+                else:
                     hits = self.vector_store.search_memories(query, **kwargs)
-            else:
-                hits = self.vector_store.search_memories(query, **kwargs)
-        except Exception as e:
-            if self._search_warner().warn(
-                    "Vector search failed: %s", e, exc_info=True):
-                self._notify(
-                    "Memory warning: semantic recall failed; continuing "
-                    "without it for now.")
-            return []
-        historical_texts = set()
-        if not include_historical:
-            historical_texts = {
-                str(rec.get("text", "")).casefold()
-                for rec in getattr(self, "_historical_facts", [])
-                if isinstance(rec, dict) and rec.get("text")
-            }
-        results: List[str] = []
-        for hit in hits or []:
-            if not isinstance(hit, dict):
-                continue
-            text = hit.get("text")
-            if not text:
-                continue
-            meta = hit.get("metadata") or {}
+            except Exception as e:
+                if self._search_warner().warn(
+                        "Vector search failed: %s", e, exc_info=True):
+                    self._notify(
+                        "Memory warning: semantic recall failed; continuing "
+                        "without it for now.")
+                return []
+            historical_texts = set()
             if not include_historical:
-                if isinstance(meta, dict) and meta.get("historical"):
+                historical_texts = {
+                    str(rec.get("text", "")).casefold()
+                    for rec in getattr(self, "_historical_facts", [])
+                    if isinstance(rec, dict) and rec.get("text")
+                }
+            results: List[str] = []
+            for hit in hits or []:
+                if not isinstance(hit, dict):
                     continue
-                if str(text).casefold() in historical_texts:
+                text = hit.get("text")
+                if not text:
                     continue
-            results.append(text)
-        return results
+                meta = hit.get("metadata") or {}
+                if not include_historical:
+                    if isinstance(meta, dict) and meta.get("historical"):
+                        continue
+                    if str(text).casefold() in historical_texts:
+                        continue
+                results.append(text)
+            return results
+        finally:
+            self.last_retrieval_s = max(0.0, time.monotonic() - started)
+            self.last_retrieval_skipped = skipped
 
     # ── Facts ─────────────────────────────────────────────────────────────────
 
