@@ -288,13 +288,19 @@ def record_until_silence(
 class InterruptMonitor:
     """Listens in the background; sets an event the moment the user starts speaking.
 
-    Usage:
+    Lifecycle-safe usage:
         monitor = InterruptMonitor(sample_rate=16000)
-        monitor.start()
+        token = monitor.start(turn_token=1)
         # ... AI is speaking ...
         if monitor.triggered:
             speaker.stop()
-        monitor.stop()
+        monitor.stop(turn_token=1, timeout=1.0)
+        monitor.reset(turn_token=1)
+
+    Every :meth:`start` gets a new generation and an optional caller token.  A
+    worker from an older run can never set the event after a new run starts,
+    and ``stop``/``reset`` with a stale ``turn_token`` are ignored so a late
+    finalizer from turn N cannot disturb turn N+1.
     """
 
     def __init__(self, sample_rate: int = 16000, threshold_multiplier: float = 3.5):
@@ -303,31 +309,141 @@ class InterruptMonitor:
         self._event = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._event_lock = threading.Lock()
+        self._lifecycle_lock = threading.Lock()
+        self._generation = 0
+        self._turn_token: Any = None
+        self._start_join_timeout = 0.5
 
     @property
     def triggered(self) -> bool:
         return self._event.is_set()
 
+    @property
+    def generation(self) -> int:
+        """Current internal run generation (increments on start/stop)."""
+        return self._generation
+
+    @property
+    def turn_token(self) -> Any:
+        """Caller token for the active/current run (``None`` before start)."""
+        return self._turn_token
+
     def trip(self) -> None:
         """Set the interrupted flag DIRECTLY (Feature 19: a typed message
         cutting in; the streaming loops poll ``triggered``)."""
-        self._event.set()
+        with self._event_lock:
+            self._event.set()
 
-    def start(self) -> None:
-        self._event.clear()
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+    def start(self, turn_token: Any = None) -> Any:
+        """Start a fresh monitor generation, never overlapping an old worker.
 
-    def stop(self) -> None:
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=2.0)
+        Returns the token for this run.  If a previous worker is still alive
+        after its bounded join it is stopped/invalidated and no second worker
+        is spawned; the next call retries after the old worker exits.
+        """
+        with self._lifecycle_lock:
+            with self._event_lock:
+                old_thread = self._thread
+                old_stop = self._stop
+                self._generation += 1
+                run_generation = self._generation
+                run_stop = threading.Event()
+                self._stop = run_stop
+                self._turn_token = (
+                    run_generation if turn_token is None else turn_token
+                )
+                token = self._turn_token
+                # Clear any stale trigger only after invalidating the old
+                # generation, under the same lock the worker uses to set it.
+                self._event.clear()
+            if old_thread is not None and old_thread.is_alive():
+                old_stop.set()
+                old_thread.join(timeout=self._start_join_timeout)
+                if old_thread.is_alive():
+                    logger.warning(
+                        "InterruptMonitor previous worker did not stop within %.2fs; "
+                        "not starting a second worker",
+                        self._start_join_timeout,
+                    )
+                    return token
+            thread = threading.Thread(
+                target=self._run,
+                args=(run_generation, run_stop),
+                daemon=True,
+                name="InterruptMonitor",
+            )
+            self._thread = thread
+            thread.start()
+            logger.debug(
+                "InterruptMonitor started (generation=%d token=%r)",
+                run_generation,
+                token,
+            )
+            return token
 
-    def reset(self) -> None:
-        self._event.clear()
+    def stop(self, timeout: float = 2.0, *, turn_token: Any = None) -> bool:
+        """Stop and join the worker once, bounded by ``timeout``.
 
-    def _run(self) -> None:
+        Safe to call twice.  If ``turn_token`` is supplied and does not match
+        the current run, this is a stale finalizer and does nothing.
+        """
+        try:
+            budget = max(0.0, float(timeout))
+        except (TypeError, ValueError):
+            budget = 2.0
+        with self._lifecycle_lock:
+            with self._event_lock:
+                if turn_token is not None and turn_token != self._turn_token:
+                    logger.debug(
+                        "InterruptMonitor ignoring stale stop (token=%r current=%r)",
+                        turn_token,
+                        self._turn_token,
+                    )
+                    return True
+                self._generation += 1
+                self._stop.set()
+                thread = self._thread
+            if (
+                thread is not None
+                and thread is not threading.current_thread()
+                and thread.is_alive()
+            ):
+                thread.join(timeout=budget)
+            alive = bool(
+                thread is not None
+                and thread is not threading.current_thread()
+                and thread.is_alive()
+            )
+            if alive:
+                logger.warning(
+                    "InterruptMonitor worker did not stop within %.2fs",
+                    budget,
+                )
+            return not alive
+
+    def reset(self, *, turn_token: Any = None) -> bool:
+        """Clear the trigger only if ``turn_token`` still owns the monitor."""
+        with self._event_lock:
+            if turn_token is not None and turn_token != self._turn_token:
+                logger.debug(
+                    "InterruptMonitor ignoring stale reset (token=%r current=%r)",
+                    turn_token,
+                    self._turn_token,
+                )
+                return False
+            self._event.clear()
+            return True
+
+    def _run(
+        self,
+        generation: Optional[int] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> None:
+        if generation is None:
+            generation = self._generation
+        if stop_event is None:
+            stop_event = self._stop
         block = int(self.sample_rate * 0.03)
         if sd is None:
             logger.debug("Interrupt monitor disabled: %s", _SOUNDDEVICE_ERROR)
@@ -340,15 +456,26 @@ class InterruptMonitor:
                 blocksize=block,
                 device=_input_device(),
             ) as stream:
-                noise_samples = [rms(stream.read(block)[0]) for _ in range(12)]
+                noise_samples = []
+                for _ in range(12):
+                    if stop_event.is_set() or generation != self._generation:
+                        return
+                    noise_samples.append(rms(stream.read(block)[0]))
                 noise = float(np.mean(noise_samples))
                 threshold = max(noise * self.threshold_multiplier, 0.015)
 
-                while not self._stop.is_set():
+                while not stop_event.is_set() and generation == self._generation:
                     data, _ = stream.read(block)
+                    if stop_event.is_set() or generation != self._generation:
+                        break
                     if rms(data) > threshold:
-                        logger.debug("Interrupt monitor: voice detected")
-                        self._event.set()
+                        with self._event_lock:
+                            if (
+                                generation == self._generation
+                                and not stop_event.is_set()
+                            ):
+                                logger.debug("Interrupt monitor: voice detected")
+                                self._event.set()
                         break
         except Exception as e:
             logger.debug(f"InterruptMonitor error: {e}")

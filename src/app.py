@@ -548,6 +548,9 @@ placeholder = _ui_art.placeholder
 
 # ── Extended companion ────────────────────────────────────────────────────────
 
+_REPLY_LOCK_INIT = threading.Lock()
+
+
 class PetCompanion(VoiceCompanion):
     def __init__(self, config: Config, bus: Bus):
         # Set before super so startup warnings can reach the GUI bus.
@@ -561,6 +564,9 @@ class PetCompanion(VoiceCompanion):
             sample_rate=config.sample_rate,
             threshold_multiplier=3.5,
         )
+        self._reply_token_seq = 0
+        self._active_reply_token = None
+        self._reply_lifecycle_lock = threading.Lock()
         # Phase 3b: coarse, hysteresis-smoothed buckets of HER OWN feeling, held
         # here (not in BehaviorState).  ``_state_getter`` is wired from main() to
         # return pet._state_snapshot (the immutable per-tick snapshot), never the
@@ -602,6 +608,103 @@ class PetCompanion(VoiceCompanion):
             self.bus.voice_issue.emit(text or "")
         except Exception:
             pass
+
+    # ── Per-reply interruption lifecycle (cross-turn safe) ───────────────────
+    def _get_reply_lifecycle_lock(self):
+        lock = getattr(self, "_reply_lifecycle_lock", None)
+        if lock is None:
+            # Bare objects built with __new__ in unit tests may not have run
+            # PetCompanion.__init__.
+            with _REPLY_LOCK_INIT:
+                lock = getattr(self, "_reply_lifecycle_lock", None)
+                if lock is None:
+                    lock = threading.Lock()
+                    self._reply_lifecycle_lock = lock
+        return lock
+
+    def _next_reply_token(self) -> int:
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            token = int(getattr(self, "_reply_token_seq", 0)) + 1
+            self._reply_token_seq = token
+            self._active_reply_token = token
+            return token
+
+    def _is_reply_token_active(self, token, monitor=None) -> bool:
+        if getattr(self, "_active_reply_token", None) != token:
+            return False
+        if monitor is None:
+            monitor = getattr(self, "interrupt_monitor", None)
+        return getattr(self, "interrupt_monitor", None) is monitor
+
+    def _start_monitor_for_reply(self, token):
+        monitor = getattr(self, "interrupt_monitor", None)
+        if monitor is None:
+            return None
+        start = getattr(monitor, "start", None)
+        if callable(start):
+            try:
+                start(turn_token=token)
+            except TypeError:
+                # Fakes / older monitors expose start() without arguments.
+                start()
+        return monitor
+
+    def _reset_monitor_trigger(self, monitor, token=None) -> None:
+        reset = getattr(monitor, "reset", None)
+        if not callable(reset):
+            return
+        try:
+            try:
+                reset(turn_token=token)
+            except TypeError:
+                reset()
+        except Exception:
+            logger.debug("[interrupt] monitor reset failed", exc_info=True)
+
+    def _stop_speaker_if_token_active(self, token, monitor) -> bool:
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            if not self._is_reply_token_active(token, monitor):
+                return False
+            stop = getattr(self.speaker, "stop", None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:
+                    logger.debug("[interrupt] speaker stop failed", exc_info=True)
+            return True
+
+    def _stop_and_reset_monitor(self, token, monitor) -> None:
+        """Stop/reset the monitor only if ``token`` still owns this reply.
+
+        Holding the reply lifecycle lock across the active check and stop means
+        a newly started turn waits until the old finalizer is done or wins the
+        token race; in either case the old finalizer can never stop or clear
+        the new turn's monitor.  The real monitor additionally checks its own
+        ``turn_token`` for defense in depth.
+        """
+        if monitor is None:
+            return
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            if not self._is_reply_token_active(token, monitor):
+                return
+            stop = getattr(monitor, "stop", None)
+            if callable(stop):
+                try:
+                    try:
+                        stop(timeout=0.75, turn_token=token)
+                    except TypeError:
+                        try:
+                            stop(timeout=0.75)
+                        except TypeError:
+                            stop()
+                except Exception:
+                    logger.debug("[interrupt] monitor stop failed", exc_info=True)
+            if not self._is_reply_token_active(token, monitor):
+                return
+            self._reset_monitor_trigger(monitor, token)
 
     def _notify_user(self, message: str) -> None:
         """Show a degraded-feature warning without wiping the current reply."""
@@ -979,7 +1082,8 @@ class PetCompanion(VoiceCompanion):
         # drains completely (not just until LLM streaming ends).
         # A 500 ms grace period at start prevents her own speaker output from
         # immediately triggering the threshold (feedback false-positive).
-        self.interrupt_monitor.start()
+        reply_token = self._next_reply_token()
+        reply_monitor = self._start_monitor_for_reply(reply_token)
         _grace_until = [0.0]   # mutable cell for lambda; set after first audio
 
         import time as _time
@@ -1072,18 +1176,22 @@ class PetCompanion(VoiceCompanion):
         finally:
             # Part 3-A: poll until all TTS has finished, then stop the monitor.
             # This is done in a daemon thread so the finally block returns fast.
+            # The token check makes a finalizer from turn N exit as soon as turn
+            # N+1 starts, so it cannot stop/reset the newer turn's monitor or
+            # speaker.
             def _wait_and_stop():
                 import time as _t
                 deadline = _t.monotonic() + 30.0   # hard cap: 30 s max wait
                 while _t.monotonic() < deadline:
+                    if not self._is_reply_token_active(reply_token, reply_monitor):
+                        return
                     if not self.speaker.is_playing():
                         break
-                    if self.interrupt_monitor.triggered:
-                        self.speaker.stop()
+                    if getattr(reply_monitor, "triggered", False):
+                        self._stop_speaker_if_token_active(reply_token, reply_monitor)
                         break
                     _t.sleep(0.05)
-                self.interrupt_monitor.stop()
-                self.interrupt_monitor.reset()
+                self._stop_and_reset_monitor(reply_token, reply_monitor)
 
             threading.Thread(target=_wait_and_stop, daemon=True).start()
             b.end.emit()
@@ -1250,6 +1358,17 @@ class PetCompanion(VoiceCompanion):
         """Feature 19: after being cut off mid-reply, she yields the floor
         (rate-limited; a too-short line or a rapid-fire interrupt chain gets
         a silent stop instead of an endless 'yes?' loop)."""
+        # Clear the barge-in trigger before queueing recovery speech.  The old
+        # trigger referred to the user cutting off the previous reply; leaving
+        # it set can immediately stop the recovery line itself.
+        monitor = getattr(self, "interrupt_monitor", None)
+        if monitor is not None:
+            token = getattr(self, "_active_reply_token", None)
+            try:
+                if token is None or self._is_reply_token_active(token, monitor):
+                    self._reset_monitor_trigger(monitor, token)
+            except Exception:
+                pass
         try:
             cfg = _interruption_cfg()
             gate = getattr(self, "_interrupt_gate", None)
