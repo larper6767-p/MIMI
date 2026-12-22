@@ -1378,6 +1378,9 @@ class Pet(QWidget):
     def __init__(self, on_click):
         super().__init__()
         self.on_click = on_click
+        # Step 18a: main() installs the opener so the context menu can reach
+        # the companion-owned settings bridge without making Pet own it.
+        self._control_panel_opener = None
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         # Step 15: dropping a .vrm anywhere on the pet hot-swaps the model.
@@ -2324,6 +2327,10 @@ class Pet(QWidget):
         logger.debug(
             "[vrm] click-through %s", "on" if transparent else "off"
         )
+
+    def set_vrm_click_through_margin(self, margin_px: float) -> None:
+        """Step 18a: change the click-through silhouette margin live."""
+        self._click_through_margin_px = max(0.0, min(80.0, float(margin_px)))
 
     def set_vrm_click_through(
         self, enabled: bool, *, persist: bool = False
@@ -3784,8 +3791,16 @@ class Pet(QWidget):
 
     # ── Context menu (right-click) ────────────────────────────────────────────
 
+    def open_control_panel(self):
+        """Open the Step 18a control panel (installed by main())."""
+        opener = self._control_panel_opener
+        if callable(opener):
+            opener()
+
     def _show_context_menu(self, global_pos: QPoint):
         menu = QMenu(self)
+        menu.addAction("Control panel…", self.open_control_panel)
+        menu.addSeparator()
         menu.setStyleSheet(
             "QMenu { background: #1e1740; color: #f2eaff; border: 1px solid #4a3f8a; "
             "border-radius: 8px; padding: 4px; font-size: 14px; }"
@@ -4137,6 +4152,323 @@ def main():
     bus.end.connect(_on_turn_end)
     proactive.reset()  # start counting from launch
 
+    # ── Step 18a: control panel ────────────────────────────────────────────
+    # The panel is one normal window backed by a local 127.0.0.1 server.  The
+    # bridge is pure Python and every live setter is supplied here, so closing
+    # the window stops the server and leaves no timers behind.
+    panel_state: Dict[str, object] = {"window": None}
+
+    def _face_call(name: str, *args, **kwargs) -> None:
+        face = getattr(pet, "face", None)
+        fn = getattr(face, name, None) if face is not None else None
+        if callable(fn):
+            fn(*args, **kwargs)
+
+    def _scheduler_limits(**changes) -> None:
+        scheduler = getattr(companion, "_proactive_scheduler", None)
+        if scheduler is not None:
+            scheduler.set_limits(**changes)
+
+    def _set_proactive_enabled(value) -> None:
+        on = bool(value)
+        companion.config.proactive_enabled = on
+        if on:
+            proactive.reset()
+        else:
+            proactive.stop()
+
+    def _set_voice_id(value: str) -> None:
+        companion.speaker.set_voice_id(value)
+        if hasattr(companion.config, "voice_id"):
+            companion.config.voice_id = companion.speaker.voice_id
+
+    def _set_voice_speed(value: float) -> None:
+        companion.speaker.set_speed(value)
+        if hasattr(companion.config, "voice_speed"):
+            companion.config.voice_speed = value
+
+    def _set_tts_model(value: str) -> None:
+        companion.speaker.set_tts_model(value)
+        if hasattr(companion.config, "tts_model"):
+            companion.config.tts_model = value
+
+    def _panel_callbacks() -> Dict[str, Callable]:
+        return {
+            "avatar.click_through": lambda v: pet.set_vrm_click_through(bool(v)),
+            "avatar.click_through_margin_px": lambda v: pet.set_vrm_click_through_margin(float(v)),
+            "avatar.size": lambda v: pet._set_face_size(int(v)),
+            "avatar.fps": lambda v: (
+                _CFG_COMMON.__setitem__("fps", int(v)),
+                _face_call("set_fps", int(v)),
+            ),
+            "avatar.drag_physics": lambda v: pet._set_drag_physics_enabled(bool(v)),
+            "avatar.idle_clips_enabled": lambda v: _face_call("set_idle_clips_enabled", bool(v)),
+            "avatar.idle_clip_min_s": lambda v: _face_call("set_idle_clip_bounds", min_s=float(v)),
+            "avatar.idle_clip_max_s": lambda v: _face_call("set_idle_clip_bounds", max_s=float(v)),
+            "avatar.talking_gestures_enabled": lambda v: _face_call(
+                "set_talking_gestures_enabled", bool(v)
+            ),
+            "avatar.talking_gesture_gain": lambda v: _face_call(
+                "set_talking_gesture_gain", float(v)
+            ),
+            "avatar.turntable": lambda v: pet.set_vrm_turntable(bool(v)),
+            "avatar.view_preset": lambda v: pet.focus_vrm_preset(str(v)),
+            "face.lip_sync_enabled": lambda v: _face_call("set_lip_sync_enabled", bool(v)),
+            "face.mouth_max": lambda v: _face_call("set_mouth_params", mouth_max=float(v)),
+            "face.mouth_gain": lambda v: _face_call("set_mouth_params", mouth_gain=float(v)),
+            "face.mouth_floor": lambda v: _face_call("set_mouth_params", mouth_floor=float(v)),
+            "face.lip_sync_offset_ms": lambda v: _face_call(
+                "set_lip_sync_offset_ms", float(v)
+            ),
+            "face.auto_blink": lambda v: _face_call("set_blink_enabled", bool(v)),
+            "face.cursor_gaze": lambda v: _face_call("set_cursor_follow", bool(v)),
+            "face.gaze_strength": lambda v: _face_call("set_gaze_strength", float(v)),
+            "voice.voice_id": lambda v: _set_voice_id(str(v)),
+            "voice.speed": lambda v: _set_voice_speed(float(v)),
+            "voice.volume": lambda v: companion.speaker.set_volume(float(v)),
+            "voice.mute": lambda v: setattr(companion.speaker, "enabled", not bool(v)),
+            "voice.tts_model": lambda v: _set_tts_model(str(v)),
+            "behaviour.liveliness": lambda v: pet.set_liveliness(float(v)),
+            "behaviour.behavior_director": lambda v: pet.set_behavior_director_enabled(bool(v)),
+            "behaviour.idle_enabled": lambda v: pet.set_idle_enabled(bool(v)),
+            "behaviour.proactive_enabled": _set_proactive_enabled,
+            "behaviour.proactive_generate": lambda v: setattr(
+                companion.config, "proactive_generate", bool(v)
+            ),
+            "behaviour.proactive_idle_minutes": lambda v: (
+                setattr(companion.config, "proactive_idle_minutes", int(v)),
+                proactive.set_interval_minutes(float(v)),
+            ),
+            "behaviour.proactive_min_interval_minutes": lambda v: (
+                setattr(companion.config, "proactive_min_interval_minutes", float(v)),
+                _scheduler_limits(min_interval_minutes=float(v)),
+            ),
+            "behaviour.proactive_daily_cap": lambda v: (
+                setattr(companion.config, "proactive_daily_cap", int(v)),
+                _scheduler_limits(daily_cap=int(v)),
+            ),
+            "behaviour.proactive_dnd": lambda v: (
+                setattr(companion.config, "proactive_dnd", bool(v)),
+                _scheduler_limits(dnd=bool(v)),
+            ),
+            "behaviour.quiet_start_hour": lambda v: (
+                setattr(companion.config, "proactive_quiet_start_hour", int(v)),
+                _scheduler_limits(quiet_start_hour=int(v)),
+            ),
+            "behaviour.quiet_end_hour": lambda v: (
+                setattr(companion.config, "proactive_quiet_end_hour", int(v)),
+                _scheduler_limits(quiet_end_hour=int(v)),
+            ),
+            "brain.auto_extract_facts": lambda v: setattr(
+                companion.config, "auto_extract_facts", bool(v)
+            ),
+            "brain.max_memory_facts": lambda v: setattr(
+                companion.config, "max_memory_facts", int(v)
+            ),
+            "brain.summarize_after": lambda v: setattr(
+                companion.config, "summarize_after", int(v)
+            ),
+        }
+
+    def _open_folder(path: Path) -> Dict[str, str]:
+        path = Path(path)
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001 - non-Windows / no shell
+            logging.getLogger(__name__).info("Could not open %s: %s", path, exc)
+            return {"message": f"Could not open {path}."}
+        return {"message": f"Opened {path.name or path}."}
+
+    def _current_model_dir() -> Path:
+        try:
+            model = load_avatar_config(CONFIG_DIR).get("model")
+            if model:
+                path = Path(str(model))
+                path = path if path.is_absolute() else ROOT / path
+                return path.parent
+        except Exception:
+            pass
+        return ROOT / "characters"
+
+    def _test_mouth(_payload: Dict[str, object]) -> Dict[str, str]:
+        face = getattr(pet, "face", None)
+        setter = getattr(face, "set_mouth_envelope", None)
+        if face is None or not callable(setter):
+            return {"message": "This renderer has no mouth envelope to test."}
+        envelope = [0.05, 0.22, 0.55, 0.9, 0.4, 0.05, 0.7, 0.3, 0.05, 0.5, 0.15, 0.0] * 2
+        try:
+            face.update_art(pet.mood, True)
+            note = getattr(face, "note_speech_start", None)
+            if callable(note):
+                note("control panel test")
+            setter(envelope, 65.0)
+
+            def _stop() -> None:
+                try:
+                    face.clear_mouth_envelope()
+                    face.update_art(pet.mood, False)
+                except Exception:
+                    pass
+
+            QTimer.singleShot(1900, _stop)
+        except Exception as exc:  # noqa: BLE001
+            return {"message": f"Could not test the mouth: {exc}"}
+        return {"message": "Playing a mouth test."}
+
+    def _preview_mood(payload: Dict[str, object]) -> Dict[str, str]:
+        mood = str(payload.get("mood") or "").strip()
+        if not mood:
+            return {"message": "Choose a mood first."}
+        previous = str(getattr(pet, "mood", "idle"))
+        pet.on_mood(mood)
+
+        def _restore() -> None:
+            if str(getattr(pet, "mood", "")) == mood:
+                pet.on_mood(previous)
+
+        QTimer.singleShot(3200, _restore)
+        return {"message": f"Previewing {mood}."}
+
+    def _preview_expression(payload: Dict[str, object]) -> Dict[str, str]:
+        expression = str(payload.get("expression") or "").strip()
+        preview = getattr(pet.face, "preview_expression", None) if pet.face else None
+        if not callable(preview):
+            return {"message": "Expression preview needs the VRM renderer."}
+        if not expression:
+            return {"message": "Choose an expression first."}
+        if not preview(expression):
+            return {"message": f"{expression} is not available on this model."}
+        return {"message": f"Previewing {expression}."}
+
+    def _save_tag(payload: Dict[str, object]) -> Dict[str, str]:
+        tag = str(payload.get("tag") or "").strip()
+        expression = str(payload.get("expression") or "").strip()
+        save = getattr(pet.face, "save_expression_tag", None) if pet.face else None
+        if not callable(save):
+            return {"message": "Tag mappings need the VRM renderer."}
+        if not tag:
+            return {"message": "Type a mood tag first (for example: happy)."}
+        try:
+            path = save(tag, expression)
+        except Exception as exc:  # noqa: BLE001
+            return {"message": str(exc)}
+        return {"message": f"Saved {tag} -> {expression}.", "path": path}
+
+    def _load_model_path(path: str) -> Dict[str, str]:
+        source = Path(path).expanduser()
+        if not source.is_file():
+            return {"message": f"Model not found: {source}"}
+        started = pet.load_vrm_model(source)
+        return {
+            "message": (
+                f"Loading {source.name}…" if started else "Could not start the model load."
+            )
+        }
+
+    def _panel_actions() -> Dict[str, Callable]:
+        def load_model(_payload: Dict[str, object]) -> Dict[str, str]:
+            path, _selected = QFileDialog.getOpenFileName(
+                pet,
+                "Load a VRM model",
+                str(ROOT / "characters"),
+                "VRM models (*.vrm);;All files (*)",
+            )
+            if not path:
+                return {"message": "No model chosen."}
+            return _load_model_path(path)
+
+        def load_recent(payload: Dict[str, object]) -> Dict[str, str]:
+            path = str(payload.get("path") or "").strip()
+            if not path:
+                return {"message": "Choose a recent model first."}
+            return _load_model_path(path)
+
+        def open_browser(_payload: Dict[str, object]) -> Dict[str, str]:
+            window = panel_state.get("window")
+            opener = getattr(window, "open_in_browser", None)
+            if not callable(opener):
+                return {"message": "The panel window is not open."}
+            url = opener()
+            return {"message": f"Opened {url} in your browser."}
+
+        def reset_framing(_payload: Dict[str, object]) -> Dict[str, str]:
+            if pet._is_vrm():
+                pet.reset_vrm_view()
+                return {"message": "Camera framing reset."}
+            pet._reset_framing()
+            return {"message": "Framing reset."}
+
+        def test_voice(_payload: Dict[str, object]) -> Dict[str, str]:
+            speaker = companion.speaker
+            if not getattr(speaker, "enabled", True):
+                return {"message": "Voice is muted. Unmute it first."}
+            if not getattr(speaker, "voice_usable", True):
+                return {"message": "Add a voice id first."}
+            speaker.say("Hi! This is a voice test from the control panel.")
+            return {"message": "Playing a voice test."}
+
+        return {
+            "avatar.load_model": load_model,
+            "avatar.load_recent": load_recent,
+            "face.preview_mood": _preview_mood,
+            "face.test_mouth": _test_mouth,
+            "voice.test_voice": test_voice,
+            "brain.open_memory_folder": lambda _p: _open_folder(ROOT / "state"),
+            "calibration.preview_expression": _preview_expression,
+            "calibration.save_tag": _save_tag,
+            "calibration.reset_framing": reset_framing,
+            "system.open_logs": lambda _p: _open_folder(ROOT / "logs"),
+            "system.open_config": lambda _p: _open_folder(ROOT / "config"),
+            "system.open_data": lambda _p: _open_folder(ROOT / "state"),
+            "system.open_licences": lambda _p: _open_folder(_current_model_dir()),
+            "system.open_in_browser": open_browser,
+        }
+
+    def _open_control_panel() -> None:
+        window = panel_state.get("window")
+        if window is not None:
+            try:
+                window.show()
+                window.raise_()
+                window.activateWindow()
+                return
+            except RuntimeError:
+                panel_state["window"] = None
+
+        from gui.panel_bridge import PanelBridge
+        from gui.panel_window import PanelWindow
+
+        def _expressions() -> list:
+            caps = pet.face.capabilities() if pet.face is not None else None
+            return list(getattr(caps, "expressions", []) or [])
+
+        bridge = PanelBridge(
+            ROOT,
+            callbacks=_panel_callbacks(),
+            actions=_panel_actions(),
+            options_provider={"expressions": _expressions},
+        )
+        window = PanelWindow(bridge, ROOT)
+        panel_state["window"] = window
+        window.destroyed.connect(lambda: panel_state.__setitem__("window", None))
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    pet._control_panel_opener = _open_control_panel
+
+    # Restore the two Step 18a runtime flags that are not part of Pet's older
+    # startup path.  They are state overrides, never tracked config.
+    try:
+        _saved = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
+        if hasattr(pet.face, "set_blink_enabled"):
+            pet.face.set_blink_enabled(bool(_saved.get("auto_blink", True)))
+        if pet._is_vrm() and bool(_saved.get("turntable", False)):
+            pet.set_vrm_turntable(True)
+    except Exception as exc:  # noqa: BLE001 - a bad state file must not block startup
+        logging.getLogger(__name__).info("Step 18a state restore skipped: %s", exc)
+
     # ── System tray ──────────────────────────────────────────────────────────
     tray = QSystemTrayIcon(QIcon(load_pixmap("idle", False, pet.face_size)), app)
 
@@ -4153,6 +4485,8 @@ def main():
 
     tray_menu = QMenu()
     tray_menu.addAction("Show / Hide", lambda: pet.setVisible(not pet.isVisible()))
+    tray_menu.addAction("Control panel…", pet.open_control_panel)
+    tray_menu.addSeparator()
     if _TEXT_INPUT_CFG and _TEXT_INPUT_CFG.enabled:
         tray_menu.addAction(_TEXT_INPUT_CFG.menu_label, pet.prompt_text_input)
     if hasattr(pet.face, "set_view"):

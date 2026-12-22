@@ -373,6 +373,21 @@ class Speaker:
         self.speed = max(0.5, min(2.0, speed))
         logger.info(f"TTS speed → {self.speed:.1f}x")
 
+    def set_voice_id(self, voice_id: str) -> None:
+        """Adopt a new Fish Audio reference id/URL without a restart."""
+        self.voice_id = normalize_voice_id(voice_id)
+        self.voice_configured = bool(self.voice_id)
+        self.voice_usable = self.voice_configured or self.allow_default_voice
+        logger.info(
+            "Voice id %s",
+            f"set ({len(self.voice_id)} chars)" if self.voice_id else "cleared",
+        )
+
+    def set_tts_model(self, model: str) -> None:
+        """Change the Fish Audio model name for subsequent synthesis."""
+        self.model = str(model or "").strip()
+        logger.info("TTS model -> %s", self.model or "(SDK default)")
+
     def set_mood_speeds(self, provider: Optional[Callable[[], Dict[str, float]]]) -> None:
         """Feature 8: mood -> speed multiplier table.
 

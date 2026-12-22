@@ -99,6 +99,7 @@ never reads the old `marin_memories` vector collection.
 | Type | `Ctrl+T`, or right-click -> Type a message |
 | Wake word | Say `hello eve` when enabled |
 | Menu | Right-click the pet; tray icon has show/hide, mute, quit |
+| Control panel | Right-click the pet or use the tray menu -> **Control panel**. A normal window opens with every setting, light/dark pastel themes, per-setting and per-tab reset, undo, and a local-only `127.0.0.1` server. |
 | Screen vision | `Ctrl+Alt+S` when enabled in `config/vision.yaml` |
 | Resize / frame | `Ctrl+wheel` resizes.  **Live2D:** `Alt+wheel` zooms and `Alt`/`Shift` drag pans.  **VRM:** the wheel zooms toward the cursor, `Shift`-drag pans, `Ctrl`/`Alt`-drag orbits, and tray **View** has Full body / Upper body / Face / Hands and Reset view |
 | CLI commands | `/remember`, `/forget`, `/mute`, `/volume`, `/speed`, `/reload`, `/stats`, `/t`, `/quit` |
@@ -124,7 +125,7 @@ moves or resizes the model window.
 │   ├── live2d_face.py         Live2D renderer
 │   ├── behavior_state.py      pure internal-state model
 │   └── behavior_director.py   motion/gaze/blink director
-├── web/                       offline three.js / three-vrm renderer assets
+├── web/                       offline three.js / three-vrm renderer assets and the control panel UI
 ├── config/                    personality, feature YAML/JSON, episodes, archive
 ├── characters/                character art and Live2D model assets
 ├── tools/                     backup, memory doctor, cadence, preview, diagnostics
@@ -155,6 +156,8 @@ Feature behavior lives in separate, feature-owned files:
 | `config/aliveness.yaml` | Turn shape, listening, narration, self-notes, opinions |
 | `config/memory.yaml` | Vector memory, collection, embedding, `top_k` |
 | `config/avatar.json` | Renderer, face size/frame, body control, motion budget (created on first save; `avatar.example.json` is the template; legacy `live2d.json` is read-only fallback) |
+| `config/settings_schema.json` | Single source of truth for the control panel: groups, settings, ranges, defaults, storage, descriptions, apply mode |
+| `web/panel/` | Offline control-panel page, pastel styles, inline SVG icons, vendored Nunito font |
 | `state/` | Runtime state: memory, episodes, relationship, pet geometry, caches |
 | `config/behavior_state.json` | Behavior-state tuning |
 | `config/body_actions.json` | Mood/body-action vocabulary |

@@ -65,6 +65,7 @@ def test_legacy_flat_is_converted_to_the_nested_shape(tmp_path):
                 "max_body_drift": 1.0, "mood_multiplier": 1.0,
             },
             "idle_loop": False,
+            "cursor_follow": True,
         },
         "live2d": {
             "scale": 1.5, "offset_x": 0.1, "offset_y": -0.2,
@@ -75,7 +76,16 @@ def test_legacy_flat_is_converted_to_the_nested_shape(tmp_path):
             "scene1_hotkey": "ctrl+s", "scene1_loops": 2,
             "idle_physics_enabled": False,
         },
-        "vrm": {"click_through": True, "click_through_margin_px": 6},
+        "vrm": {
+            "click_through": True, "click_through_margin_px": 6,
+            "mouth_max": 0.55, "mouth_gain": 1.0, "mouth_floor": 0.0,
+            "lip_sync_offset_ms": 0.0, "gaze_strength": 1.0,
+            "idle_clips_enabled": True,
+            "idle_clip_min_s": 12.0, "idle_clip_max_s": 30.0,
+            "talking_gestures_enabled": True,
+            "talking_gesture_min_s": 3.0, "talking_gesture_max_s": 8.0,
+            "talking_gesture_gain": 1.0,
+        },
     }
 
 
@@ -133,6 +143,18 @@ def test_nested_round_trip_fills_defaults_and_keeps_sections(tmp_path):
         "spring_bone": True,
         "click_through": True,
         "click_through_margin_px": 6,
+        "mouth_max": 0.55,
+        "mouth_gain": 1.0,
+        "mouth_floor": 0.0,
+        "lip_sync_offset_ms": 0.0,
+        "gaze_strength": 1.0,
+        "idle_clips_enabled": True,
+        "idle_clip_min_s": 12.0,
+        "idle_clip_max_s": 30.0,
+        "talking_gestures_enabled": True,
+        "talking_gesture_min_s": 3.0,
+        "talking_gesture_max_s": 8.0,
+        "talking_gesture_gain": 1.0,
     }
     # Saving what was loaded is stable.
     assert normalize_avatar_config(cfg) == cfg
@@ -199,6 +221,7 @@ def test_today_live2d_json_normalizes_to_the_pinned_values(tmp_path):
                 "mood_multiplier": 1.0,
             },
             "idle_loop": True,
+            "cursor_follow": True,
         },
         "live2d": {
             "scale": 2.014,
@@ -218,7 +241,16 @@ def test_today_live2d_json_normalizes_to_the_pinned_values(tmp_path):
             "scene1_loops": 1,
             "idle_physics_enabled": True,
         },
-        "vrm": {"click_through": True, "click_through_margin_px": 6},
+        "vrm": {
+            "click_through": True, "click_through_margin_px": 6,
+            "mouth_max": 0.55, "mouth_gain": 1.0, "mouth_floor": 0.0,
+            "lip_sync_offset_ms": 0.0, "gaze_strength": 1.0,
+            "idle_clips_enabled": True,
+            "idle_clip_min_s": 12.0, "idle_clip_max_s": 30.0,
+            "talking_gestures_enabled": True,
+            "talking_gesture_min_s": 3.0, "talking_gesture_max_s": 8.0,
+            "talking_gesture_gain": 1.0,
+        },
     }
     assert legacy.read_bytes() == before
     assert not avatar_config_path(tmp_path).exists()
