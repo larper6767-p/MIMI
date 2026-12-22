@@ -77,35 +77,122 @@ class ProactiveTimer:
 
 
 class WakeWordThread:
-    """Wait for the wake word without blocking the GUI or re-triggering TTS."""
+    """Wait for the wake word without blocking the GUI or re-triggering TTS.
+
+    Lifecycle rules:
+    * ``start()`` refuses to create a second worker while the first is alive.
+    * ``stop(timeout)`` sets the stop event, joins with a timeout, logs a
+      warning if the worker is still alive, and is safe to call twice.
+    * The detector's ``wait_for_wake(stop_event=...)`` is used when it accepts
+      that keyword; synchronous detectors can optionally expose a single
+      positional argument instead.  Both forms are polled/woken by the event.
+    """
 
     def __init__(self, companion: Any):
         self.companion = companion
+        self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._thread = threading.Thread(
-            target=self._run, daemon=True, name="WakeWord")
+        self._thread: threading.Thread | None = None
 
-    def start(self) -> None:
-        self._thread.start()
+    @property
+    def is_alive(self) -> bool:
+        thread = self._thread
+        return bool(thread is not None and thread.is_alive())
 
-    def stop(self) -> None:
-        self._stop.set()
+    def start(self) -> bool:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                logger.warning(
+                    "WakeWord worker is already running; refusing to start a second worker"
+                )
+                return False
+            stop_event = threading.Event()
+            self._stop = stop_event
+            thread = threading.Thread(
+                target=self._run,
+                args=(stop_event,),
+                daemon=True,
+                name="WakeWord",
+            )
+            self._thread = thread
+        thread.start()
+        return True
 
-    def _run(self) -> None:
+    def stop(self, timeout: float = 1.0) -> bool:
+        """Stop and join the worker; idempotent and bounded by ``timeout``."""
+        try:
+            budget = max(0.0, float(timeout))
+        except (TypeError, ValueError):
+            budget = 1.0
+        with self._lock:
+            thread = self._thread
+            stop_event = self._stop
+        stop_event.set()
+        if thread is None:
+            return True
+        if thread is threading.current_thread():
+            return True
+        if thread.is_alive():
+            thread.join(timeout=budget)
+        if thread.is_alive():
+            logger.warning(
+                "WakeWord worker did not stop within %.2fs; still waiting on detector",
+                budget,
+            )
+            return False
+        return True
+
+    def _wake_wait(self, detector: Any, stop_event: threading.Event) -> None:
+        """Call ``wait_for_wake`` in a way the stop event can cancel."""
+        wait_for_wake = getattr(detector, "wait_for_wake", None)
+        if not callable(wait_for_wake):
+            # Nothing to wait on; avoid a busy spin while still allowing stop.
+            stop_event.wait(0.2)
+            return
+        try:
+            import inspect
+
+            params = list(inspect.signature(wait_for_wake).parameters.values())
+        except (TypeError, ValueError):
+            wait_for_wake()
+            return
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+        names = {p.name for p in params}
+        if "stop_event" in names or has_var_kw:
+            wait_for_wake(stop_event=stop_event)
+        elif params and params[0].kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            wait_for_wake(stop_event)
+        else:
+            wait_for_wake()
+
+    def _run(self, stop_event: threading.Event | None = None) -> None:
+        if stop_event is None:
+            stop_event = self._stop
         detector = self.companion.wake_detector
         if detector is None:
             return
         logger.info("Wake-word thread started")
-        while not self._stop.is_set():
-            if (self.companion.turn_lock.locked()
-                    or self.companion.speaker.is_playing()):
-                time.sleep(0.2)
-                continue
-            detector.wait_for_wake()
-            if not self._stop.is_set():
+        try:
+            while not stop_event.is_set():
+                if (self.companion.turn_lock.locked()
+                        or self.companion.speaker.is_playing()):
+                    if stop_event.wait(0.2):
+                        break
+                    continue
+                self._wake_wait(detector, stop_event)
+                if stop_event.is_set():
+                    break
                 logger.info("Wake word triggered - starting voice turn")
                 self.companion.start_turn()
-                time.sleep(1.0)
+                if stop_event.wait(1.0):
+                    break
+        except Exception:
+            logger.exception("Wake-word worker failed")
+        finally:
+            logger.debug("Wake-word thread exited")
 
 
 __all__ = ["ProactiveTimer", "WakeWordThread"]

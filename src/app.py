@@ -14,6 +14,7 @@ import re
 import sys
 import json
 import time
+import atexit
 import logging
 import argparse
 import threading
@@ -75,6 +76,13 @@ from gui.click_through import (
     rect_union_contains,
 )
 from gui.runtime import ProactiveTimer, WakeWordThread
+from gui.lifecycle import (
+    ShutdownCoordinator,
+    prepare_keyboard,
+    shutdown_keyboard,
+    shutdown_webengine,
+    stop_tqdm_monitor,
+)
 from gui.widgets import (
     BubbleTail, FaceLabel, StatusIndicator, TouchZoneOverlay, TypingIndicator,
 )
@@ -4056,6 +4064,20 @@ def main():
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
 
+    # Bounded, idempotent shutdown.  Resources register as they are created;
+    # the coordinator runs them in LIFO order and atexit is a fallback for
+    # startup exceptions.  The real post-exec cleanup happens after app.exec()
+    # returns below, while the QApplication object is still alive.
+    shutdown = ShutdownCoordinator(log=logger)
+    atexit.register(shutdown.shutdown)
+    shutdown.add(
+        "tqdm_monitor",
+        lambda timeout: stop_tqdm_monitor(timeout=timeout, log=logger),
+        0.3,
+    )
+    if _KEYBOARD_AVAILABLE:
+        prepare_keyboard(keyboard, log=logger)
+
     print("Loading Whisper, voice, and model (this may take a few seconds)…")
     config = Config(
         config_dir=Path(args.config_dir) if args.config_dir else None,
@@ -4070,6 +4092,32 @@ def main():
     bus = Bus()
     companion = PetCompanion(config, bus)
     _companion_ref = companion
+
+    def _stop_companion(timeout: float) -> bool:
+        ok = True
+        monitor = getattr(companion, "interrupt_monitor", None)
+        if monitor is not None:
+            try:
+                stop_fn = monitor.stop
+                try:
+                    result = stop_fn(timeout=timeout)
+                except TypeError:
+                    result = stop_fn()
+                if result is False:
+                    ok = False
+            except Exception:
+                logger.warning("[shutdown] interrupt monitor stop failed", exc_info=True)
+                ok = False
+        # Speaker.shutdown joins two threads with this per-thread timeout.
+        speaker_timeout = max(0.05, float(timeout) * 0.5)
+        try:
+            companion.shutdown(timeout=speaker_timeout)
+        except Exception:
+            logger.warning("[shutdown] companion shutdown failed", exc_info=True)
+            ok = False
+        return ok
+
+    shutdown.add("companion", _stop_companion, 1.0)
 
     # ── Restore persisted audio state (volume / mute) ─────────────────────────
     _restore_muted = False
@@ -4102,6 +4150,11 @@ def main():
     if companion.wake_detector is not None:
         wake_thread = WakeWordThread(companion)
         wake_thread.start()
+        shutdown.add(
+            "wake_word",
+            lambda timeout: wake_thread.stop(timeout=timeout),
+            0.6,
+        )
 
     # Wire all signals → GUI slots
     bus.start.connect(pet.on_start)
@@ -4144,6 +4197,11 @@ def main():
 
     # ── Proactive idle timer ──────────────────────────────────────────────────
     proactive = ProactiveTimer(companion, config.proactive_idle_minutes)
+    shutdown.add(
+        "proactive",
+        lambda timeout: (proactive.stop(), True)[1],
+        0.2,
+    )
 
     # Reset proactive timer after each completed turn
     def _on_turn_end():
@@ -4654,10 +4712,7 @@ def main():
         pet.on_status(_msg, False)
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
-    def on_quit():
-        proactive.stop()
-        if wake_thread:
-            wake_thread.stop()
+    def _save_runtime_state() -> bool:
         pet.save_position()
         # Persist volume / mute alongside pet geometry
         try:
@@ -4665,20 +4720,47 @@ def main():
             state["volume"] = round(companion.speaker.volume, 2)
             state["muted"] = not companion.speaker.enabled
             STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
-        except Exception:
-            pass
-        if _KEYBOARD_AVAILABLE:
-            keyboard.unhook_all()
-        companion.speaker.stop()
-        # Dispose Live2D before the GL context is destroyed
-        if pet._use_live2d:
-            try:
-                pet.face.dispose()
-            except Exception:
-                pass
-        companion.shutdown()
+        except Exception as e:
+            logger.debug("Could not persist audio state on shutdown: %s", e)
+        return True
 
-    app.aboutToQuit.connect(on_quit)
+    def _shutdown_face(timeout: float) -> bool:
+        # Dispose Live2D/VRM before the Qt scene and WebEngine child go away.
+        face = getattr(pet, "face", None)
+        dispose = getattr(face, "dispose", None)
+        if callable(dispose):
+            try:
+                dispose()
+            except Exception:
+                logger.warning("[shutdown] face dispose failed", exc_info=True)
+                return False
+        return True
+
+    def _shutdown_webengine(timeout: float) -> bool:
+        extra_views = []
+        face = getattr(pet, "face", None)
+        widget = getattr(face, "widget", None) if face is not None else None
+        if widget is not None and callable(getattr(widget, "page", None)):
+            extra_views.append(widget)
+        window = panel_state.get("window")
+        return shutdown_webengine(
+            app,
+            views=extra_views,
+            windows=[window] if window is not None else (),
+            timeout=timeout,
+            log=logger,
+        )
+
+    shutdown.add("face", _shutdown_face, 0.4)
+    shutdown.add(
+        "keyboard",
+        lambda timeout: shutdown_keyboard(
+            keyboard, timeout=timeout, log=logger
+        ) if _KEYBOARD_AVAILABLE else True,
+        0.6,
+    )
+    shutdown.add("state", lambda timeout: _save_runtime_state(), 0.3)
+    shutdown.add("webengine", _shutdown_webengine, 0.6)
 
     # ── Greeting ─────────────────────────────────────────────────────────────
     greeting = config.pick_greeting()
@@ -4703,7 +4785,15 @@ def main():
             "wheel zooms toward the cursor  |  tray View: Full body / Upper body / "
             "Face / Hands / Reset view."
         )
-    sys.exit(app.exec())
+    # Explicit cleanup after the Qt event loop has returned (while QApplication
+    # still exists so deleteLater/processEvents can reap WebEngine children).
+    # aboutToQuit is intentionally not used for worker teardown: all starts
+    # have a matching bounded stop here, and atexit is an idempotent fallback.
+    try:
+        exit_code = app.exec()
+    finally:
+        shutdown.shutdown(total_timeout=2.0)
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

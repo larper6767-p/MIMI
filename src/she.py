@@ -337,10 +337,14 @@ class VoiceCompanion:
         except Exception as e:
             logger.debug("Session summary skipped: %s", e)
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout: float = 10.0) -> None:
+        try:
+            budget = max(0.0, float(timeout))
+        except (TypeError, ValueError):
+            budget = 10.0
         logger.info("Shutting down…")
         self._summarize_session()
-        self.speaker.shutdown(timeout=10.0)
+        self.speaker.shutdown(timeout=budget)
         self.config.save_memory(self.memory.get_facts())
         logger.info("Shutdown complete")
 

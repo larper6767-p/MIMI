@@ -394,16 +394,16 @@ class WakeWordDetector:
                 "Install with: pip install openwakeword"
             )
 
-    def wait_for_wake(self) -> None:
-        """Block until the wake word is detected."""
+    def wait_for_wake(self, stop_event: Optional[threading.Event] = None) -> None:
+        """Block until the wake word is detected or ``stop_event`` is set."""
         if self._use_oww:
-            self._oww_loop()
+            self._oww_loop(stop_event)
         else:
-            self._whisper_loop()
+            self._whisper_loop(stop_event)
 
     # ── openwakeword path ─────────────────────────────────────────────────────
 
-    def _oww_loop(self) -> None:
+    def _oww_loop(self, stop_event: Optional[threading.Event] = None) -> None:
         chunk_size = 1280  # openwakeword expects 80 ms at 16 kHz
         try:
             with sd.InputStream(
@@ -413,8 +413,10 @@ class WakeWordDetector:
                 blocksize=chunk_size,
                 device=_input_device(),
             ) as stream:
-                while True:
+                while stop_event is None or not stop_event.is_set():
                     data, _ = stream.read(chunk_size)
+                    if stop_event is not None and stop_event.is_set():
+                        return
                     pcm = data.flatten()
                     prediction = self._oww.predict(pcm)
                     for model_name, score in prediction.items():
@@ -424,11 +426,12 @@ class WakeWordDetector:
         except Exception as e:
             logger.error(f"openwakeword loop error: {e}")
             # Fall through to Whisper loop
-            self._whisper_loop()
+            if stop_event is None or not stop_event.is_set():
+                self._whisper_loop(stop_event)
 
     # ── Whisper fallback path ─────────────────────────────────────────────────
 
-    def _whisper_loop(self) -> None:
+    def _whisper_loop(self, stop_event: Optional[threading.Event] = None) -> None:
         """Poll with short recordings, check transcript for the whole phrase."""
         logger.debug(f"Wake-word phrase: {self.wake_word!r}")
         if sd is None:
@@ -438,12 +441,15 @@ class WakeWordDetector:
             )
             return
 
-        while True:
+        while stop_event is None or not stop_event.is_set():
             # Record a short burst (up to 2.5 s) looking for any speech energy
             audio = _record_short(
                 self.sample_rate, max_seconds=2.5,
                 on_error=self.on_error,
+                stop_event=stop_event,
             )
+            if stop_event is not None and stop_event.is_set():
+                return
             if audio is None:
                 continue
 
@@ -453,6 +459,8 @@ class WakeWordDetector:
                 return
 
             text = self.transcribe_fn(audio).lower()
+            if stop_event is not None and stop_event.is_set():
+                return
             if not text:
                 continue
 
@@ -465,6 +473,7 @@ def _record_short(
     sample_rate: int,
     max_seconds: float = 2.5,
     on_error: Optional[Callable[[str], None]] = None,
+    stop_event: Optional[threading.Event] = None,
 ) -> Optional[np.ndarray]:
     """Record a short clip only if voice energy is present."""
     if sd is None:
@@ -483,6 +492,8 @@ def _record_short(
             t0 = time.time()
             voice_seen = False
             while time.time() - t0 < max_seconds:
+                if stop_event is not None and stop_event.is_set():
+                    return None
                 data, _ = stream.read(block)
                 data = data.copy()
                 if rms(data) > threshold:
