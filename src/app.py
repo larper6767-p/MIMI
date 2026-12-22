@@ -361,6 +361,73 @@ def _closeness_baseline() -> float:
 _MIN_SENTENCE_CHARS = 10
 
 
+class ReplyResult:
+    """Streaming reply result that still unpacks as the old ``(text, mood)``.
+
+    ``text`` is everything generated for the bubble; ``spoken_text`` is only
+    the clean voice text actually handed to the speaker before any barge-in.
+    ``interrupted`` tells callers the reply was cut off and must not be treated
+    as if the entire generated text had been spoken.
+    """
+
+    def __init__(self, text: str = "", mood: Optional[str] = None,
+                 interrupted: bool = False,
+                 spoken_text: Optional[str] = None) -> None:
+        self.text = text or ""
+        self.mood = mood
+        self.interrupted = bool(interrupted)
+        self.spoken_text = self.text if spoken_text is None else (spoken_text or "")
+
+    @property
+    def full_text(self) -> str:
+        return self.text
+
+    def __iter__(self):
+        yield self.text
+        yield self.mood
+
+    def __len__(self) -> int:
+        return 2
+
+    def __getitem__(self, index):
+        return (self.text, self.mood)[index]
+
+    def __eq__(self, other):
+        if isinstance(other, ReplyResult):
+            return (self.text, self.mood, self.interrupted, self.spoken_text) == (
+                other.text, other.mood, other.interrupted, other.spoken_text)
+        if isinstance(other, tuple) and len(other) == 2:
+            return (self.text, self.mood) == other
+        return NotImplemented
+
+    def __repr__(self) -> str:
+        return (f"ReplyResult(text={self.text!r}, mood={self.mood!r}, "
+                f"interrupted={self.interrupted!r}, "
+                f"spoken_text={self.spoken_text!r})")
+
+
+def _reply_fields(reply):
+    """Normalize ReplyResult or legacy ``(text, mood)`` tuple for _respond."""
+    if isinstance(reply, ReplyResult) or (
+            hasattr(reply, "text") and (
+                hasattr(reply, "interrupted") or hasattr(reply, "spoken_text")
+                or hasattr(reply, "mood"))):
+        text = getattr(reply, "text", "") or ""
+        mood = getattr(reply, "mood", None)
+        interrupted = bool(getattr(reply, "interrupted", False))
+        spoken = getattr(reply, "spoken_text", None)
+        if spoken is None:
+            spoken = text
+        return text, mood, interrupted, (spoken or "")
+    values = tuple(reply)
+    if len(values) >= 4:
+        return values[0], values[1], bool(values[2]), values[3] or ""
+    if len(values) == 3:
+        return values[0], values[1], bool(values[2]), values[0]
+    reply_text, mood = values
+    return reply_text, mood, False, reply_text
+
+
 def _resolve_body_actions(tags) -> list:
     """Convert body Tags (from body_tags) into renderer-neutral action dicts.
 
@@ -475,8 +542,9 @@ placeholder = _ui_art.placeholder
 
 class PetCompanion(VoiceCompanion):
     def __init__(self, config: Config, bus: Bus):
-        super().__init__(config)
+        # Set before super so startup warnings can reach the GUI bus.
         self.bus = bus
+        super().__init__(config)
         # Feature 23c: the Speaker reports abandoned synthesis from its worker
         # thread; the bus marshals the notice to the GUI thread.
         self.speaker.on_tts_failure = self._on_tts_failure
@@ -526,6 +594,26 @@ class PetCompanion(VoiceCompanion):
             self.bus.voice_issue.emit(text or "")
         except Exception:
             pass
+
+    def _notify_user(self, message: str) -> None:
+        """Show a degraded-feature warning without wiping the current reply."""
+        note = (message or "").strip()
+        if not note:
+            return
+        bus = getattr(self, "bus", None)
+        if bus is None:
+            return
+        try:
+            sig = getattr(bus, "notice", None)
+            if sig is not None:
+                sig.emit(note)
+            else:
+                status = getattr(bus, "status", None)
+                if status is not None:
+                    status.emit(note, False)
+        except Exception:
+            logging.getLogger(__name__).debug(
+                "Could not emit user notice", exc_info=True)
 
     def _state_line(self) -> Optional[str]:
         """The short self-feeling line, or None when the state feature is off.
@@ -740,12 +828,36 @@ class PetCompanion(VoiceCompanion):
         )
 
         try:
-            reply_text, mood = self.stream_reply(messages, image_png=image_png)
+            reply = self.stream_reply(messages, image_png=image_png)
             self._finalize_prompt_report()
         except Exception:
             # stream_reply already emitted and spoke the fallback; just clean up
             self._finalize_prompt_report()
             self.history.pop()
+            return
+
+        reply_text, mood, interrupted, spoken_text = _reply_fields(reply)
+
+        if interrupted:
+            # A cut-off reply can only be persisted as what was actually spoken
+            # (never the unspoken remainder).  If nothing reached the speaker,
+            # discard the turn just like an empty reply.
+            persisted = (spoken_text or "").strip()
+            if not persisted:
+                self.history.pop()
+                return
+            self.history.append({"role": "assistant", "content": persisted})
+            self._trim_history()
+            self.memory.log_turn("user", text)
+            try:
+                self.memory.log_turn(
+                    "assistant", persisted, mood, interrupted=True)
+            except TypeError:
+                self.memory.log_turn("assistant", persisted, mood)
+            self.memory.after_turn()
+            self.last_exchange = (text, persisted)
+            # Do not harvest notes, extract facts, or open threads from an
+            # interrupted model reply: the unspoken text was never delivered.
             return
 
         # item 15: if interrupted before any text was generated, discard the turn
@@ -827,12 +939,13 @@ class PetCompanion(VoiceCompanion):
             b.typing.emit(False)
             self.turn_lock.release()
 
-    def _say_apart(self, text: str, mood=None):
+    def _say_apart(self, text: str, mood=None) -> str:
         """Features 28/29 (legacy no-body path): speak only the voice part.
 
         Silent narration spans are diverted to the bubble (bus.text), memory
         notes vanish.  Used for the sentence/tail splits so narration written
-        mid-line still lands in the bubble without being spoken."""
+        mid-line still lands in the bubble without being spoken.  Returns the
+        clean voice text handed to the speaker (used to track interruptions)."""
         from core import narration as _narr
         from core import memory_notes as _mn
         voice, notes = _narr.split_voice(_mn.strip_notes(text))
@@ -840,6 +953,7 @@ class PetCompanion(VoiceCompanion):
             self.bus.text.emit(" " + note + " ")
         if voice.strip():
             self.speaker.say(voice, mood)
+        return voice.strip()
 
     def stream_reply(self, messages, image_png=None):
         """Like VoiceCompanion.stream_reply but also drives the GUI bus.
@@ -879,11 +993,12 @@ class PetCompanion(VoiceCompanion):
 
         try:
             if body_on:
-                full, mood = self._stream_body(messages, b, _grace_until, _time, image_png)
-                return full, mood
+                return self._stream_body(
+                    messages, b, _grace_until, _time, image_png)
 
             full = buf = head = ""
             mood_done = False
+            spoken_parts: List[str] = []
             for chunk in self.model.stream_chat(messages, image_png=image_png):
                 # Only check interrupt after grace period has elapsed
                 if (self.interrupt_monitor.triggered
@@ -912,7 +1027,9 @@ class PetCompanion(VoiceCompanion):
                 parts = split_sentences(buf, min_length=20)
                 if len(parts) == 2:
                     complete, buf = parts
-                    self._say_apart(complete, mood)
+                    spoken = self._say_apart(complete, mood)
+                    if spoken:
+                        spoken_parts.append(spoken)
                     # Start grace period on first queued sentence
                     if _grace_until[0] == 0.0:
                         _grace_until[0] = _time.monotonic() + 0.5
@@ -922,7 +1039,9 @@ class PetCompanion(VoiceCompanion):
                 full = buf = head
                 b.text.emit(head)
             if buf and not interrupted:
-                self._say_apart(buf, mood)
+                spoken = self._say_apart(buf, mood)
+                if spoken:
+                    spoken_parts.append(spoken)
                 if _grace_until[0] == 0.0:
                     _grace_until[0] = _time.monotonic() + 0.5
 
@@ -930,7 +1049,11 @@ class PetCompanion(VoiceCompanion):
             if interrupted:
                 self._interrupt_yield(len(full))
 
-            return full.strip(), mood
+            return ReplyResult(
+                full.strip(), mood,
+                interrupted=interrupted,
+                spoken_text=" ".join(spoken_parts).strip(),
+            )
 
         except Exception as e:
             fallback = next_fallback()
@@ -959,7 +1082,8 @@ class PetCompanion(VoiceCompanion):
 
     def _stream_body(self, messages, b, _grace_until, _time, image_png=None):
         """Body-control streaming path: parse tags into sentences and speak each
-        with its tags.  Returns ``(clean_full_text, reply_mood)``.
+        with its tags.  Returns ``ReplyResult`` (unpacks as old
+        ``(clean_full_text, reply_mood)``).
 
         Bubble text is revealed at audio start (via on_sentence_start → on_body),
         NOT here.  Very short sentences (< _MIN_SENTENCE_CHARS) are merged into the
@@ -975,6 +1099,8 @@ class PetCompanion(VoiceCompanion):
         reply_mood = None          # first mood seen = reply default (like legacy)
         mood_shown = None          # last mood emitted to the GUI bus
         pending = None             # a too-short sentence awaiting merge
+        interrupted = False
+        spoken_parts: List[str] = []
         # Phase 4b: per-reply honoured tags by kind (across all spoken frames).
         reply_kinds: Dict[str, int] = {}
         # Feature 8: per-reply delivery state; the cooldown counter survives on
@@ -1005,6 +1131,10 @@ class PetCompanion(VoiceCompanion):
             # Feature 8: mood -> interjection / fallback gesture.  Applied here
             # (after full_parts captured the model's text), so the bubble and
             # the voice hear it while history/memory stay clean.
+            # Track the clean voice text actually sent to the speaker so an
+            # interrupted turn can persist only what was heard, not pending or
+            # future frames.
+            spoken_parts.append(voice.strip())
             try:
                 voice, tags = decorate_speech(
                     voice, mood, tags, dcfg, st, reply_kinds,
@@ -1047,9 +1177,14 @@ class PetCompanion(VoiceCompanion):
             if (self.interrupt_monitor.triggered
                     and _time.monotonic() > _grace_until[0]):
                 self.speaker.stop()
+                interrupted = True
                 # Feature 19: she yields the floor after a real cut-off
                 self._interrupt_yield(sum(len(p) for p in full_parts))
-                return " ".join(full_parts).strip(), reply_mood
+                return ReplyResult(
+                    " ".join(full_parts).strip(), reply_mood,
+                    interrupted=True,
+                    spoken_text=" ".join(spoken_parts).strip(),
+                )
             piece = chunk["message"]["content"]
             for f in parser.feed(piece):
                 _consume(f)
@@ -1068,7 +1203,11 @@ class PetCompanion(VoiceCompanion):
                 pstats["unknown_dropped"],
                 pstats["cap_dropped"],
             )
-        return " ".join(full_parts).strip(), reply_mood
+        return ReplyResult(
+            " ".join(full_parts).strip(), reply_mood,
+            interrupted=interrupted,
+            spoken_text=" ".join(spoken_parts).strip(),
+        )
 
     def say_proactive(self, message: str):
         """Speak a proactive message and push it to the GUI."""
@@ -2759,6 +2898,20 @@ class Pet(QWidget):
         self.show_bubble(self.bubble_text)
         self.hide_timer.start(8000)
 
+    def on_notice(self, text: str = ""):
+        """Append a non-destructive degraded-feature note to the bubble."""
+        note = (text or "").strip()
+        if not note:
+            return
+        self.typing_label.hide_indicator()
+        current = (getattr(self, "bubble_text", "") or "").rstrip()
+        if note in current:
+            self.hide_timer.start(8000)
+            return
+        self.bubble_text = (current + "\n\n" + note).strip() if current else note
+        self.show_bubble(self.bubble_text)
+        self.hide_timer.start(8000)
+
     def on_status(self, msg: str, keep: bool):
         self.on_start()
         self.on_text(msg)
@@ -3943,6 +4096,7 @@ def main():
     bus.status.connect(pet.on_status)
     bus.vision.connect(pet.on_vision_flash)
     bus.voice_issue.connect(pet.on_voice_issue)
+    bus.notice.connect(pet.on_notice)
     # Step 16g: if the voice id is missing/invalid, show the setup hint once
     # (the Speaker refuses to call the API per sentence).
     try:

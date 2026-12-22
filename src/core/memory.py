@@ -4,9 +4,12 @@ import logging
 import threading
 from datetime import datetime, date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import shutil
+
+from core.notices import RateLimitedWarner, notify_safely
+from core.fact_reconciliation import classify_fact_relation, facts_equivalent
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -36,7 +39,8 @@ class EpisodeStore:
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
-    def record(self, role: str, text: str, mood: Optional[str] = None) -> None:
+    def record(self, role: str, text: str, mood: Optional[str] = None,
+               interrupted: bool = False) -> None:
         """Append one turn to today's episode file."""
         entry: Dict[str, Any] = {
             "ts": datetime.now().isoformat(timespec="seconds"),
@@ -44,6 +48,8 @@ class EpisodeStore:
             "text": text[:2000],  # hard cap per entry
             "mood": mood,
         }
+        if interrupted:
+            entry["interrupted"] = True
         path = self._today_file()
         with self._lock:
             episodes = self._read_file(path)
@@ -208,6 +214,7 @@ class MemoryManager:
         vector_store: Any = None,
         data_dir: Optional[Path] = None,
         runtime_dir: Optional[Path] = None,
+        notice_callback: Optional[Callable[[str], None]] = None,
     ):
         provided_config_dir = config_dir is not None
         if config_dir is None:
@@ -223,6 +230,7 @@ class MemoryManager:
         self.state_dir = Path(state_dir)
         self.data_dir = self.state_dir
         self.runtime_dir = self.state_dir
+        self.history_file = self.state_dir / "memory_history.json"
         if tiers is None:
             tiers = {}
         self._migrate_runtime_state()
@@ -237,6 +245,109 @@ class MemoryManager:
         # exact pre-feature behaviour — nothing is embedded or searched.
         self.vector_store: Any = vector_store
         self._vector_top_k: int = 4
+        self.notice_callback: Optional[Callable[[str], None]] = notice_callback
+        self._vector_search_warn = RateLimitedWarner(
+            "memory.vector_search", logger)
+        self._vector_clear_warn = RateLimitedWarner(
+            "memory.vector_clear", logger)
+        self._history_warn = RateLimitedWarner("memory.history", logger)
+        self._vector_retire_warn = RateLimitedWarner(
+            "memory.vector_retire", logger)
+        # If /forget cannot erase the fact embeddings, hide semantic recall
+        # until a later clear succeeds instead of resurrecting old memories.
+        self._vector_fact_recall_blocked = False
+        # Superseded facts are archived here (and marked historical in the
+        # vector store) so they survive for audit but are not recalled.
+        self._historical_facts: List[Dict[str, Any]] = []
+        self._load_history()
+
+    def set_notice_callback(self, callback: Optional[Callable[[str], None]]) -> None:
+        self.notice_callback = callback
+
+    def _notify(self, message: str) -> None:
+        notify_safely(getattr(self, "notice_callback", None), message)
+
+    def _search_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_vector_search_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_search", logger)
+            self._vector_search_warn = warner
+        return warner
+
+    def _clear_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_vector_clear_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_clear", logger)
+            self._vector_clear_warn = warner
+        return warner
+
+    def _history_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_history_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.history", logger)
+            self._history_warn = warner
+        return warner
+
+    def _retire_warner(self) -> RateLimitedWarner:
+        warner = getattr(self, "_vector_retire_warn", None)
+        if warner is None:
+            warner = RateLimitedWarner("memory.vector_retire", logger)
+            self._vector_retire_warn = warner
+        return warner
+
+    def _load_history(self) -> None:
+        self._historical_facts = []
+        path = getattr(self, "history_file", None)
+        if path is None:
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            if self._history_warner().warn(
+                    "Could not load historical memory: %s", e):
+                self._notify(
+                    "Memory warning: couldn't load archived facts; "
+                    "continuing with active facts only.")
+            return
+        if not isinstance(raw, list):
+            if self._history_warner().warn(
+                    "Historical memory file is not a list; ignoring it"):
+                self._notify(
+                    "Memory warning: archived facts file is invalid; "
+                    "continuing with active facts only.")
+            return
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                self._historical_facts.append({"text": item.strip()})
+            elif (isinstance(item, dict)
+                  and isinstance(item.get("text"), str)
+                  and item["text"].strip()):
+                self._historical_facts.append(dict(item))
+
+    def _save_history(self) -> bool:
+        path = getattr(self, "history_file", None)
+        if path is None:
+            return False
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(
+                json.dumps(self._historical_facts, indent=2,
+                           ensure_ascii=False),
+                encoding="utf-8",
+            )
+            tmp.replace(path)
+            return True
+        except Exception as e:
+            if self._history_warner().warn(
+                    "Could not save historical memory: %s", e, exc_info=True):
+                self._notify(
+                    "Memory warning: couldn't save archived facts; they "
+                    "are still available this session but may not survive "
+                    "a restart.")
+            return False
 
     def _migrate_runtime_state(self) -> None:
         if not getattr(self, "_config_dir_provided", False):
@@ -247,7 +358,7 @@ class MemoryManager:
             self.state_dir.mkdir(parents=True, exist_ok=True)
         except OSError:
             return
-        for name in ("memory.json", "relationship.json"):
+        for name in ("memory.json", "memory_history.json", "relationship.json"):
             source = self.config_dir / name
             target = self.state_dir / name
             if source.is_file() and not target.exists():
@@ -284,42 +395,201 @@ class MemoryManager:
         self.vector_store = store
         self._vector_top_k = max(1, int(top_k))
 
-    def relevant_memories(self, query: str, top_k: Optional[int] = None) -> List[str]:
-        """Return memory texts semantically relevant to ``query`` (may be empty)."""
-        if not query or self.vector_store is None:
+    def relevant_memories(
+        self,
+        query: str,
+        top_k: Optional[int] = None,
+        include_historical: bool = False,
+    ) -> List[str]:
+        """Return memory texts semantically relevant to ``query`` (may be empty).
+
+        Superseded (historical) facts are excluded by default; pass
+        ``include_historical=True`` for explicit history views.
+        """
+        if (not query or self.vector_store is None
+                or getattr(self, "_vector_fact_recall_blocked", False)):
             return []
+        kwargs = {"top_k": top_k or self._vector_top_k}
         try:
-            hits = self.vector_store.search_memories(
-                query, top_k=top_k or self._vector_top_k)
+            if include_historical:
+                try:
+                    hits = self.vector_store.search_memories(
+                        query, include_historical=True, **kwargs)
+                except TypeError:
+                    hits = self.vector_store.search_memories(query, **kwargs)
+            else:
+                hits = self.vector_store.search_memories(query, **kwargs)
         except Exception as e:
-            logger.debug(f"Vector search skipped: {e}")
+            if self._search_warner().warn(
+                    "Vector search failed: %s", e, exc_info=True):
+                self._notify(
+                    "Memory warning: semantic recall failed; continuing "
+                    "without it for now.")
             return []
-        return [h["text"] for h in hits if h.get("text")]
+        historical_texts = set()
+        if not include_historical:
+            historical_texts = {
+                str(rec.get("text", "")).casefold()
+                for rec in getattr(self, "_historical_facts", [])
+                if isinstance(rec, dict) and rec.get("text")
+            }
+        results: List[str] = []
+        for hit in hits or []:
+            if not isinstance(hit, dict):
+                continue
+            text = hit.get("text")
+            if not text:
+                continue
+            meta = hit.get("metadata") or {}
+            if not include_historical:
+                if isinstance(meta, dict) and meta.get("historical"):
+                    continue
+                if str(text).casefold() in historical_texts:
+                    continue
+            results.append(text)
+        return results
 
     # ── Facts ─────────────────────────────────────────────────────────────────
 
     def load_facts(self, facts: List[str]) -> None:
-        self._facts = facts
+        self._facts = list(facts)
 
-    def get_facts(self) -> List[str]:
-        return list(self._facts)
+    def get_facts(self, include_historical: bool = False) -> List[str]:
+        active = list(self._facts)
+        if not include_historical:
+            return active
+        historical = [
+            str(rec.get("text")) for rec in getattr(self, "_historical_facts", [])
+            if isinstance(rec, dict) and rec.get("text")
+        ]
+        return active + historical
+
+    def get_historical_facts(self) -> List[str]:
+        """Return archived old fact texts (not recalled by default)."""
+        return [
+            str(rec.get("text")) for rec in getattr(self, "_historical_facts", [])
+            if isinstance(rec, dict) and rec.get("text")
+        ]
+
+    def get_fact_history(self) -> List[Dict[str, Any]]:
+        """Return copies of archived fact records (text + superseded_by)."""
+        return [dict(rec) for rec in getattr(self, "_historical_facts", [])
+                if isinstance(rec, dict)]
+
+    @property
+    def historical_facts(self) -> List[str]:
+        return self.get_historical_facts()
+
+    def _archive_fact(self, old: str, new: str) -> None:
+        self._historical_facts.append({
+            "text": old,
+            "superseded_by": new,
+            "superseded_at": datetime.now().isoformat(timespec="seconds"),
+        })
+        self._save_history()
+
+    def _retire_in_vector_store(self, old: str, new: str) -> bool:
+        """Mark old fact historical in the vector store.
+
+        Returns True when caller should fall back to syncing active facts to
+        prune the stale vector (unsupported store or failed metadata update).
+        """
+        store = self.vector_store
+        if store is None:
+            return False
+        marker = getattr(store, "mark_fact_historical", None)
+        if callable(marker):
+            try:
+                marked = marker(old, superseded_by=new)
+                return marked is False
+            except Exception as e:
+                if self._retire_warner().warn(
+                        "Could not mark old fact historical: %s", e,
+                        exc_info=True):
+                    self._notify(
+                        "Memory warning: couldn't archive an older fact "
+                        "in semantic memory.")
+                return True
+        return True
 
     def add_fact(self, fact: str) -> None:
-        if fact not in self._facts:
-            self._facts.append(fact)
-            # Feature 2: keep the semantic store in sync with new facts.
-            if self.vector_store is not None:
-                self.vector_store.add_memory(fact, metadata={"kind": "fact"})
+        if not isinstance(fact, str) or not fact.strip():
+            return
+        # Supersede old active facts with the same slot/topic first.  This is
+        # also done when the new fact is equivalent to another active fact so
+        # a stale contradictory opposite (e.g. re-allergic after a negative)
+        # is retired rather than left alongside it.
+        superseded = [
+            old for old in self._facts
+            if classify_fact_relation(old, fact) == "supersede"
+        ]
+        needs_sync_fallback = False
+        for old in superseded:
+            if old in self._facts:
+                self._facts.remove(old)
+            self._archive_fact(old, fact)
+            needs_sync_fallback = (
+                self._retire_in_vector_store(old, fact)
+                or needs_sync_fallback
+            )
 
-    def clear_facts(self) -> None:
+        already_present = any(
+            facts_equivalent(existing, fact) for existing in self._facts)
+        if not already_present:
+            self._facts.append(fact)
+            if self.vector_store is not None:
+                self.vector_store.add_memory(
+                    fact,
+                    metadata={"kind": "fact", "historical": False},
+                )
+
+        if needs_sync_fallback and self.vector_store is not None:
+            sync = getattr(self.vector_store, "sync_facts", None)
+            if callable(sync):
+                try:
+                    sync(self._facts)
+                except Exception as e:
+                    if self._retire_warner().warn(
+                            "Could not prune superseded fact vector: %s", e):
+                        self._notify(
+                            "Memory warning: an older fact may still be "
+                            "in semantic memory, but it is hidden from recall.")
+
+    def clear_facts(self) -> bool:
+        """Clear facts locally, in the vector store, and from history.
+
+        Returns False if the flat list was cleared but the semantic embeddings
+        could not be erased; semantic fact recall is then blocked until a
+        later clear succeeds so /forget cannot be undone by old vectors.
+        """
         self._facts.clear()
+        if getattr(self, "_historical_facts", None):
+            self._historical_facts.clear()
+            self._save_history()
+        elif getattr(self, "history_file", None) is not None:
+            # Also remove an on-disk archive from an earlier run if any.
+            try:
+                if self.history_file.exists():
+                    self.history_file.unlink()
+            except Exception:
+                self._save_history()
         # Forgetting must also forget the embeddings, or semantic recall would
         # keep resurrecting the facts the user just wiped.
         if self.vector_store is not None:
             try:
                 self.vector_store.clear_facts()
+                self._vector_fact_recall_blocked = False
             except Exception as e:
-                logger.debug("Vector fact clear skipped: %s", e)
+                self._vector_fact_recall_blocked = True
+                if self._clear_warner().warn(
+                        "Vector fact clear failed: %s", e, exc_info=True):
+                    self._notify(
+                        "Memory warning: couldn't erase old semantic "
+                        "memories; their recall is hidden for now.")
+                return False
+        else:
+            self._vector_fact_recall_blocked = False
+        return True
 
     def sync_vector_store(self) -> int:
         """Mirror flat facts and current summaries into the semantic store.
@@ -345,8 +615,9 @@ class MemoryManager:
 
     # ── Episodes ──────────────────────────────────────────────────────────────
 
-    def log_turn(self, role: str, text: str, mood: Optional[str] = None) -> None:
-        self.episode_store.record(role, text, mood)
+    def log_turn(self, role: str, text: str, mood: Optional[str] = None,
+                 interrupted: bool = False) -> None:
+        self.episode_store.record(role, text, mood, interrupted=interrupted)
 
     def save_summary(self, day: str, summary: str) -> None:
         self.episode_store.save_summary(day, summary)

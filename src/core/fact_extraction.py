@@ -19,6 +19,11 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.memory_hygiene import clean_fact, is_durable_fact, parse_facts
+from core.fact_reconciliation import (
+    DEFAULT_SEMANTIC_DUPLICATE_THRESHOLD,
+    PURE_DUPLICATE_THRESHOLD,
+    classify_fact_relation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -196,20 +201,25 @@ def semantic_dedupe(
     new_facts: List[str],
     existing_facts: List[str],
     vector_store: Optional[Any] = None,
-    threshold: float = 0.92
+    threshold: float = DEFAULT_SEMANTIC_DUPLICATE_THRESHOLD
 ) -> Tuple[List[str], List[Tuple[str, str, float]]]:
-    """Deduplicate facts using semantic similarity.
+    """Deduplicate facts using semantic similarity and slot reconciliation.
 
     Args:
         new_facts: New facts to check
         existing_facts: Existing facts in memory (kept for API compatibility;
             the vector store is the source of truth)
         vector_store: Optional vector store with ``search_memories()``
-        threshold: **Cosine similarity** threshold (0.92 = very similar)
+        threshold: **Cosine similarity** threshold for pure paraphrases
+            (0.97 by default).  Near-matches below this threshold are still
+            checked by slot/polarity rules so paraphrases dedupe and
+            corrections/updates are never dropped.
 
     Returns:
         (unique_facts, duplicates) where duplicates is list of
-        (new_fact, similar_to, cosine).
+        (new_fact, similar_to, cosine).  A fact that looks like a correction
+        or same-slot update is returned as unique so MemoryManager can mark
+        the old fact historical.
     """
     global _DEDUPE_WARNING_SHOWN
 
@@ -237,20 +247,36 @@ def semantic_dedupe(
             continue
 
         found_duplicate = False
+        found_supersede = False
         for hit in results or []:
             cosine = _cosine_from_hit(hit, space)
-            if cosine is None or cosine < threshold:
-                continue
             text = _hit_text(hit)
-            duplicates.append((fact, text, cosine))
+            if not text:
+                continue
+            relation = classify_fact_relation(
+                text, fact, cosine, threshold=threshold)
+            if relation == "supersede":
+                # Same slot/topic with a new value or polarity; keep the new
+                # fact so MemoryManager can retire the old one.  Never let
+                # another similar hit turn a correction into a duplicate.
+                found_supersede = True
+                logger.info(
+                    "[semantic-dedupe] update/correction: %r supersedes %r",
+                    fact, text)
+                continue
+            if relation != "equivalent":
+                continue
+            duplicates.append((fact, text, cosine if cosine is not None else 0.0))
             found_duplicate = True
             logger.info(
                 f"[semantic-dedupe] rejected: {fact!r} "
-                f"(similar to: {text!r}, cosine={cosine:.3f})"
+                f"(similar to: {text!r}, cosine={cosine if cosine is not None else 0.0:.3f})"
             )
             break
 
-        if not found_duplicate:
+        if found_supersede:
+            unique.append(fact)
+        elif not found_duplicate:
             unique.append(fact)
 
     return unique, duplicates
@@ -400,5 +426,7 @@ __all__ = [
     "classify_durability",
     "build_extraction_prompt",
     "extract_and_validate",
+    "DEFAULT_SEMANTIC_DUPLICATE_THRESHOLD",
+    "PURE_DUPLICATE_THRESHOLD",
 ]
 

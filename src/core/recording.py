@@ -8,6 +8,8 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from core.notices import RateLimitedWarner, notify_safely
+
 try:
     import sounddevice as sd
     _SOUNDDEVICE_ERROR: Optional[BaseException] = None
@@ -16,6 +18,10 @@ except Exception as exc:  # headless CI / no PortAudio host
     _SOUNDDEVICE_ERROR = exc
 
 logger = logging.getLogger(__name__)
+
+# Wake-word polling runs continuously; a broken capture device must warn once
+# per cooldown rather than every 2.5-second poll.
+_short_capture_warn = RateLimitedWarner("recording.short_capture", logger)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -337,10 +343,12 @@ class WakeWordDetector:
         wake_word: str = "hello eve",
         sample_rate: int = 16000,
         transcribe_fn: Optional[Callable[[np.ndarray], str]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
     ):
         self.wake_word = wake_word.lower()
         self.sample_rate = sample_rate
         self.transcribe_fn = transcribe_fn  # injected by VoiceCompanion
+        self.on_error = on_error
         self._use_oww = False
 
         # Try openwakeword
@@ -400,7 +408,10 @@ class WakeWordDetector:
 
         while True:
             # Record a short burst (up to 2.5 s) looking for any speech energy
-            audio = _record_short(self.sample_rate, max_seconds=2.5)
+            audio = _record_short(
+                self.sample_rate, max_seconds=2.5,
+                on_error=self.on_error,
+            )
             if audio is None:
                 continue
 
@@ -418,7 +429,11 @@ class WakeWordDetector:
                 return
 
 
-def _record_short(sample_rate: int, max_seconds: float = 2.5) -> Optional[np.ndarray]:
+def _record_short(
+    sample_rate: int,
+    max_seconds: float = 2.5,
+    on_error: Optional[Callable[[str], None]] = None,
+) -> Optional[np.ndarray]:
     """Record a short clip only if voice energy is present."""
     if sd is None:
         return None
@@ -441,5 +456,12 @@ def _record_short(sample_rate: int, max_seconds: float = 2.5) -> Optional[np.nda
         if not chunks:
             return None
         return np.concatenate(chunks).flatten()
-    except Exception:
+    except Exception as e:
+        if _short_capture_warn.warn(
+                "Short audio capture failed: %s", e, exc_info=True):
+            notify_safely(
+                on_error,
+                "Microphone warning: couldn't listen for the wake word; "
+                "retrying in a moment.",
+            )
         return None

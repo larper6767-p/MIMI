@@ -22,6 +22,7 @@ class Bus(QObject):
     listening = Signal(bool)      # microphone recording state
     vision = Signal(str)          # screenshot armed status
     voice_issue = Signal(str)     # TTS failed; keep the text visible
+    notice = Signal(str)          # degraded feature warning; keep the reply visible
     textinput = Signal()          # hotkey -> focus the inline input
 
 
