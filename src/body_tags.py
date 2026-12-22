@@ -694,10 +694,14 @@ class StreamingTagParser:
     # Hold-back cap (chars) for an unclosed '[' before we flush as plain text.
     _MAX_BRACKET_HOLD = 40
 
-    def __init__(self, ba: Optional[BodyActions] = None, caps=None):
+    def __init__(self, ba: Optional[BodyActions] = None, caps=None,
+                 *, eager_terminal: bool = False):
         self._ba = ba if ba is not None else actions()
         self._caps = caps
         self._buf = ""
+        # Live replies set this so a terminator at the end of a streamed chunk
+        # is spoken immediately instead of waiting for the next chunk's space.
+        self._eager_terminal = bool(eager_terminal)
         self._cap_remaining = self._ba.max_tags_per_reply
         self._current_mood: Optional[str] = None
         # Non-mood tags carried from a tag-only / leading fragment so they attach
@@ -727,15 +731,20 @@ class StreamingTagParser:
     def _next_complete(self) -> Optional[str]:
         """Return the next complete sentence (incl. terminator) or None if held."""
         m = SENTENCE_END.search(self._buf)
-        if not m:
+        if m:
+            end = m.start()                  # end of punctuation (before space)
+            end_pos = m.end()
+        elif (getattr(self, "_eager_terminal", False) and self._buf
+              and self._buf[-1] in ".!?…"):
+            end = end_pos = len(self._buf)
+        else:
             return None
-        end = m.start()                      # end of punctuation (before space)
         text_so_far = self._buf[:end]
         last_open = text_so_far.rfind("[")
         last_close = text_so_far.rfind("]")
         if last_open > last_close and (end - last_open) < self._MAX_BRACKET_HOLD:
             return None                     # inside a not-yet-closed tag: hold
-        return self._buf[:m.end()]
+        return self._buf[:end_pos]
 
     def feed(self, chunk: str) -> List[SentenceFrame]:
         """Feed a streamed chunk; returns any complete sentences ready for TTS."""

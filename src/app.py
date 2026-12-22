@@ -1207,11 +1207,24 @@ class PetCompanion(VoiceCompanion):
                 full = buf = head
                 b.text.emit(head)
             if buf and not interrupted:
-                spoken = self._say_apart(buf, mood)
-                if spoken:
-                    spoken_parts.append(spoken)
-                if _grace_until[0] == 0.0:
-                    _grace_until[0] = _time.monotonic() + _grace_s
+                # Split a final multi-sentence chunk too, so each sentence is
+                # queued separately instead of one long TTS request.
+                while True:
+                    parts = split_sentences(buf, min_length=20)
+                    if len(parts) != 2:
+                        break
+                    complete, buf = parts
+                    spoken = self._say_apart(complete, mood)
+                    if spoken:
+                        spoken_parts.append(spoken)
+                    if _grace_until[0] == 0.0:
+                        _grace_until[0] = _time.monotonic() + _grace_s
+                if buf:
+                    spoken = self._say_apart(buf, mood)
+                    if spoken:
+                        spoken_parts.append(spoken)
+                    if _grace_until[0] == 0.0:
+                        _grace_until[0] = _time.monotonic() + _grace_s
 
             # Feature 19: she yields the floor after a real mid-reply cut-off
             if interrupted:
@@ -1265,9 +1278,14 @@ class PetCompanion(VoiceCompanion):
         from body_tags import StreamingTagParser
         from emotion.mood_delivery import (DeliveryState, decorate_speech,
                                            get_config as _delivery_cfg)
-        parser = StreamingTagParser(
-            caps=self._current_renderer_caps()
-        )
+        try:
+            parser = StreamingTagParser(
+                caps=self._current_renderer_caps(), eager_terminal=True)
+        except TypeError:
+            # Older/fake parsers in tests only accept caps.
+            parser = StreamingTagParser(
+                caps=self._current_renderer_caps()
+            )
         full_parts: List[str] = []
         reply_mood = None          # first mood seen = reply default (like legacy)
         mood_shown = None          # last mood emitted to the GUI bus
@@ -1338,7 +1356,7 @@ class PetCompanion(VoiceCompanion):
                 pending = None
                 _speak(text, f.mood, tags)
                 return
-            if len(f.text) < _MIN_SENTENCE_CHARS:
+            if len(f.text) < _MIN_SENTENCE_CHARS and spoken_parts:
                 pending = f
                 full_parts.append(f.text)
                 return

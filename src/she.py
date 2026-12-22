@@ -1012,8 +1012,10 @@ class VoiceCompanion:
                 buf += piece
                 print(piece, end="", flush=True)
 
-                parts = split_sentences(buf, min_length=20)
-                if len(parts) == 2:
+                while True:
+                    parts = split_sentences(buf, min_length=20)
+                    if len(parts) != 2:
+                        break
                     complete, buf = parts
                     self._speak_apart(complete, mood)
 
