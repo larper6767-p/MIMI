@@ -158,7 +158,7 @@ def test_api_accepts_the_same_origin_and_returns_state(panel):
     assert response.status == 200
     payload = json.loads(response.read())
     assert payload["ok"] is True
-    assert len(payload["settings"]) == 60
+    assert len(payload["settings"]) == 68
 
 
 def test_apply_and_undo_round_trip_through_the_http_api(panel):

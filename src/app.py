@@ -14,6 +14,7 @@ import re
 import sys
 import json
 import time
+import atexit
 import logging
 import argparse
 import threading
@@ -75,6 +76,13 @@ from gui.click_through import (
     rect_union_contains,
 )
 from gui.runtime import ProactiveTimer, WakeWordThread
+from gui.lifecycle import (
+    ShutdownCoordinator,
+    prepare_keyboard,
+    shutdown_keyboard,
+    shutdown_webengine,
+    stop_tqdm_monitor,
+)
 from gui.widgets import (
     BubbleTail, FaceLabel, StatusIndicator, TouchZoneOverlay, TypingIndicator,
 )
@@ -540,6 +548,9 @@ placeholder = _ui_art.placeholder
 
 # ── Extended companion ────────────────────────────────────────────────────────
 
+_REPLY_LOCK_INIT = threading.Lock()
+
+
 class PetCompanion(VoiceCompanion):
     def __init__(self, config: Config, bus: Bus):
         # Set before super so startup warnings can reach the GUI bus.
@@ -551,8 +562,20 @@ class PetCompanion(VoiceCompanion):
         self.turn_lock = threading.Lock()
         self.interrupt_monitor = InterruptMonitor(
             sample_rate=config.sample_rate,
-            threshold_multiplier=3.5,
+            threshold_multiplier=float(getattr(
+                config, "barge_in_threshold_multiplier", 3.5)),
+            noise_floor=float(getattr(config, "barge_in_noise_floor", 0.015)),
+            calibration_samples=int(getattr(
+                config, "barge_in_calibration_samples", 12)),
         )
+        # Sync the wake detector + monitor with the loaded/validated config.
+        try:
+            self.apply_audio_config()
+        except Exception as e:
+            logger.debug("[audio] initial sensitivity sync failed: %s", e)
+        self._reply_token_seq = 0
+        self._active_reply_token = None
+        self._reply_lifecycle_lock = threading.Lock()
         # Phase 3b: coarse, hysteresis-smoothed buckets of HER OWN feeling, held
         # here (not in BehaviorState).  ``_state_getter`` is wired from main() to
         # return pet._state_snapshot (the immutable per-tick snapshot), never the
@@ -594,6 +617,111 @@ class PetCompanion(VoiceCompanion):
             self.bus.voice_issue.emit(text or "")
         except Exception:
             pass
+
+    # ── Per-reply interruption lifecycle (cross-turn safe) ───────────────────
+    def _get_reply_lifecycle_lock(self):
+        lock = getattr(self, "_reply_lifecycle_lock", None)
+        if lock is None:
+            # Bare objects built with __new__ in unit tests may not have run
+            # PetCompanion.__init__.
+            with _REPLY_LOCK_INIT:
+                lock = getattr(self, "_reply_lifecycle_lock", None)
+                if lock is None:
+                    lock = threading.Lock()
+                    self._reply_lifecycle_lock = lock
+        return lock
+
+    def _next_reply_token(self) -> int:
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            token = int(getattr(self, "_reply_token_seq", 0)) + 1
+            self._reply_token_seq = token
+            self._active_reply_token = token
+            return token
+
+    def _is_reply_token_active(self, token, monitor=None) -> bool:
+        if getattr(self, "_active_reply_token", None) != token:
+            return False
+        if monitor is None:
+            monitor = getattr(self, "interrupt_monitor", None)
+        return getattr(self, "interrupt_monitor", None) is monitor
+
+    def _start_monitor_for_reply(self, token):
+        monitor = getattr(self, "interrupt_monitor", None)
+        if monitor is None:
+            return None
+        start = getattr(monitor, "start", None)
+        if callable(start):
+            try:
+                start(turn_token=token)
+            except TypeError:
+                # Fakes / older monitors expose start() without arguments.
+                start()
+        return monitor
+
+    def _reset_monitor_trigger(self, monitor, token=None) -> None:
+        reset = getattr(monitor, "reset", None)
+        if not callable(reset):
+            return
+        try:
+            try:
+                reset(turn_token=token)
+            except TypeError:
+                reset()
+        except Exception:
+            logger.debug("[interrupt] monitor reset failed", exc_info=True)
+
+    def _barge_in_grace_seconds(self) -> float:
+        """Configured feedback-protection grace after her first audio starts."""
+        try:
+            ms = float(getattr(self.config, "barge_in_grace_ms", 500))
+        except (TypeError, ValueError):
+            ms = 500.0
+        return max(0.0, ms / 1000.0)
+
+    def _stop_speaker_if_token_active(self, token, monitor) -> bool:
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            if not self._is_reply_token_active(token, monitor):
+                return False
+            stop = getattr(self.speaker, "stop", None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:
+                    logger.debug("[interrupt] speaker stop failed", exc_info=True)
+            return True
+
+    def _stop_and_reset_monitor(self, token, monitor) -> None:
+        """Stop/reset the monitor only if ``token`` still owns this reply.
+
+        Holding the reply lifecycle lock across the active check and stop means
+        a newly started turn waits until the old finalizer is done or wins the
+        token race; in either case the old finalizer can never stop or clear
+        the new turn's monitor.  The real monitor additionally checks its own
+        ``turn_token`` for defense in depth.
+        """
+        if monitor is None:
+            return
+        lock = self._get_reply_lifecycle_lock()
+        with lock:
+            if not self._is_reply_token_active(token, monitor):
+                return
+            stop = getattr(monitor, "stop", None)
+            if callable(stop):
+                try:
+                    try:
+                        stop(timeout=0.75, turn_token=token)
+                    except TypeError:
+                        try:
+                            stop(timeout=0.75)
+                        except TypeError:
+                            stop()
+                except Exception:
+                    logger.debug("[interrupt] monitor stop failed", exc_info=True)
+            if not self._is_reply_token_active(token, monitor):
+                return
+            self._reset_monitor_trigger(monitor, token)
 
     def _notify_user(self, message: str) -> None:
         """Show a degraded-feature warning without wiping the current reply."""
@@ -969,10 +1097,13 @@ class PetCompanion(VoiceCompanion):
 
         # Part 3-A: start the interrupt monitor now; keep it alive until TTS
         # drains completely (not just until LLM streaming ends).
-        # A 500 ms grace period at start prevents her own speaker output from
-        # immediately triggering the threshold (feedback false-positive).
-        self.interrupt_monitor.start()
+        # A 500 ms (configurable via barge_in_grace_ms) grace period at start
+        # prevents her own speaker output from immediately triggering the
+        # threshold (feedback false-positive).
+        reply_token = self._next_reply_token()
+        reply_monitor = self._start_monitor_for_reply(reply_token)
         _grace_until = [0.0]   # mutable cell for lambda; set after first audio
+        _grace_s = self._barge_in_grace_seconds()
 
         import time as _time
 
@@ -1032,7 +1163,7 @@ class PetCompanion(VoiceCompanion):
                         spoken_parts.append(spoken)
                     # Start grace period on first queued sentence
                     if _grace_until[0] == 0.0:
-                        _grace_until[0] = _time.monotonic() + 0.5
+                        _grace_until[0] = _time.monotonic() + _grace_s
 
             # item 14: don't speak leftover buffer if the user interrupted
             if not mood_done and not interrupted:
@@ -1043,7 +1174,7 @@ class PetCompanion(VoiceCompanion):
                 if spoken:
                     spoken_parts.append(spoken)
                 if _grace_until[0] == 0.0:
-                    _grace_until[0] = _time.monotonic() + 0.5
+                    _grace_until[0] = _time.monotonic() + _grace_s
 
             # Feature 19: she yields the floor after a real mid-reply cut-off
             if interrupted:
@@ -1064,18 +1195,22 @@ class PetCompanion(VoiceCompanion):
         finally:
             # Part 3-A: poll until all TTS has finished, then stop the monitor.
             # This is done in a daemon thread so the finally block returns fast.
+            # The token check makes a finalizer from turn N exit as soon as turn
+            # N+1 starts, so it cannot stop/reset the newer turn's monitor or
+            # speaker.
             def _wait_and_stop():
                 import time as _t
                 deadline = _t.monotonic() + 30.0   # hard cap: 30 s max wait
                 while _t.monotonic() < deadline:
+                    if not self._is_reply_token_active(reply_token, reply_monitor):
+                        return
                     if not self.speaker.is_playing():
                         break
-                    if self.interrupt_monitor.triggered:
-                        self.speaker.stop()
+                    if getattr(reply_monitor, "triggered", False):
+                        self._stop_speaker_if_token_active(reply_token, reply_monitor)
                         break
                     _t.sleep(0.05)
-                self.interrupt_monitor.stop()
-                self.interrupt_monitor.reset()
+                self._stop_and_reset_monitor(reply_token, reply_monitor)
 
             threading.Thread(target=_wait_and_stop, daemon=True).start()
             b.end.emit()
@@ -1114,7 +1249,7 @@ class PetCompanion(VoiceCompanion):
 
         def _speak(text, mood, tags):
             if _grace_until[0] == 0.0:
-                _grace_until[0] = _time.monotonic() + 0.5
+                _grace_until[0] = _time.monotonic() + self._barge_in_grace_seconds()
             # Features 28/29: the voice gets the spoken text only.  Silent
             # narration (double-asterisk beats) is diverted to the bubble
             # display instead, and {{remember: ...}} self-notes vanish (they
@@ -1242,6 +1377,17 @@ class PetCompanion(VoiceCompanion):
         """Feature 19: after being cut off mid-reply, she yields the floor
         (rate-limited; a too-short line or a rapid-fire interrupt chain gets
         a silent stop instead of an endless 'yes?' loop)."""
+        # Clear the barge-in trigger before queueing recovery speech.  The old
+        # trigger referred to the user cutting off the previous reply; leaving
+        # it set can immediately stop the recovery line itself.
+        monitor = getattr(self, "interrupt_monitor", None)
+        if monitor is not None:
+            token = getattr(self, "_active_reply_token", None)
+            try:
+                if token is None or self._is_reply_token_active(token, monitor):
+                    self._reset_monitor_trigger(monitor, token)
+            except Exception:
+                pass
         try:
             cfg = _interruption_cfg()
             gate = getattr(self, "_interrupt_gate", None)
@@ -4056,6 +4202,20 @@ def main():
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
 
+    # Bounded, idempotent shutdown.  Resources register as they are created;
+    # the coordinator runs them in LIFO order and atexit is a fallback for
+    # startup exceptions.  The real post-exec cleanup happens after app.exec()
+    # returns below, while the QApplication object is still alive.
+    shutdown = ShutdownCoordinator(log=logger)
+    atexit.register(shutdown.shutdown)
+    shutdown.add(
+        "tqdm_monitor",
+        lambda timeout: stop_tqdm_monitor(timeout=timeout, log=logger),
+        0.3,
+    )
+    if _KEYBOARD_AVAILABLE:
+        prepare_keyboard(keyboard, log=logger)
+
     print("Loading Whisper, voice, and model (this may take a few seconds)…")
     config = Config(
         config_dir=Path(args.config_dir) if args.config_dir else None,
@@ -4070,6 +4230,32 @@ def main():
     bus = Bus()
     companion = PetCompanion(config, bus)
     _companion_ref = companion
+
+    def _stop_companion(timeout: float) -> bool:
+        ok = True
+        monitor = getattr(companion, "interrupt_monitor", None)
+        if monitor is not None:
+            try:
+                stop_fn = monitor.stop
+                try:
+                    result = stop_fn(timeout=timeout)
+                except TypeError:
+                    result = stop_fn()
+                if result is False:
+                    ok = False
+            except Exception:
+                logger.warning("[shutdown] interrupt monitor stop failed", exc_info=True)
+                ok = False
+        # Speaker.shutdown joins two threads with this per-thread timeout.
+        speaker_timeout = max(0.05, float(timeout) * 0.5)
+        try:
+            companion.shutdown(timeout=speaker_timeout)
+        except Exception:
+            logger.warning("[shutdown] companion shutdown failed", exc_info=True)
+            ok = False
+        return ok
+
+    shutdown.add("companion", _stop_companion, 1.0)
 
     # ── Restore persisted audio state (volume / mute) ─────────────────────────
     _restore_muted = False
@@ -4102,6 +4288,11 @@ def main():
     if companion.wake_detector is not None:
         wake_thread = WakeWordThread(companion)
         wake_thread.start()
+        shutdown.add(
+            "wake_word",
+            lambda timeout: wake_thread.stop(timeout=timeout),
+            0.6,
+        )
 
     # Wire all signals → GUI slots
     bus.start.connect(pet.on_start)
@@ -4144,6 +4335,11 @@ def main():
 
     # ── Proactive idle timer ──────────────────────────────────────────────────
     proactive = ProactiveTimer(companion, config.proactive_idle_minutes)
+    shutdown.add(
+        "proactive",
+        lambda timeout: (proactive.stop(), True)[1],
+        0.2,
+    )
 
     # Reset proactive timer after each completed turn
     def _on_turn_end():
@@ -4192,6 +4388,13 @@ def main():
         if hasattr(companion.config, "tts_model"):
             companion.config.tts_model = value
 
+    def _set_audio_setting(attr: str, value, cast) -> None:
+        if hasattr(companion.config, attr):
+            setattr(companion.config, attr, cast(value))
+        apply_audio = getattr(companion, "apply_audio_config", None)
+        if callable(apply_audio):
+            apply_audio()
+
     def _panel_callbacks() -> Dict[str, Callable]:
         return {
             "avatar.click_through": lambda v: pet.set_vrm_click_through(bool(v)),
@@ -4227,6 +4430,30 @@ def main():
             "voice.speed": lambda v: _set_voice_speed(float(v)),
             "voice.volume": lambda v: companion.speaker.set_volume(float(v)),
             "voice.mute": lambda v: setattr(companion.speaker, "enabled", not bool(v)),
+            "voice.mic_sensitivity": lambda v: _set_audio_setting(
+                "vad_threshold_multiplier", v, float
+            ),
+            "voice.mic_noise_floor": lambda v: _set_audio_setting(
+                "vad_noise_floor", v, float
+            ),
+            "voice.mic_calibration_samples": lambda v: _set_audio_setting(
+                "vad_calibration_samples", v, int
+            ),
+            "voice.wake_calibration_samples": lambda v: _set_audio_setting(
+                "wake_word_calibration_samples", v, int
+            ),
+            "voice.barge_in_sensitivity": lambda v: _set_audio_setting(
+                "barge_in_threshold_multiplier", v, float
+            ),
+            "voice.barge_in_noise_floor": lambda v: _set_audio_setting(
+                "barge_in_noise_floor", v, float
+            ),
+            "voice.barge_in_calibration_samples": lambda v: _set_audio_setting(
+                "barge_in_calibration_samples", v, int
+            ),
+            "voice.barge_in_grace_ms": lambda v: _set_audio_setting(
+                "barge_in_grace_ms", v, int
+            ),
             "voice.tts_model": lambda v: _set_tts_model(str(v)),
             "behaviour.liveliness": lambda v: pet.set_liveliness(float(v)),
             "behaviour.behavior_director": lambda v: pet.set_behavior_director_enabled(bool(v)),
@@ -4654,10 +4881,7 @@ def main():
         pet.on_status(_msg, False)
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
-    def on_quit():
-        proactive.stop()
-        if wake_thread:
-            wake_thread.stop()
+    def _save_runtime_state() -> bool:
         pet.save_position()
         # Persist volume / mute alongside pet geometry
         try:
@@ -4665,20 +4889,47 @@ def main():
             state["volume"] = round(companion.speaker.volume, 2)
             state["muted"] = not companion.speaker.enabled
             STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
-        except Exception:
-            pass
-        if _KEYBOARD_AVAILABLE:
-            keyboard.unhook_all()
-        companion.speaker.stop()
-        # Dispose Live2D before the GL context is destroyed
-        if pet._use_live2d:
-            try:
-                pet.face.dispose()
-            except Exception:
-                pass
-        companion.shutdown()
+        except Exception as e:
+            logger.debug("Could not persist audio state on shutdown: %s", e)
+        return True
 
-    app.aboutToQuit.connect(on_quit)
+    def _shutdown_face(timeout: float) -> bool:
+        # Dispose Live2D/VRM before the Qt scene and WebEngine child go away.
+        face = getattr(pet, "face", None)
+        dispose = getattr(face, "dispose", None)
+        if callable(dispose):
+            try:
+                dispose()
+            except Exception:
+                logger.warning("[shutdown] face dispose failed", exc_info=True)
+                return False
+        return True
+
+    def _shutdown_webengine(timeout: float) -> bool:
+        extra_views = []
+        face = getattr(pet, "face", None)
+        widget = getattr(face, "widget", None) if face is not None else None
+        if widget is not None and callable(getattr(widget, "page", None)):
+            extra_views.append(widget)
+        window = panel_state.get("window")
+        return shutdown_webengine(
+            app,
+            views=extra_views,
+            windows=[window] if window is not None else (),
+            timeout=timeout,
+            log=logger,
+        )
+
+    shutdown.add("face", _shutdown_face, 0.4)
+    shutdown.add(
+        "keyboard",
+        lambda timeout: shutdown_keyboard(
+            keyboard, timeout=timeout, log=logger
+        ) if _KEYBOARD_AVAILABLE else True,
+        0.6,
+    )
+    shutdown.add("state", lambda timeout: _save_runtime_state(), 0.3)
+    shutdown.add("webengine", _shutdown_webengine, 0.6)
 
     # ── Greeting ─────────────────────────────────────────────────────────────
     greeting = config.pick_greeting()
@@ -4703,7 +4954,15 @@ def main():
             "wheel zooms toward the cursor  |  tray View: Full body / Upper body / "
             "Face / Hands / Reset view."
         )
-    sys.exit(app.exec())
+    # Explicit cleanup after the Qt event loop has returned (while QApplication
+    # still exists so deleteLater/processEvents can reap WebEngine children).
+    # aboutToQuit is intentionally not used for worker teardown: all starts
+    # have a matching bounded stop here, and atexit is an idempotent fallback.
+    try:
+        exit_code = app.exec()
+    finally:
+        shutdown.shutdown(total_timeout=2.0)
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

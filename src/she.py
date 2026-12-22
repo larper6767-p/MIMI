@@ -190,6 +190,11 @@ class VoiceCompanion:
                 sample_rate=config.sample_rate,
                 transcribe_fn=self.transcribe,
                 on_error=self._notify_user,
+                threshold_multiplier=float(getattr(
+                    config, "vad_threshold_multiplier", 3.0)),
+                noise_floor=float(getattr(config, "vad_noise_floor", 0.01)),
+                calibration_samples=int(getattr(
+                    config, "wake_word_calibration_samples", 5)),
             )
             logger.info(f"Wake word enabled: '{config.wake_word}'")
 
@@ -337,10 +342,14 @@ class VoiceCompanion:
         except Exception as e:
             logger.debug("Session summary skipped: %s", e)
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout: float = 10.0) -> None:
+        try:
+            budget = max(0.0, float(timeout))
+        except (TypeError, ValueError):
+            budget = 10.0
         logger.info("Shutting down…")
         self._summarize_session()
-        self.speaker.shutdown(timeout=10.0)
+        self.speaker.shutdown(timeout=budget)
         self.config.save_memory(self.memory.get_facts())
         logger.info("Shutdown complete")
 
@@ -385,6 +394,31 @@ class VoiceCompanion:
             self.memory.closeness_enabled = bool(self.config.closeness_enabled)
         except Exception as e:
             logger.debug("apply_config: relationship tiers not updated: %s", e)
+        self.apply_audio_config()
+
+    def apply_audio_config(self) -> None:
+        """Push microphone/barge-in sensitivity values into live listeners.
+
+        Microphone settings are read again at the start of every capture, but
+        the wake-word detector and InterruptMonitor cache their thresholds, so
+        apply reloads/live control-panel edits to those instances immediately.
+        """
+        cfg = self.config
+        wake = getattr(self, "wake_detector", None)
+        if wake is not None:
+            wake.threshold_multiplier = float(
+                getattr(cfg, "vad_threshold_multiplier", 3.0))
+            wake.noise_floor = float(getattr(cfg, "vad_noise_floor", 0.01))
+            wake.calibration_samples = max(
+                1, int(getattr(cfg, "wake_word_calibration_samples", 5)))
+        monitor = getattr(self, "interrupt_monitor", None)
+        if monitor is not None:
+            monitor.threshold_multiplier = float(
+                getattr(cfg, "barge_in_threshold_multiplier", 3.5))
+            monitor.noise_floor = float(
+                getattr(cfg, "barge_in_noise_floor", 0.015))
+            monitor.calibration_samples = max(
+                1, int(getattr(cfg, "barge_in_calibration_samples", 12)))
 
     # ── Transcription ─────────────────────────────────────────────────────────
 
@@ -423,6 +457,9 @@ class VoiceCompanion:
             sample_rate=self.config.sample_rate,
             max_seconds=self.max_record_seconds,
             threshold_multiplier=self.config.vad_threshold_multiplier,
+            noise_floor=float(getattr(self.config, "vad_noise_floor", 0.01)),
+            calibration_samples=int(getattr(
+                self.config, "vad_calibration_samples", 15)),
         )
 
     def _record_voice(self):
@@ -504,6 +541,9 @@ class VoiceCompanion:
             max_seconds=self.max_record_seconds,
             silence_seconds=end_s,
             threshold_multiplier=self.config.vad_threshold_multiplier,
+            noise_floor=float(getattr(self.config, "vad_noise_floor", 0.01)),
+            calibration_samples=int(getattr(
+                self.config, "vad_calibration_samples", 15)),
             pause_judge=judge,
             extreme_silence_s=end_s + grace + 2.0,
             post_grace_s=float(cfg.get("post_grace_s", 0.0)),

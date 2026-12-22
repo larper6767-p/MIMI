@@ -59,12 +59,27 @@ def rms(block: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(block))))
 
 
-def calibrate_noise(stream: Any, block: int, samples: int = 15) -> float:
-    """Measure ambient noise floor and return a safe threshold."""
-    readings = [rms(stream.read(block)[0]) for _ in range(samples)]
+def calibrate_noise(
+    stream: Any,
+    block: int,
+    samples: int = 15,
+    threshold_multiplier: float = 3.0,
+    noise_floor: float = 0.01,
+) -> float:
+    """Measure ambient noise floor and return a safe threshold.
+
+    ``threshold_multiplier`` and ``noise_floor`` default to the historical
+    constants (3.0 / 0.01) so callers that omit them keep the same behaviour;
+    the voice recorder passes the user's configured sensitivity values in.
+    """
+    count = max(1, int(samples))
+    readings = [rms(stream.read(block)[0]) for _ in range(count)]
     noise = float(np.mean(readings))
-    threshold = max(noise * 3.0, 0.01)
-    logger.debug(f"Noise floor: {noise:.4f}  threshold: {threshold:.4f}")
+    threshold = max(noise * float(threshold_multiplier), float(noise_floor))
+    logger.debug(
+        "Noise floor: %.4f  threshold: %.4f (x%.2f, floor %.4f, %d samples)",
+        noise, threshold, float(threshold_multiplier), float(noise_floor), count,
+    )
     return threshold
 
 
@@ -102,6 +117,8 @@ def record_until_silence(
     pause_judge: Optional[Callable[[np.ndarray, float], Optional[dict]]] = None,
     extreme_silence_s: float = 40.0,
     post_grace_s: float = 0.0,
+    noise_floor: float = 0.01,
+    calibration_samples: int = 15,
 ) -> Optional[np.ndarray]:
     """Record when voice is detected; stop on silence or interrupt signal.
 
@@ -162,7 +179,13 @@ def record_until_silence(
             device=_input_device(),
         ) as stream:
             # Re-calibrate every turn against current ambient noise
-            threshold = calibrate_noise(stream, block)
+            threshold = calibrate_noise(
+                stream,
+                block,
+                samples=calibration_samples,
+                threshold_multiplier=threshold_multiplier,
+                noise_floor=noise_floor,
+            )
 
             t0 = time.time()
             while True:
@@ -288,46 +311,170 @@ def record_until_silence(
 class InterruptMonitor:
     """Listens in the background; sets an event the moment the user starts speaking.
 
-    Usage:
+    Lifecycle-safe usage:
         monitor = InterruptMonitor(sample_rate=16000)
-        monitor.start()
+        token = monitor.start(turn_token=1)
         # ... AI is speaking ...
         if monitor.triggered:
             speaker.stop()
-        monitor.stop()
+        monitor.stop(turn_token=1, timeout=1.0)
+        monitor.reset(turn_token=1)
+
+    Every :meth:`start` gets a new generation and an optional caller token.  A
+    worker from an older run can never set the event after a new run starts,
+    and ``stop``/``reset`` with a stale ``turn_token`` are ignored so a late
+    finalizer from turn N cannot disturb turn N+1.
     """
 
-    def __init__(self, sample_rate: int = 16000, threshold_multiplier: float = 3.5):
+    def __init__(
+        self,
+        sample_rate: int = 16000,
+        threshold_multiplier: float = 3.5,
+        noise_floor: float = 0.015,
+        calibration_samples: int = 12,
+    ):
         self.sample_rate = sample_rate
         self.threshold_multiplier = threshold_multiplier
+        self.noise_floor = noise_floor
+        self.calibration_samples = max(1, int(calibration_samples))
         self._event = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._event_lock = threading.Lock()
+        self._lifecycle_lock = threading.Lock()
+        self._generation = 0
+        self._turn_token: Any = None
+        self._start_join_timeout = 0.5
 
     @property
     def triggered(self) -> bool:
         return self._event.is_set()
 
+    @property
+    def generation(self) -> int:
+        """Current internal run generation (increments on start/stop)."""
+        return self._generation
+
+    @property
+    def turn_token(self) -> Any:
+        """Caller token for the active/current run (``None`` before start)."""
+        return self._turn_token
+
     def trip(self) -> None:
         """Set the interrupted flag DIRECTLY (Feature 19: a typed message
         cutting in; the streaming loops poll ``triggered``)."""
-        self._event.set()
+        with self._event_lock:
+            self._event.set()
 
-    def start(self) -> None:
-        self._event.clear()
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+    def start(self, turn_token: Any = None) -> Any:
+        """Start a fresh monitor generation, never overlapping an old worker.
 
-    def stop(self) -> None:
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=2.0)
+        Returns the token for this run.  If a previous worker is still alive
+        after its bounded join it is stopped/invalidated and no second worker
+        is spawned; the next call retries after the old worker exits.
+        """
+        with self._lifecycle_lock:
+            with self._event_lock:
+                old_thread = self._thread
+                old_stop = self._stop
+                self._generation += 1
+                run_generation = self._generation
+                run_stop = threading.Event()
+                self._stop = run_stop
+                self._turn_token = (
+                    run_generation if turn_token is None else turn_token
+                )
+                token = self._turn_token
+                # Clear any stale trigger only after invalidating the old
+                # generation, under the same lock the worker uses to set it.
+                self._event.clear()
+            if old_thread is not None and old_thread.is_alive():
+                old_stop.set()
+                old_thread.join(timeout=self._start_join_timeout)
+                if old_thread.is_alive():
+                    logger.warning(
+                        "InterruptMonitor previous worker did not stop within %.2fs; "
+                        "not starting a second worker",
+                        self._start_join_timeout,
+                    )
+                    return token
+            thread = threading.Thread(
+                target=self._run,
+                args=(run_generation, run_stop),
+                daemon=True,
+                name="InterruptMonitor",
+            )
+            self._thread = thread
+            thread.start()
+            logger.debug(
+                "InterruptMonitor started (generation=%d token=%r)",
+                run_generation,
+                token,
+            )
+            return token
 
-    def reset(self) -> None:
-        self._event.clear()
+    def stop(self, timeout: float = 2.0, *, turn_token: Any = None) -> bool:
+        """Stop and join the worker once, bounded by ``timeout``.
 
-    def _run(self) -> None:
+        Safe to call twice.  If ``turn_token`` is supplied and does not match
+        the current run, this is a stale finalizer and does nothing.
+        """
+        try:
+            budget = max(0.0, float(timeout))
+        except (TypeError, ValueError):
+            budget = 2.0
+        with self._lifecycle_lock:
+            with self._event_lock:
+                if turn_token is not None and turn_token != self._turn_token:
+                    logger.debug(
+                        "InterruptMonitor ignoring stale stop (token=%r current=%r)",
+                        turn_token,
+                        self._turn_token,
+                    )
+                    return True
+                self._generation += 1
+                self._stop.set()
+                thread = self._thread
+            if (
+                thread is not None
+                and thread is not threading.current_thread()
+                and thread.is_alive()
+            ):
+                thread.join(timeout=budget)
+            alive = bool(
+                thread is not None
+                and thread is not threading.current_thread()
+                and thread.is_alive()
+            )
+            if alive:
+                logger.warning(
+                    "InterruptMonitor worker did not stop within %.2fs",
+                    budget,
+                )
+            return not alive
+
+    def reset(self, *, turn_token: Any = None) -> bool:
+        """Clear the trigger only if ``turn_token`` still owns the monitor."""
+        with self._event_lock:
+            if turn_token is not None and turn_token != self._turn_token:
+                logger.debug(
+                    "InterruptMonitor ignoring stale reset (token=%r current=%r)",
+                    turn_token,
+                    self._turn_token,
+                )
+                return False
+            self._event.clear()
+            return True
+
+    def _run(
+        self,
+        generation: Optional[int] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> None:
+        if generation is None:
+            generation = self._generation
+        if stop_event is None:
+            stop_event = self._stop
         block = int(self.sample_rate * 0.03)
         if sd is None:
             logger.debug("Interrupt monitor disabled: %s", _SOUNDDEVICE_ERROR)
@@ -340,15 +487,29 @@ class InterruptMonitor:
                 blocksize=block,
                 device=_input_device(),
             ) as stream:
-                noise_samples = [rms(stream.read(block)[0]) for _ in range(12)]
+                noise_samples = []
+                for _ in range(self.calibration_samples):
+                    if stop_event.is_set() or generation != self._generation:
+                        return
+                    noise_samples.append(rms(stream.read(block)[0]))
                 noise = float(np.mean(noise_samples))
-                threshold = max(noise * self.threshold_multiplier, 0.015)
+                threshold = max(
+                    noise * float(self.threshold_multiplier),
+                    float(self.noise_floor),
+                )
 
-                while not self._stop.is_set():
+                while not stop_event.is_set() and generation == self._generation:
                     data, _ = stream.read(block)
+                    if stop_event.is_set() or generation != self._generation:
+                        break
                     if rms(data) > threshold:
-                        logger.debug("Interrupt monitor: voice detected")
-                        self._event.set()
+                        with self._event_lock:
+                            if (
+                                generation == self._generation
+                                and not stop_event.is_set()
+                            ):
+                                logger.debug("Interrupt monitor: voice detected")
+                                self._event.set()
                         break
         except Exception as e:
             logger.debug(f"InterruptMonitor error: {e}")
@@ -375,11 +536,17 @@ class WakeWordDetector:
         sample_rate: int = 16000,
         transcribe_fn: Optional[Callable[[np.ndarray], str]] = None,
         on_error: Optional[Callable[[str], None]] = None,
+        threshold_multiplier: float = 3.0,
+        noise_floor: float = 0.01,
+        calibration_samples: int = 5,
     ):
         self.wake_word = wake_word.lower()
         self.sample_rate = sample_rate
         self.transcribe_fn = transcribe_fn  # injected by VoiceCompanion
         self.on_error = on_error
+        self.threshold_multiplier = float(threshold_multiplier)
+        self.noise_floor = float(noise_floor)
+        self.calibration_samples = max(1, int(calibration_samples))
         self._use_oww = False
 
         # Try openwakeword
@@ -394,16 +561,16 @@ class WakeWordDetector:
                 "Install with: pip install openwakeword"
             )
 
-    def wait_for_wake(self) -> None:
-        """Block until the wake word is detected."""
+    def wait_for_wake(self, stop_event: Optional[threading.Event] = None) -> None:
+        """Block until the wake word is detected or ``stop_event`` is set."""
         if self._use_oww:
-            self._oww_loop()
+            self._oww_loop(stop_event)
         else:
-            self._whisper_loop()
+            self._whisper_loop(stop_event)
 
     # ── openwakeword path ─────────────────────────────────────────────────────
 
-    def _oww_loop(self) -> None:
+    def _oww_loop(self, stop_event: Optional[threading.Event] = None) -> None:
         chunk_size = 1280  # openwakeword expects 80 ms at 16 kHz
         try:
             with sd.InputStream(
@@ -413,8 +580,10 @@ class WakeWordDetector:
                 blocksize=chunk_size,
                 device=_input_device(),
             ) as stream:
-                while True:
+                while stop_event is None or not stop_event.is_set():
                     data, _ = stream.read(chunk_size)
+                    if stop_event is not None and stop_event.is_set():
+                        return
                     pcm = data.flatten()
                     prediction = self._oww.predict(pcm)
                     for model_name, score in prediction.items():
@@ -424,11 +593,12 @@ class WakeWordDetector:
         except Exception as e:
             logger.error(f"openwakeword loop error: {e}")
             # Fall through to Whisper loop
-            self._whisper_loop()
+            if stop_event is None or not stop_event.is_set():
+                self._whisper_loop(stop_event)
 
     # ── Whisper fallback path ─────────────────────────────────────────────────
 
-    def _whisper_loop(self) -> None:
+    def _whisper_loop(self, stop_event: Optional[threading.Event] = None) -> None:
         """Poll with short recordings, check transcript for the whole phrase."""
         logger.debug(f"Wake-word phrase: {self.wake_word!r}")
         if sd is None:
@@ -438,12 +608,18 @@ class WakeWordDetector:
             )
             return
 
-        while True:
+        while stop_event is None or not stop_event.is_set():
             # Record a short burst (up to 2.5 s) looking for any speech energy
             audio = _record_short(
                 self.sample_rate, max_seconds=2.5,
                 on_error=self.on_error,
+                stop_event=stop_event,
+                threshold_multiplier=self.threshold_multiplier,
+                noise_floor=self.noise_floor,
+                calibration_samples=self.calibration_samples,
             )
+            if stop_event is not None and stop_event.is_set():
+                return
             if audio is None:
                 continue
 
@@ -453,6 +629,8 @@ class WakeWordDetector:
                 return
 
             text = self.transcribe_fn(audio).lower()
+            if stop_event is not None and stop_event.is_set():
+                return
             if not text:
                 continue
 
@@ -465,6 +643,10 @@ def _record_short(
     sample_rate: int,
     max_seconds: float = 2.5,
     on_error: Optional[Callable[[str], None]] = None,
+    stop_event: Optional[threading.Event] = None,
+    threshold_multiplier: float = 3.0,
+    noise_floor: float = 0.01,
+    calibration_samples: int = 5,
 ) -> Optional[np.ndarray]:
     """Record a short clip only if voice energy is present."""
     if sd is None:
@@ -479,10 +661,18 @@ def _record_short(
             blocksize=block,
             device=_input_device(),
         ) as stream:
-            threshold = calibrate_noise(stream, block, samples=5)
+            threshold = calibrate_noise(
+                stream,
+                block,
+                samples=calibration_samples,
+                threshold_multiplier=threshold_multiplier,
+                noise_floor=noise_floor,
+            )
             t0 = time.time()
             voice_seen = False
             while time.time() - t0 < max_seconds:
+                if stop_event is not None and stop_event.is_set():
+                    return None
                 data, _ = stream.read(block)
                 data = data.copy()
                 if rms(data) > threshold:
