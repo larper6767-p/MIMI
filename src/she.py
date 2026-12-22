@@ -36,6 +36,7 @@ import datetime
 import subprocess
 import webbrowser
 import threading
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional, Tuple
 
 from faster_whisper import WhisperModel
@@ -128,6 +129,10 @@ class VoiceCompanion:
             device=device,
             compute_type=compute,
         )
+        # transcribe() is called from the capture/judge and, during startup
+        # warmup, another thread; faster-whisper's model is not re-entrant.
+        self._whisper_lock = threading.RLock()
+        self._whisper_warmed = False
         logger.info(
             "Whisper ready: %s on %s (%s)",
             model, device, "cache" if _whisper_cached else "downloaded",
@@ -292,21 +297,49 @@ class VoiceCompanion:
                     pass
         self._timer_mark(timer, "log_summary")
 
+    def _warm_whisper(self) -> None:
+        """Run one throwaway Whisper pass so the first real utterance is warm."""
+        whisper = getattr(self, "whisper", None)
+        if whisper is None or not hasattr(whisper, "transcribe"):
+            return
+        try:
+            import numpy as np
+            audio = (np.random.default_rng(0).standard_normal(8000)
+                     .astype(np.float32) * 0.05)
+            lock = getattr(self, "_whisper_lock", None)
+            with (lock or nullcontext()):
+                segments, _info = whisper.transcribe(
+                    audio,
+                    language=getattr(self.config, "whisper_language", "en"),
+                    beam_size=1,
+                    vad_filter=False,
+                    condition_on_previous_text=False,
+                    temperature=0.0,
+                )
+                for _segment in segments:
+                    pass
+            self._whisper_warmed = True
+            logger.debug("Whisper warmed")
+        except Exception as e:
+            logger.debug("Whisper warmup skipped: %s", e)
+
     def _start_latency_warmup(self) -> None:
-        """Load heavy local models in a daemon thread during startup."""
+        """Load heavy local models in daemon threads during startup."""
+        jobs = []
         store = getattr(self, "vector_store", None)
         warm = getattr(store, "warmup", None) if store is not None else None
-        if not callable(warm):
-            return
+        if callable(warm):
+            jobs.append((warm, "memory-warmup"))
+        if getattr(self, "whisper", None) is not None:
+            jobs.append((self._warm_whisper, "whisper-warmup"))
+        for target, name in jobs:
+            def _run(fn=target) -> None:
+                try:
+                    fn()
+                except Exception as e:
+                    logger.debug("%s skipped: %s", name, e)
 
-        def _run() -> None:
-            try:
-                warm()
-            except Exception as e:
-                logger.debug("memory warmup skipped: %s", e)
-
-        threading.Thread(
-            target=_run, daemon=True, name="memory-warmup").start()
+            threading.Thread(target=_run, daemon=True, name=name).start()
 
     def _load_today_history(self) -> int:
         """Feature 27b: same-day restart continuity.
@@ -529,20 +562,21 @@ class VoiceCompanion:
             # and can cause it to hallucinate her words into the user's utterance.
             initial_prompt = self.config.persona["name"]
 
-            segments, info = self.whisper.transcribe(
-                audio,
-                language=self.config.whisper_language,
-                beam_size=self.config.whisper_beam_size,
-                vad_filter=self.config.whisper_vad_filter,
-                initial_prompt=initial_prompt,
-                condition_on_previous_text=self.config.whisper_condition_on_previous,
-                # Part 3-E: pass the default fallback schedule instead of 0.0 alone,
-                # so compression_ratio and log_prob thresholds can actually fire.
-                temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
-                no_speech_threshold=0.6,
-            )
-            # Part 3-E: segment .text already carries a leading space; join without sep
-            text = "".join(s.text for s in segments).strip()
+            with (getattr(self, "_whisper_lock", None) or nullcontext()):
+                segments, info = self.whisper.transcribe(
+                    audio,
+                    language=self.config.whisper_language,
+                    beam_size=self.config.whisper_beam_size,
+                    vad_filter=self.config.whisper_vad_filter,
+                    initial_prompt=initial_prompt,
+                    condition_on_previous_text=self.config.whisper_condition_on_previous,
+                    # Part 3-E: pass the default fallback schedule instead of 0.0 alone,
+                    # so compression_ratio and log_prob thresholds can actually fire.
+                    temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+                    no_speech_threshold=0.6,
+                )
+                # Part 3-E: segment .text already carries a leading space; join without sep
+                text = "".join(s.text for s in segments).strip()
             logger.debug(f"Transcribed: {text[:60]!r}")
             return text
         except Exception as e:

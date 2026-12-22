@@ -358,7 +358,7 @@ class Config:
         self.whisper_model: str = "auto"
         self.whisper_device: str = "auto"
         self.whisper_compute_type: str = "auto"
-        self.whisper_beam_size: int = 10
+        self.whisper_beam_size: int = 5
         self.whisper_language: str = "en"
         self.whisper_vad_filter: bool = True
         self.whisper_condition_on_previous: bool = True
