@@ -22,11 +22,16 @@ proactive pools speak instead).
 from __future__ import annotations
 
 import json
+import logging
 import random
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from core.notices import RateLimitedWarner, read_json_state, write_json_state
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_PATH = ROOT / "config" / "threads.yaml"
@@ -156,7 +161,10 @@ class ThreadStore:
         config_dir: Optional[Path] = None,
         data_dir: Optional[Path] = None,
         runtime_dir: Optional[Path] = None,
+        notice_callback: Optional[Callable[[str], None]] = None,
     ) -> None:
+        self.notice_callback = notice_callback
+        self._persist_warn = RateLimitedWarner("threads.store", logger)
         if path is None:
             if state_dir is None:
                 state_dir = data_dir if data_dir is not None else runtime_dir
@@ -174,18 +182,31 @@ class ThreadStore:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
                     import shutil
                     shutil.copy2(legacy, self.path)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.warning(
+                        "Could not migrate legacy thread store %s: %s",
+                        legacy, exc)
         self._threads: List[Thread] = []
         self.load()
 
     # ── persistence ─────────────────────────────────────────────────────
-    def load(self) -> None:
+    def load(self) -> bool:
+        """Reload the store; False when the file existed but could not be used.
+
+        A corrupt file is renamed to ``.corrupt-<timestamp>`` (never silently
+        treated as empty) and the user is told once.
+        """
         self._threads = []
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
-            return
+        raw, ok = read_json_state(
+            self.path,
+            logger,
+            default={},
+            warner=self._persist_warn,
+            notify=self.notice_callback,
+            label="thread store",
+        )
+        if not ok:
+            return False
         items = raw.get("threads", []) if isinstance(raw, dict) else []
         for it in items:
             if not isinstance(it, dict):
@@ -206,8 +227,10 @@ class ThreadStore:
             except Exception:
                 pass
             self._threads.append(threaded)
+        return True
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """Persist atomically; False means the store stays only in memory."""
         data = {
             "threads": [
                 {"topic": t.topic, "opened_at": _iso(t.opened_at),
@@ -217,13 +240,14 @@ class ThreadStore:
                 for t in self._threads
             ],
         }
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(
-                json.dumps(data, indent=2, ensure_ascii=False),
-                encoding="utf-8")
-        except Exception:
-            pass
+        return write_json_state(
+            self.path,
+            data,
+            logger,
+            warner=self._persist_warn,
+            notify=self.notice_callback,
+            label="thread store",
+        )
 
     # ── open / take / prune ─────────────────────────────────────────────
     def open(self, topic: str, now: datetime,
