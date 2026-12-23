@@ -1,7 +1,9 @@
 """Episodic memory: timestamped conversation log, relationship progression, closeness tiers."""
 import json
 import logging
+import re
 import threading
+import time
 from datetime import datetime, date
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -14,6 +16,28 @@ from core.fact_reconciliation import classify_fact_relation, facts_equivalent
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 logger = logging.getLogger(__name__)
+
+
+# Very short or purely social turns ("hi", "thanks", "good morning") do not
+# benefit from semantic recall; skipping them saves the whole embedding +
+# Chroma query on a large fraction of casual turns.
+_SEMANTIC_SKIP_RE = re.compile(
+    r"^(?:hi|hello|hey|yo|sup|good(?:morning|afternoon|evening|night)|"
+    r"howareyou(?:doing|today)?|howisitgoing|whatsup|thanks(?:you)?|"
+    r"ok(?:ay)?|yes|no|bye|goodbye|seeyou(?:later)?|nicetomeetyou)"
+    r"(?:evelyn|there)?$"
+)
+
+
+def should_skip_semantic_retrieval(query: str) -> bool:
+    """True for empty, very short (<=2 words) or greeting-only queries."""
+    text = (query or "").strip().lower()
+    if not text:
+        return True
+    words = re.sub(r"[^a-z0-9 ]+", " ", text).split()
+    if len(words) <= 2:
+        return True
+    return bool(_SEMANTIC_SKIP_RE.match("".join(words)))
 
 
 class EpisodeStore:
@@ -259,6 +283,9 @@ class MemoryManager:
         # Superseded facts are archived here (and marked historical in the
         # vector store) so they survive for audit but are not recalled.
         self._historical_facts: List[Dict[str, Any]] = []
+        # Latest semantic retrieval timing / skip marker for per-turn telemetry.
+        self.last_retrieval_s: Optional[float] = None
+        self.last_retrieval_skipped: bool = False
         self._load_history()
 
     def set_notice_callback(self, callback: Optional[Callable[[str], None]]) -> None:
@@ -406,48 +433,58 @@ class MemoryManager:
         Superseded (historical) facts are excluded by default; pass
         ``include_historical=True`` for explicit history views.
         """
-        if (not query or self.vector_store is None
-                or getattr(self, "_vector_fact_recall_blocked", False)):
-            return []
-        kwargs = {"top_k": top_k or self._vector_top_k}
+        started = time.monotonic()
+        skipped = True
         try:
-            if include_historical:
-                try:
-                    hits = self.vector_store.search_memories(
-                        query, include_historical=True, **kwargs)
-                except TypeError:
+            if (not query or self.vector_store is None
+                    or getattr(self, "_vector_fact_recall_blocked", False)):
+                return []
+            if (not include_historical
+                    and should_skip_semantic_retrieval(query)):
+                return []
+            skipped = False
+            kwargs = {"top_k": top_k or self._vector_top_k}
+            try:
+                if include_historical:
+                    try:
+                        hits = self.vector_store.search_memories(
+                            query, include_historical=True, **kwargs)
+                    except TypeError:
+                        hits = self.vector_store.search_memories(query, **kwargs)
+                else:
                     hits = self.vector_store.search_memories(query, **kwargs)
-            else:
-                hits = self.vector_store.search_memories(query, **kwargs)
-        except Exception as e:
-            if self._search_warner().warn(
-                    "Vector search failed: %s", e, exc_info=True):
-                self._notify(
-                    "Memory warning: semantic recall failed; continuing "
-                    "without it for now.")
-            return []
-        historical_texts = set()
-        if not include_historical:
-            historical_texts = {
-                str(rec.get("text", "")).casefold()
-                for rec in getattr(self, "_historical_facts", [])
-                if isinstance(rec, dict) and rec.get("text")
-            }
-        results: List[str] = []
-        for hit in hits or []:
-            if not isinstance(hit, dict):
-                continue
-            text = hit.get("text")
-            if not text:
-                continue
-            meta = hit.get("metadata") or {}
+            except Exception as e:
+                if self._search_warner().warn(
+                        "Vector search failed: %s", e, exc_info=True):
+                    self._notify(
+                        "Memory warning: semantic recall failed; continuing "
+                        "without it for now.")
+                return []
+            historical_texts = set()
             if not include_historical:
-                if isinstance(meta, dict) and meta.get("historical"):
+                historical_texts = {
+                    str(rec.get("text", "")).casefold()
+                    for rec in getattr(self, "_historical_facts", [])
+                    if isinstance(rec, dict) and rec.get("text")
+                }
+            results: List[str] = []
+            for hit in hits or []:
+                if not isinstance(hit, dict):
                     continue
-                if str(text).casefold() in historical_texts:
+                text = hit.get("text")
+                if not text:
                     continue
-            results.append(text)
-        return results
+                meta = hit.get("metadata") or {}
+                if not include_historical:
+                    if isinstance(meta, dict) and meta.get("historical"):
+                        continue
+                    if str(text).casefold() in historical_texts:
+                        continue
+                results.append(text)
+            return results
+        finally:
+            self.last_retrieval_s = max(0.0, time.monotonic() - started)
+            self.last_retrieval_skipped = skipped
 
     # ── Facts ─────────────────────────────────────────────────────────────────
 

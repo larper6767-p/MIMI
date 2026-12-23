@@ -40,6 +40,7 @@ import json
 import logging
 import math
 import re
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -163,15 +164,86 @@ class HashingEmbeddingFunction:
 
 
 def _default_embedder() -> Callable[[Sequence[str]], List[List[float]]]:
-    """chromadb's bundled ONNX MiniLM embedding function (downloads once)."""
-    from chromadb.utils import embedding_functions
+    """chromadb's bundled ONNX MiniLM embedding function (downloads once).
 
-    ef = embedding_functions.DefaultEmbeddingFunction()
+    The ONNX session and tokenizer are expensive to construct, so a single
+    cached instance is shared by every store and query.  Inputs are padded to
+    the longest text in the batch instead of chromadb's fixed 256 tokens,
+    which cuts short-query inference from tens of milliseconds to a few
+    milliseconds with numerically identical embeddings.
+    """
+    try:
+        return _get_onnx_embedder()
+    except Exception as e:                       # pragma: no cover - fallback
+        logger.warning("Cached ONNX embedder unavailable (%s); using default", e)
+        from chromadb.utils import embedding_functions
 
-    def _embed(texts: Sequence[str]) -> List[List[float]]:
-        return [list(map(float, v)) for v in ef(list(texts))]
+        ef = embedding_functions.DefaultEmbeddingFunction()
 
-    return _embed
+        def _embed(texts: Sequence[str]) -> List[List[float]]:
+            return [list(map(float, v)) for v in ef(list(texts))]
+
+        return _embed
+
+
+class _OnnxMiniLmEmbedder:
+    """One cached ONNX MiniLM session with batch-dynamic padding."""
+
+    def __init__(self) -> None:
+        from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import (
+            ONNXMiniLM_L6_V2,
+        )
+
+        self._fn = ONNXMiniLM_L6_V2()
+        self._lock = threading.Lock()
+
+    def __call__(self, input: Sequence[str]) -> List[List[float]]:
+        import numpy as np
+
+        documents = [str(d or "") for d in input]
+        if not documents:
+            return []
+        fn = self._fn
+        fn._download_model_if_not_exists()
+        with self._lock:
+            encoded = [fn.tokenizer.encode(d) for d in documents]
+            lengths = [int(sum(e.attention_mask)) for e in encoded]
+            max_len = max(1, max(lengths))
+            if max_len > fn.max_tokens():
+                raise ValueError(
+                    f"Document length {max_len} is greater than the max tokens "
+                    f"{fn.max_tokens()}")
+            input_ids = np.zeros((len(encoded), max_len), dtype=np.int64)
+            attention_mask = np.zeros_like(input_ids)
+            for row, (tokens, length) in enumerate(zip(encoded, lengths)):
+                input_ids[row, :length] = tokens.ids[:length]
+                attention_mask[row, :length] = 1
+            onnx_input = {
+                "input_ids": input_ids,
+                "attention_mask": attention_mask,
+                "token_type_ids": np.zeros_like(input_ids),
+            }
+            hidden = fn.model.run(None, onnx_input)[0]
+            expanded = np.broadcast_to(
+                attention_mask[..., None], hidden.shape)
+            embeddings = (np.sum(hidden * expanded, 1)
+                          / np.clip(expanded.sum(1), a_min=1e-9, a_max=None))
+            norms = np.linalg.norm(embeddings, axis=1)
+            norms[norms == 0] = 1e-12
+            embeddings = embeddings / norms[:, None]
+            return [row.astype(np.float32).tolist() for row in embeddings]
+
+
+_onnx_embedder: Optional[_OnnxMiniLmEmbedder] = None
+_onnx_embedder_lock = threading.Lock()
+
+
+def _get_onnx_embedder() -> _OnnxMiniLmEmbedder:
+    global _onnx_embedder
+    with _onnx_embedder_lock:
+        if _onnx_embedder is None:
+            _onnx_embedder = _OnnxMiniLmEmbedder()
+        return _onnx_embedder
 
 
 # ── stores ────────────────────────────────────────────────────────────────────
@@ -203,6 +275,9 @@ class NullVectorStore:
 
     def count(self) -> int:
         return 0
+
+    def warmup(self) -> bool:
+        return False
 
     def sync_facts(self, facts) -> int:
         return 0
@@ -259,6 +334,11 @@ class VectorStore:
         self._client = client
 
         self._embed = embedding_function or self._make_embedder(embedding, hash_dim)
+        # Query embeddings are cached: the same question often recurs (follow-up
+        # turns, re-renders), and encoding is the dominant search cost.
+        self._query_cache: Dict[str, List[float]] = {}
+        self._query_cache_lock = threading.Lock()
+        self._query_cache_max = 64
         # We always supply explicit embeddings, so no embedding_function here.
         self._collection = client.get_or_create_collection(name=collection_name)
         self.space = self._collection_space()
@@ -353,6 +433,65 @@ class VectorStore:
             return int(self._collection.count())
         except Exception:
             return 0
+
+    def warmup(self) -> bool:
+        """Load the embedding session now (called from a startup thread)."""
+        try:
+            self._embed(["warmup"])
+            return True
+        except Exception as e:
+            logger.debug("Vector memory warmup skipped: %s", e)
+            return False
+
+    def _embed_query(self, query: str) -> List[float]:
+        """Embed a query once and cache it (bounded, oldest-first eviction)."""
+        cache = getattr(self, "_query_cache", None)
+        lock = getattr(self, "_query_cache_lock", None)
+        if cache is not None and lock is not None:
+            with lock:
+                hit = cache.get(query)
+                if hit is not None:
+                    return hit
+        emb = self._embed([query])[0]
+        if cache is not None and lock is not None:
+            with lock:
+                limit = int(getattr(self, "_query_cache_max", 64))
+                if len(cache) >= limit:
+                    try:
+                        cache.pop(next(iter(cache)))
+                    except (StopIteration, KeyError):
+                        pass
+                cache[query] = emb
+        return emb
+
+    def _hits_from_result(
+        self, res: Dict[str, Any], k: int, include_historical: bool,
+    ) -> List[Dict[str, Any]]:
+        ids = (res.get("ids") or [[]])[0]
+        docs = (res.get("documents") or [[]])[0]
+        dists = (res.get("distances") or [[]])[0]
+        metas = (res.get("metadatas") or [[]])[0]
+
+        hits: List[Dict[str, Any]] = []
+        for i, text in enumerate(docs):
+            meta = metas[i] if i < len(metas) else {}
+            if not include_historical and (meta or {}).get("historical"):
+                continue
+            dist = dists[i] if i < len(dists) else None
+            if (self.max_distance is not None and dist is not None
+                    and dist > float(self.max_distance)):
+                continue
+            hits.append({
+                "id": ids[i] if i < len(ids) else "",
+                "text": text,
+                "distance": dist,
+                "score": None if dist is None else 1.0 / (1.0 + float(dist)),
+                "cosine": distance_to_cosine(dist, self.space),
+                "metadata": meta,
+            })
+            if len(hits) >= k:
+                break
+        return hits
 
     # ── sync / prune ──────────────────────────────────────────────────────────
 
@@ -484,21 +623,25 @@ class VectorStore:
         """Return the ``top_k`` memories most similar to ``query`` (closest first).
 
         Historical (superseded) facts are excluded unless
-        ``include_historical=True``; ask for extra rows when filtering so old
-        vectors cannot crowd out active memories.
+        ``include_historical=True``; ask for a few extra rows when filtering so
+        old vectors cannot crowd out active memories.  If that over-fetch still
+        leaves fewer than ``k`` hits (distance ceiling / many historical rows),
+        one wider fallback query runs, preserving the old quality guarantee.
         """
         query = (query or "").strip()
         count = self.count()
         if not query or count == 0:
             return []
         k = max(1, int(top_k or self.top_k))
-        request_k = k
-        if not include_historical:
-            request_k = min(count, max(k * 2 + 8, k))
+        filtering = not include_historical
+        # Before: always k*2+8 (16 for the default k=4).  Most searches need
+        # only a couple of extra rows; the fallback below handles the rest.
+        request_k = min(count, k + 2) if filtering else min(count, k)
         try:
-            emb = self._embed([query])
+            emb = self._embed_query(query)
             res = self._collection.query(
-                query_embeddings=emb, n_results=request_k)
+                query_embeddings=[emb], n_results=request_k)
+            hits = self._hits_from_result(res, k, include_historical)
         except Exception as e:
             if self._search_warner().warn(
                     "Vector search failed: %s", e, exc_info=True):
@@ -509,30 +652,25 @@ class VectorStore:
                 )
             return []
 
-        ids = (res.get("ids") or [[]])[0]
-        docs = (res.get("documents") or [[]])[0]
-        dists = (res.get("distances") or [[]])[0]
-        metas = (res.get("metadatas") or [[]])[0]
-
-        hits: List[Dict[str, Any]] = []
-        for i, text in enumerate(docs):
-            meta = metas[i] if i < len(metas) else {}
-            if not include_historical and (meta or {}).get("historical"):
-                continue
-            dist = dists[i] if i < len(dists) else None
-            if (self.max_distance is not None and dist is not None
-                    and dist > float(self.max_distance)):
-                continue
-            hits.append({
-                "id": ids[i] if i < len(ids) else "",
-                "text": text,
-                "distance": dist,
-                "score": None if dist is None else 1.0 / (1.0 + float(dist)),
-                "cosine": distance_to_cosine(dist, self.space),
-                "metadata": meta,
-            })
-            if len(hits) >= k:
-                break
+        if filtering and len(hits) < k and request_k < count:
+            fallback_k = min(count, max(k * 3, k * 2 + 8))
+            if fallback_k > request_k:
+                try:
+                    res = self._collection.query(
+                        query_embeddings=[emb], n_results=fallback_k)
+                    extra = self._hits_from_result(res, k, include_historical)
+                except Exception as e:
+                    logger.debug("Vector search fallback skipped: %s", e)
+                    return hits
+                seen = {h.get("id") or h.get("text") for h in hits}
+                for hit in extra:
+                    key = hit.get("id") or hit.get("text")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    hits.append(hit)
+                    if len(hits) >= k:
+                        break
         return hits
 
     # ── migration ─────────────────────────────────────────────────────────────

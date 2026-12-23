@@ -1,18 +1,15 @@
 """Audio: TTS synthesis, LRU cache, playback, emotion, speed control, system ducking."""
 import io
-import os
 import re
 import time
 import queue
 import hashlib
 import logging
-import tempfile
 import threading
 from typing import Callable, Optional, Dict, List
 
 import pygame
 from fishaudio import FishAudio
-from fishaudio.utils import save
 
 # Feature 12: real SFX for the sound-script markers (~ ♥ ♡ ♪, config/sfx.yaml).
 # core.sfx imports pygame lazily inside its methods, so headless runs/tests
@@ -245,6 +242,10 @@ class Speaker:
 
         self.cache = TTSCache(cache_max_size) if cache_enabled else None
         self.gen = 0                        # increments on stop() to cancel queued items
+        # Per-turn timing hooks keyed by generation; helpers tolerate bare test
+        # objects that never ran __init__.
+        self._turn_timers: Dict[int, object] = {}
+        self._turn_timers_lock = threading.Lock()
         # Feature 23b: hard wall-clock cap per synth attempt + retries.  The
         # provider's own read timeout is 240 s — one stalled read used to
         # block the ONLY synth thread that long, muting every reply queued
@@ -286,6 +287,33 @@ class Speaker:
         )
 
     # ── Public API ────────────────────────────────────────────────────────────
+
+    def begin_turn_timing(self, timer: object) -> None:
+        """Bind a TurnTiming to the current generation for TTS/playback marks."""
+        lock = getattr(self, "_turn_timers_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._turn_timers_lock = lock
+        timers = getattr(self, "_turn_timers", None)
+        if timers is None:
+            timers = {}
+            self._turn_timers = timers
+        with lock:
+            timers[int(getattr(self, "gen", 0))] = timer
+            if len(timers) > 8:
+                for old in sorted(timers)[:-8]:
+                    timers.pop(old, None)
+
+    def _timer_for(self, gen: int) -> object:
+        lock = getattr(self, "_turn_timers_lock", None)
+        timers = getattr(self, "_turn_timers", None)
+        if lock is None or timers is None:
+            return None
+        try:
+            with lock:
+                return timers.get(int(gen))
+        except Exception:
+            return None
 
     def announce_voice_setup(self) -> bool:
         """Show the one-time voice setup hint; return True if it was emitted."""
@@ -440,8 +468,42 @@ class Speaker:
             except queue.Empty:
                 break
 
+    @staticmethod
+    def _audio_bytes(result) -> bytes:
+        """Normalise the SDK's bytes/stream/collect result to raw bytes."""
+        if isinstance(result, (bytes, bytearray, memoryview)):
+            return bytes(result)
+        collect = getattr(result, "collect", None)
+        if callable(collect):
+            return bytes(collect())
+        try:
+            return b"".join(bytes(chunk) for chunk in result if chunk)
+        except TypeError:
+            return bytes(result)
+
+    @staticmethod
+    def _close_audio_stream(stream) -> None:
+        """Best-effort close of an abandoned Fish audio stream."""
+        inner = getattr(stream, "_iter", stream)
+        close = getattr(inner, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+    def _turn_cancelled(self, start_gen) -> bool:
+        return (start_gen is not None
+                and getattr(self, "gen", start_gen) != start_gen)
+
     def _synth(self, text: str, mood: Optional[str]) -> bytes:
-        """Synthesise text → MP3 bytes (with cache check)."""
+        """Synthesise text → MP3 bytes (with cache check).
+
+        Uses the SDK's streaming call when available so a barge-in can abandon
+        the in-flight response at the next chunk instead of waiting for the
+        whole sentence.  The Fish client (and therefore its persistent HTTP
+        connection pool) is reused for every call.
+        """
         if not getattr(self, "voice_usable", True):
             raise VoiceNotConfigured(
                 "no Fish Audio voice id configured; set FISH_VOICE_ID or personality.json voice_id"
@@ -473,14 +535,35 @@ class Speaker:
         if abs(eff_speed - 1.0) > 0.05:
             tts_kwargs["speed"] = eff_speed  # type: ignore[assignment]
 
-        audio_gen = self.client.tts.convert(**tts_kwargs)
+        start_gen = getattr(self, "gen", None)
+        tts = getattr(self.client, "tts", None)
+        stream_fn = getattr(tts, "stream", None)
+        if callable(stream_fn):
+            chunks: List[bytes] = []
+            cancelled = False
+            stream = stream_fn(**tts_kwargs)
+            try:
+                for chunk in stream:
+                    if self._turn_cancelled(start_gen):
+                        cancelled = True
+                        break
+                    if chunk:
+                        chunks.append(bytes(chunk))
+            finally:
+                if cancelled:
+                    self._close_audio_stream(stream)
+            if cancelled:
+                logger.debug("TTS synthesis cancelled by barge-in")
+                return b""
+            data = b"".join(chunks)
+        else:
+            data = self._audio_bytes(tts.convert(**tts_kwargs))
 
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
-            path = f.name
-        save(audio_gen, path)
-        with open(path, "rb") as f:
-            data = f.read()
-        os.remove(path)
+        if self._turn_cancelled(start_gen):
+            logger.debug("TTS synthesis dropped after barge-in")
+            return b""
+        if not data:
+            return data
 
         if self.cache:
             self.cache.put(text, mood, self.voice_id, self.model, eff_speed, data)
@@ -520,7 +603,10 @@ class Speaker:
         sentence; the abandoned daemon thread dies with the app or when its
         own client-level timeout finally fires).
         """
+        start_gen = getattr(self, "gen", None)
         for attempt in range(1 + max(0, int(self.synth_retries))):
+            if self._turn_cancelled(start_gen):
+                return None
             box: dict = {}
 
             def _run(bg_box=box, bg_text=text, bg_mood=mood):
@@ -533,6 +619,8 @@ class Speaker:
                 target=_run, daemon=True, name="TTS-synth-attempt")
             worker.start()
             worker.join(timeout=float(self.synth_timeout_s))
+            if self._turn_cancelled(start_gen):
+                return None
             if "data" in box:
                 return box["data"]
             if "error" in box:
@@ -566,6 +654,9 @@ class Speaker:
                 continue
             try:
                 first = True                       # reveal/tags fire once
+                timer = self._timer_for(gen)
+                tts_started = False
+                first_audio_marked = False
                 for kind, payload in parts:
                     if gen != self.gen:
                         break
@@ -576,8 +667,23 @@ class Speaker:
                                         tags if first else [], payload, None, t0))
                         first = False
                         continue
+                    if not tts_started:
+                        tts_started = True
+                        if timer is not None:
+                            try:
+                                timer.start_tts()
+                            except Exception:
+                                pass
                     data = self._synth_guarded(payload, mood)
+                    if gen != self.gen:
+                        break
                     if data:
+                        if timer is not None and not first_audio_marked:
+                            first_audio_marked = True
+                            try:
+                                timer.mark_tts_first_audio()
+                            except Exception:
+                                pass
                         self.audio.put((gen, reveal if first else "", mood,
                                         tags if first else [], (), data, t0))
                         first = False
@@ -632,6 +738,12 @@ class Speaker:
                 # the device was told to play (Step 16d: the mouth must use this,
                 # not the bubble-reveal time).
                 played_at = time.monotonic()
+                timer = self._timer_for(gen)
+                if timer is not None and gen == self.gen:
+                    try:
+                        timer.mark_playback_start(played_at)
+                    except Exception:
+                        pass
                 # Tags (and the lip-sync envelope) fire at the START of the
                 # sentence's audio (cached or not), from the playback thread.
                 # Interrupted generations are skipped by the gen check above and

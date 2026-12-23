@@ -39,6 +39,9 @@ def cap_stop_sequences(stop: Optional[List[str]],
 
 
 SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+# Same boundary, but a terminator at end-of-buffer counts too (streaming TTS
+# should not wait for the next token just to discover the sentence ended).
+_SENTENCE_END_EAGER = re.compile(r"(?<=[.!?…])(?:\s+|$)")
 
 # ── Graceful error messages in Evelyn's voice ─────────────────────────────────
 _FALLBACK_MESSAGES = [
@@ -323,11 +326,21 @@ def parse_mood_tag(text: str) -> Tuple[Optional[str], str]:
 
 
 def split_sentences(text: str, min_length: int = 20) -> List[str]:
-    """Split into [complete_part, incomplete_tail] for incremental TTS.
+    """Split off the FIRST complete sentence for incremental TTS.
 
-    Returns a one-element list when there is nothing to split yet.
+    Returns ``[sentence, remainder]`` as soon as one sentence is complete, or
+    ``[text]`` while more text is needed.  ``min_length`` is accepted for
+    backwards compatibility with existing callers/stubs but no longer delays a
+    completed first sentence: first-audio latency matters more than batching
+    short exclamations, and the body-control path still merges later shorts.
+    A terminator at the very end of the buffer also counts, so we do not wait
+    for the next streamed token just to see a trailing space.
     """
-    parts = SENTENCE_END.split(text)
-    if len(parts) > 1 and len(" ".join(parts[:-1])) >= min_length:
-        return [" ".join(parts[:-1]), parts[-1]]
-    return [text]
+    match = _SENTENCE_END_EAGER.search(text)
+    if not match:
+        return [text]
+    sentence = text[:match.start()].rstrip()
+    tail = text[match.end():]
+    if not sentence:
+        return [text]
+    return [sentence, tail]

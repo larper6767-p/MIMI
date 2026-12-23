@@ -39,6 +39,23 @@ def test_auto_no_gpu_fallback_unchanged(monkeypatch):
     assert (model, device, compute) == ("small", "cpu", "int8")
 
 
+def test_default_beam_size_is_five(monkeypatch):
+    """Beam 5 matched beam 10 transcripts on the local eval set, ~23% faster."""
+    obj = _fresh_cfg(monkeypatch, True)
+    assert obj.whisper_beam_size == 5
+    assert obj.whisper_vad_filter is True       # VAD overhead is negligible
+
+
+def test_whisper_warmup_is_locked_and_backgrounded():
+    src = (Path(__file__).parent.parent / "src" / "she.py").read_text(
+        encoding="utf-8")
+    joined = "".join(src.split())
+    assert "self._whisper_lock=threading.RLock()" in joined
+    assert 'with(getattr(self,"_whisper_lock",None)ornullcontext()):' in joined
+    assert '"whisper-warmup"' in joined
+    assert "vad_filter=False" in joined
+
+
 def test_resolve_is_idempotent(monkeypatch):
     obj = _fresh_cfg(monkeypatch, cuda=True)
     first = obj.resolve_whisper_settings()

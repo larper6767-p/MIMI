@@ -546,6 +546,34 @@
 
   // ── Brain ──────────────────────────────────────────────────────────────────
 
+  function formatTiming(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "";
+    return Math.abs(n) < 1 ? `${Math.round(n * 1000)} ms` : `${n.toFixed(2)} s`;
+  }
+
+  function renderTimingCard(status) {
+    const timing = status.turn_timing || {};
+    const rows = [
+      ["STT", timing.stt_s, ""],
+      ["Memory retrieval", timing.memory_s, timing.memory_skipped ? "skipped" : ""],
+      ["LLM first token", timing.llm_first_token_s, ""],
+      ["LLM total", timing.llm_total_s, ""],
+      ["TTS first audio", timing.tts_first_audio_s, ""],
+      ["Playback start", timing.playback_start_s, "from turn start"],
+      ["Turn total", timing.turn_total_s, ""],
+    ]
+      .filter(([, value]) => value != null && Number.isFinite(Number(value)))
+      .map(([label, value, note]) => `<div class="row"><span class="key">${esc(label)}</span><span class="val">${esc(formatTiming(value))}${note ? ` · ${esc(note)}` : ""}</span></div>`)
+      .join("");
+    return card(
+      "Last turn latency",
+      "Per-stage timing for the most recent turn. Durations are measured at their source stage.",
+      `<div class="licence">${rows || '<div class="notice">No turn has been measured yet.</div>'}</div>`,
+      "mint"
+    );
+  }
+
   function renderBrain() {
     const status = state.status || {};
     const memory = status.memory || {};
@@ -576,6 +604,7 @@
         "lavender"
       ),
       card("Evelyn remembers", "A small, local picture of your conversations.", stats, "mint"),
+      renderTimingCard(status),
       settingsCard(
         "Memory",
         ["brain.auto_extract_facts", "brain.max_memory_facts", "brain.summarize_after", "brain.open_memory_folder"],
