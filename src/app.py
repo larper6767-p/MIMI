@@ -161,6 +161,45 @@ from touch_reactions import (
 
 logger = logging.getLogger(__name__)  # noqa: E402
 
+
+def _model_error_text(exc: BaseException) -> str:
+    """Actionable user-facing message for an LLM failure (no canned line/keys)."""
+    try:
+        from core.model import user_error_message
+        return user_error_message(exc)
+    except Exception:
+        msg = getattr(exc, "user_message", None)
+        if msg:
+            return str(msg)
+        return (
+            "I couldn't answer because the language model failed. "
+            "Fix: check the provider settings and API key in Settings > Brain, "
+            "or choose a working primary provider."
+        )
+
+
+def _apply_llm_setting(companion, attr: str, value) -> None:
+    """Apply a live Brain provider setting to config and the running model."""
+    try:
+        setattr(companion.config, attr, value)
+    except Exception:
+        pass
+    if attr == "llm_primary_provider":
+        try:
+            companion.config.use_cerebras = str(value) == "cerebras"
+        except Exception:
+            pass
+    configure = getattr(getattr(companion, "model", None), "configure", None)
+    if callable(configure):
+        configure(
+            primary_provider=getattr(
+                companion.config, "llm_primary_provider", "cerebras"),
+            fallback_enabled=bool(getattr(
+                companion.config, "llm_fallback_enabled", True)),
+            ollama_model=getattr(companion.config, "local_model", None),
+            cerebras_model=getattr(companion.config, "cerebras_model", None),
+        )
+
 # ── Renderer availability check ──────────────────────────────────────────────
 # The probe lives in avatar.factory so app.py never imports the Live2D widget
 # module itself.  The factory stays lazy: a missing Live2D runtime returns None
@@ -1120,7 +1159,6 @@ class PetCompanion(VoiceCompanion):
         When body control is active (Live2D renderer + config body_control) the
         stream is parsed by StreamingTagParser into clean sentences carrying
         inline tags; otherwise the legacy leading-mood path runs unchanged."""
-        from core.model import next_fallback
         mood = None
         interrupted = False   # item 14
         b = self.bus
@@ -1237,9 +1275,14 @@ class PetCompanion(VoiceCompanion):
             )
 
         except Exception as e:
-            fallback = next_fallback()
-            b.text.emit(fallback)
-            self.speaker.say(fallback)
+            msg = _model_error_text(e)
+            logger.error("Model streaming failed: %s", msg)
+            if getattr(e, "partial", False):
+                # Never switch providers or append a replacement after text
+                # has already been emitted in this reply.
+                raise
+            b.text.emit(msg)
+            self.speaker.say(msg)
             raise
 
         finally:
@@ -1577,8 +1620,11 @@ class PetCompanion(VoiceCompanion):
 
     @staticmethod
     def _safe_error() -> str:
-        from core.model import next_fallback
-        return next_fallback()
+        return (
+            "I couldn't answer because no language model provider is available. "
+            "Fix: check the primary provider and fallback settings in "
+            "Settings > Brain (and add the Cerebras key or start Ollama)."
+        )
 
 
 class Pet(QWidget):
@@ -4556,6 +4602,15 @@ def main():
             "brain.summarize_after": lambda v: setattr(
                 companion.config, "summarize_after", int(v)
             ),
+            "brain.primary_provider": lambda v: _apply_llm_setting(
+                companion, "llm_primary_provider", str(v)
+            ),
+            "brain.fallback_enabled": lambda v: _apply_llm_setting(
+                companion, "llm_fallback_enabled", bool(v)
+            ),
+            "brain.ollama_model": lambda v: _apply_llm_setting(
+                companion, "local_model", str(v).strip() or "miny:latest"
+            ),
         }
 
     def _open_folder(path: Path) -> Dict[str, str]:
@@ -4735,6 +4790,44 @@ def main():
             data = _default_status(ROOT)
             data["turn_timing"] = dict(
                 getattr(companion, "last_turn_timing", {}) or {})
+            status_fn = getattr(
+                getattr(companion, "model", None), "provider_status", None)
+            if callable(status_fn):
+                try:
+                    runtime = status_fn(probe=True)
+                except Exception as exc:  # noqa: BLE001 - status stays usable
+                    logging.getLogger(__name__).debug(
+                        "[panel] provider status failed: %s", exc)
+                    runtime = None
+                if isinstance(runtime, dict):
+                    brain = data.setdefault("brain", {})
+                    brain.update(runtime)
+                    primary = runtime.get("primary")
+                    if runtime.get("fallback_active"):
+                        brain["provider"] = "Ollama local (fallback)"
+                        brain["status"] = (
+                            "fail" if runtime.get("last_error") else "warn"
+                        )
+                    elif primary == "ollama":
+                        brain["provider"] = "Ollama local"
+                        ol = runtime.get("ollama") or {}
+                        brain["status"] = (
+                            "fail" if ol.get("status") == "fail"
+                            else ("ok" if ol.get("status") == "ok" else "warn")
+                        )
+                    else:
+                        brain["provider"] = "Cerebras"
+                        cb = runtime.get("cerebras") or {}
+                        if runtime.get("last_error"):
+                            brain["status"] = "fail"
+                        elif cb.get("status") in ("ok", "warn", "fail", "skip"):
+                            brain["status"] = cb["status"]
+                        else:
+                            brain["status"] = "warn"
+                    for card in data.get("cards", []):
+                        if card.get("id") == "brain":
+                            card["value"] = brain["provider"]
+                            card["status"] = brain["status"]
             return data
 
         bridge = PanelBridge(

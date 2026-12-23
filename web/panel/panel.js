@@ -574,10 +574,26 @@
     );
   }
 
+  function providerStatusCard(name, info, fallback) {
+    const item = info && typeof info === "object" ? info : {};
+    const status = item.status || "skip";
+    const detail = item.detail || item.state || fallback || "not checked";
+    return `
+      <div class="status-card">
+        <div class="kicker">${esc(name)}</div>
+        <div class="value">${esc(item.model || "configured model unknown")}</div>
+        <div class="meta"><span class="dot ${esc(status)}"></span>${esc(detail)}</div>
+      </div>`;
+  }
+
   function renderBrain() {
     const status = state.status || {};
     const memory = status.memory || {};
     const brain = status.brain || {};
+    const notice = String(brain.notice || brain.last_error || "").trim();
+    const noticeBlock = notice
+      ? `<div class="notice">${esc(notice)}</div>`
+      : "";
     const stats = `
       <div class="stats">
         <div class="stat"><div class="num">${esc(memory.facts || 0)}</div><div class="label">facts</div></div>
@@ -588,28 +604,32 @@
     return [
       card(
         "Provider",
-        "No API keys are shown here. The status card tells you whether the brain key is present.",
+        "No API keys are shown here. Live status shows both providers and any fallback in use.",
         `<div class="status-grid">
+          ${providerStatusCard("Cerebras", brain.cerebras)}
+          ${providerStatusCard("Ollama", brain.ollama)}
           <div class="status-card">
-            <div class="kicker">Brain</div>
-            <div class="value">${esc(brain.provider || "unknown")}</div>
-            <div class="meta"><span class="dot ${esc(brain.status || "skip")}"></span>${esc(STATUS_LABEL[brain.status] || "not checked")}</div>
+            <div class="kicker">Active</div>
+            <div class="value">${esc(brain.provider || brain.active || "unknown")}</div>
+            <div class="meta"><span class="dot ${esc(brain.status || "skip")}"></span>${esc(STATUS_LABEL[brain.status] || "not checked")}${brain.fallback_active ? " · fallback in use" : ""}</div>
           </div>
-          <div class="status-card">
-            <div class="kicker">Local memory</div>
-            <div class="value">${esc(memory.facts || 0)} facts · ${esc(memory.summaries || 0)} summaries</div>
-            <div class="meta"><span class="dot ok"></span>stored on this machine</div>
-          </div>
-        </div>`,
+        </div>
+        ${noticeBlock}`,
         "lavender"
       ),
       card("Evelyn remembers", "A small, local picture of your conversations.", stats, "mint"),
       renderTimingCard(status),
       settingsCard(
+        "Provider & fallback",
+        ["brain.primary_provider", "brain.fallback_enabled", "brain.ollama_model"],
+        "peach",
+        "Cerebras can fall back automatically to the local Ollama model before a reply starts. It never switches providers after text has been spoken."
+      ),
+      settingsCard(
         "Memory",
         ["brain.auto_extract_facts", "brain.max_memory_facts", "brain.summarize_after", "brain.open_memory_folder"],
         "peach",
-        "Fact extraction and summarisation run locally. Opening the folder never exposes her API keys."
+        "Fact extraction and summarisation use the same provider fallback path. Opening the folder never exposes her API keys."
       ),
     ].join("");
   }

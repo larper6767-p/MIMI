@@ -183,20 +183,56 @@ def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str],
         return int(resp.status), resp.read()
 
 
+def _safe_detail(text: Any, key: str = "") -> str:
+    """Redact API keys and bearer tokens from any doctor detail."""
+    out = str(text or "")
+    secret = (key or "").strip()
+    if secret:
+        out = out.replace(secret, "[redacted]")
+    out = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+",
+                 r"\1[redacted]", out)
+    out = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._\-]+",
+                 "Bearer [redacted]", out)
+    out = re.sub(r"\b(?:csk|sk)-[A-Za-z0-9._\-]{8,}", "[redacted]", out)
+    return out
+
+
+def _ollama_name_norm(name: str) -> str:
+    value = str(name or "").strip().lower()
+    if value and ":" not in value.split("/")[-1]:
+        value += ":latest"
+    return value
+
+
 def check_ollama(timeout: float = 1.5,
-                 get: Optional[Callable[[str, float], Tuple[int, bytes]]] = None) -> Check:
-    """Is a local Ollama fallback listening?  Never fatal."""
+                 get: Optional[Callable[[str, float], Tuple[int, bytes]]] = None,
+                 model: Optional[str] = None) -> Check:
+    """Is a local Ollama fallback listening, and is its configured model installed?"""
     get = get or _http_get
     base = (os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
     try:
         status, body = get(f"{base}/api/tags", timeout)
         data = json.loads(body or b"{}")
-        models = [m.get("name", "?") for m in data.get("models", [])][:4]
+        all_names = [
+            str(m.get("name") or m.get("model") or "?")
+            for m in data.get("models", []) if isinstance(m, dict)
+        ]
+        models = all_names[:4]
         detail = f"{len(data.get('models', []))} model(s)"
         if models:
             detail += ": " + ", ".join(models)
-        return Check("ollama reachable", OK if status == 200 else WARN,
-                     detail, required=False)
+        check_status = OK if status == 200 else WARN
+        if model and status == 200:
+            wanted = _ollama_name_norm(model)
+            if not any(_ollama_name_norm(name) == wanted for name in all_names):
+                check_status = WARN
+                detail += (
+                    f"; configured model {model!r} is not installed - "
+                    f"run: ollama pull {model}"
+                )
+            else:
+                detail += f"; configured model {model!r} is installed"
+        return Check("ollama reachable", check_status, detail, required=False)
     except Exception as e:
         return Check("ollama reachable", WARN,
                      f"not reachable at {base} ({type(e).__name__})",
@@ -205,7 +241,7 @@ def check_ollama(timeout: float = 1.5,
 
 def check_cerebras(key: str, model: str, timeout: float = 10.0,
                    post: Optional[Callable[..., Tuple[int, bytes]]] = None) -> Check:
-    """One tiny Cerebras request (opt-in ``--llm``)."""
+    """One tiny Cerebras request (opt-in ``--llm``). Never prints the API key."""
     post = post or _http_post_json
     if not (key or "").strip():
         return Check("cerebras reachable", SKIP, "no CEREBRAS_API_KEY",
@@ -219,11 +255,21 @@ def check_cerebras(key: str, model: str, timeout: float = 10.0,
         if status == 200:
             return Check("cerebras reachable", OK, f"model {model} answered",
                          required=True)
+        snippet = _safe_detail(
+            (body or b"").decode("utf-8", errors="replace"), key)[:160]
         return Check("cerebras reachable", FAIL,
-                     f"HTTP {status}: {body[:120]!r}", required=True)
+                     f"HTTP {status}: {snippet}", required=True)
     except Exception as e:
+        http_code = getattr(e, "code", None)
+        reason = getattr(e, "reason", None)
+        if isinstance(http_code, int):
+            detail = f"HTTP {http_code}"
+            if reason:
+                detail += f": {_safe_detail(reason, key)}"
+            return Check("cerebras reachable", FAIL, detail, required=True)
         return Check("cerebras reachable", FAIL,
-                     f"{type(e).__name__}: {e}", required=True)
+                     _safe_detail(f"{type(e).__name__}: {e}", key),
+                     required=True)
 
 
 def check_tts_live(
@@ -463,7 +509,15 @@ def check_config(factory: Optional[Callable[[], Any]] = None) -> Check:
         cfg = factory()
         name = (getattr(cfg, "persona", {}) or {}).get("name", "?")
         model = getattr(cfg, "cerebras_model", "?")
-        return Check("config", OK, f"persona {name!r}, brain {model}", required=True)
+        primary = getattr(cfg, "llm_primary_provider", None)
+        fallback = getattr(cfg, "llm_fallback_enabled", None)
+        extra = ""
+        if primary is not None:
+            extra += f", primary {primary}"
+        if fallback is not None:
+            extra += f", fallback {'on' if fallback else 'off'}"
+        return Check("config", OK, f"persona {name!r}, brain {model}{extra}",
+                     required=True)
     except Exception as e:
         return Check("config", FAIL, f"{type(e).__name__}: {e}", required=True)
 
@@ -602,7 +656,11 @@ def run_checks(
         checks.append(check_cerebras(env.get("CEREBRAS_API_KEY", ""),
                                      getattr(config, "cerebras_model", "gpt-oss-120b"),
                                      timeout=timeout))
-    checks.append(check_ollama(timeout=min(timeout, 2.0)))
+    checks.append(check_ollama(
+        timeout=min(timeout, 2.0),
+        model=(getattr(config, "local_model", None)
+               if config is not None else None),
+    ))
 
     if with_tts:
         checks.append(check_tts_live(

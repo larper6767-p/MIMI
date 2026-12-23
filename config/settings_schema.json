@@ -709,6 +709,41 @@
       "apply": "live"
     },
     {
+      "id": "brain.primary_provider",
+      "label": "Primary provider",
+      "group": "brain",
+      "type": "select",
+      "default": "cerebras",
+      "options": [
+        {"value": "cerebras", "label": "Cerebras (cloud)"},
+        {"value": "ollama", "label": "Ollama (local)"}
+      ],
+      "description": "Which language model answers first. Automatic fallback only goes from Cerebras to the local Ollama model.",
+      "storage": {"kind": "personality", "path": "llm_primary_provider"},
+      "apply": "live"
+    },
+    {
+      "id": "brain.fallback_enabled",
+      "label": "Fallback to local model",
+      "group": "brain",
+      "type": "toggle",
+      "default": true,
+      "description": "When Cerebras fails with an auth, payment, permission, rate-limit, server, timeout or connection error, answer with the local Ollama model instead.",
+      "storage": {"kind": "personality", "path": "llm_fallback_enabled"},
+      "apply": "live"
+    },
+    {
+      "id": "brain.ollama_model",
+      "label": "Ollama model name",
+      "group": "brain",
+      "type": "text",
+      "default": "miny:latest",
+      "description": "Exact local Ollama model used for fallback (for example miny:latest). It must already be installed with ollama pull.",
+      "storage": {"kind": "personality", "path": "local_model"},
+      "apply": "live",
+      "placeholder": "miny:latest"
+    },
+    {
       "id": "brain.auto_extract_facts",
       "label": "Remember facts automatically",
       "group": "brain",

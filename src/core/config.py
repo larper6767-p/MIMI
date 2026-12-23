@@ -322,13 +322,19 @@ class Config:
         self._migrate_runtime_state()
 
         # ── LLM / Cloud ────────────────────────────────────────────────────
+        # Primary provider can be switched in Settings > Brain (and live via
+        # the panel); Cerebras -> Ollama fallback is opt-out.
+        self.llm_primary_provider: str = "cerebras"
+        self.llm_fallback_enabled: bool = True
         self.use_cerebras: bool = True
         # A/B: .env `CEREBRAS_MODEL=...` swaps the brain without code
         # changes; unset → the shipped default.
         self.cerebras_model: str = (
             os.environ.get("CEREBRAS_MODEL") or "gpt-oss-120b"
         ).strip() or "gpt-oss-120b"
-        self.local_model: str = "miny:latest"
+        self.local_model: str = (
+            os.environ.get("OLLAMA_MODEL") or "miny:latest"
+        ).strip() or "miny:latest"
 
         # ── TTS ────────────────────────────────────────────────────────────
         self.preset_voice_id: str = ""
@@ -793,6 +799,16 @@ class Config:
             self.proactive_dnd = bool(raw["proactive_dnd"])
         if raw.get("auto_extract_facts") is not None:
             self.auto_extract_facts = bool(raw["auto_extract_facts"])
+        provider = str(raw.get("llm_primary_provider") or "").strip().lower()
+        if provider in ("cerebras", "ollama"):
+            self.llm_primary_provider = provider
+        else:
+            self.llm_primary_provider = "cerebras"
+        self.use_cerebras = self.llm_primary_provider == "cerebras"
+        if raw.get("llm_fallback_enabled") is not None:
+            self.llm_fallback_enabled = bool(raw["llm_fallback_enabled"])
+        if raw.get("local_model"):
+            self.local_model = str(raw["local_model"]).strip() or self.local_model
         if raw.get("gentle_missed") is not None:
             self.gentle_missed = bool(raw["gentle_missed"])
         if raw.get("max_memory_facts") is not None:
