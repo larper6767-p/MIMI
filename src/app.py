@@ -186,7 +186,16 @@ def _apply_llm_setting(companion, attr: str, value) -> None:
         pass
     if attr == "llm_primary_provider":
         try:
-            companion.config.use_cerebras = str(value) == "cerebras"
+            provider = str(value or "").strip().lower()
+            if provider not in ("gemini", "cerebras", "ollama"):
+                provider = "cerebras"
+            companion.config.llm_primary_provider = provider
+            companion.config.llm_provider = provider
+            companion.config.use_cerebras = provider == "cerebras"
+            try:
+                companion.config.persona["llm_primary_provider"] = provider
+            except Exception:
+                pass
         except Exception:
             pass
     configure = getattr(getattr(companion, "model", None), "configure", None)
@@ -198,6 +207,9 @@ def _apply_llm_setting(companion, attr: str, value) -> None:
                 companion.config, "llm_fallback_enabled", True)),
             ollama_model=getattr(companion.config, "local_model", None),
             cerebras_model=getattr(companion.config, "cerebras_model", None),
+            gemini_model=getattr(companion.config, "gemini_model", None),
+            gemini_thinking_level=getattr(
+                companion.config, "gemini_thinking_level", None),
         )
 
 # ── Renderer availability check ──────────────────────────────────────────────

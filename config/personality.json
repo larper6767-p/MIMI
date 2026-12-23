@@ -8,7 +8,8 @@
     "Hey! What would you like to talk about?"
   ],
   "voice_id": "",
-  "tts_model": "s2.1-pro-free",
+  "llm_provider": "cerebras",
+  "tts_model": "s3-pro-free",
   "temperature": 1.0,
   "max_reply_length": 800,
   "max_tokens": 400,

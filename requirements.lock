@@ -3,6 +3,7 @@
 #     setup.bat
 # or:  python -m venv .venv && .venv\Scripts\pip install -r requirements.lock
 
+google-genai==3.12.0
 cerebras-cloud-sdk==1.91.0
 faster-whisper==1.2.1
 fish-audio-sdk==1.3.0

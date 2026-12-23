@@ -659,22 +659,61 @@ def _default_status(root: Path) -> dict[str, Any]:
     )
     brain_key = env_rows.get("CEREBRAS_API_KEY", {}).get("status", "skip")
     primary_provider = str(
-        personality.get("llm_primary_provider") or "cerebras"
+        personality.get("llm_primary_provider")
+        or personality.get("llm_provider")
+        or ""
     ).strip().lower()
-    if primary_provider not in ("cerebras", "ollama"):
-        primary_provider = "cerebras"
+    if primary_provider not in ("gemini", "cerebras", "ollama"):
+        legacy = personality.get("use_cerebras")
+        primary_provider = (
+            "cerebras" if legacy is not False else "ollama"
+        ) if isinstance(legacy, bool) else "cerebras"
     fallback_enabled = bool(personality.get("llm_fallback_enabled", True))
     ollama_model = str(
         personality.get("local_model")
         or os.environ.get("OLLAMA_MODEL")
         or "miny:latest"
     ).strip() or "miny:latest"
-    primary_label = "Cerebras" if primary_provider == "cerebras" else "Ollama local"
+    primary_label = {
+        "gemini": "Gemini",
+        "cerebras": "Cerebras",
+        "ollama": "Ollama local",
+    }[primary_provider]
+    gemini_key_raw = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    gemini_key_ok = bool(
+        gemini_key_raw
+        and not gemini_key_raw.startswith("your_")
+        and not gemini_key_raw.endswith("_here")
+    )
+    gemini_status = (
+        "ok" if gemini_key_ok
+        else ("fail" if primary_provider == "gemini" else "skip")
+    )
+    if primary_provider == "gemini":
+        brain_status = gemini_status
+    elif primary_provider == "cerebras":
+        brain_status = brain_key
+    else:
+        brain_status = "skip"
     brain = {
-        "status": brain_key if primary_provider == "cerebras" else "skip",
+        "status": brain_status,
         "provider": primary_label,
         "primary": primary_provider,
         "fallback_enabled": fallback_enabled,
+        "gemini": {
+            "provider": "gemini",
+            "model": str(
+                personality.get("gemini_model")
+                or os.environ.get("GEMINI_MODEL")
+                or "gemini-3.5-flash"
+            ),
+            "status": gemini_status,
+            "state": "configured" if gemini_key_ok else "unconfigured",
+            "detail": (
+                "API key present" if gemini_key_ok
+                else "GEMINI_API_KEY is not set"
+            ),
+        },
         "cerebras": {
             "provider": "cerebras",
             "model": str(

@@ -152,6 +152,8 @@ class TTSCache:
         self.lock = threading.Lock()
 
     def _key(self, text: str, mood: Optional[str], voice_id: str, model: str, speed: float) -> str:
+        # Include model: switching TTS models (e.g. s2.1-pro-free -> s3-pro-free)
+        # must never serve an old clip from the LRU cache.
         raw = f"{text}|{mood}|{voice_id}|{model}|{speed:.2f}"
         return hashlib.md5(raw.encode()).hexdigest()
 

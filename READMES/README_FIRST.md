@@ -29,8 +29,9 @@ After that, `run.bat` is the only command you need.
 
 | Service | Used for | Get a key |
 |---|---|---|
-| **Cerebras** | The LLM brain | <https://cloud.cerebras.ai> |
-| **Fish Audio** | The voice | <https://fish.audio> |
+| **Cerebras** | The default LLM brain | <https://cloud.cerebras.ai> |
+| **Gemini** | Optional LLM brain (`llm_provider: "gemini"`) | <https://aistudio.google.com/apikey> |
+| **Fish Audio** | The voice (`s3-pro-free`) | <https://fish.audio> |
 
 You can paste the keys when prompted, or copy `.env.example` to `.env` and fill
 in the values yourself.
@@ -41,8 +42,8 @@ in the values yourself.
 
 ## 3. What is sent where
 
-- Your text is sent to **Cerebras** to generate a reply.
-- Her reply text is sent to **Fish Audio** for speech synthesis.
+- Your text is sent to **Cerebras** (or **Gemini**, if selected) to generate a reply.
+- Her reply text is sent to **Fish Audio** (`s3-pro-free`) for speech synthesis.
 - Speech-to-text (Whisper) runs **on your computer**.
 - Facts, episodes, summaries, and settings are stored in this folder.
 - Web search is enabled; only the search query leaves your machine.
@@ -88,7 +89,7 @@ same report; the report contains no conversation content.
 Common fixes:
 
 - **Python not found** - reinstall Python with **Add Python to PATH**.
-- **No reply** - check `CEREBRAS_API_KEY` in `.env`.
+- **No reply** - check `CEREBRAS_API_KEY` (or `GEMINI_API_KEY` if Gemini is selected) in `.env`.
 - **No voice** - check `FISH_API_KEY`; the reply still appears in the bubble.
 - **First reply is slow** - Whisper downloads its model once, then caches it.
 - **App will not start** - inspect `logs/` and send `diagnose_out.txt`.

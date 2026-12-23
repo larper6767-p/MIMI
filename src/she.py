@@ -190,7 +190,17 @@ class VoiceCompanion:
 
         # ── LLM ───────────────────────────────────────────────────────────────
         logger.info("Initialising model interface…")
-        model_name = config.cerebras_model if config.use_cerebras else config.local_model
+        llm_provider = getattr(
+            config, "llm_provider",
+            getattr(config, "llm_primary_provider",
+                    "cerebras" if config.use_cerebras else "ollama"),
+        )
+        if llm_provider == "gemini":
+            model_name = getattr(config, "gemini_model", "gemini-3.5-flash")
+        elif llm_provider == "cerebras":
+            model_name = config.cerebras_model
+        else:
+            model_name = config.local_model
         # Feature 4: optional model used for image turns (config/vision.yaml).
         try:
             from vision.screen_capture import load_config as _load_vision_cfg
@@ -200,17 +210,17 @@ class VoiceCompanion:
         self.model = ModelInterface(
             model_name=model_name,
             temperature=config.persona["temperature"],
-            use_cerebras=config.use_cerebras,
+            use_cerebras=(llm_provider == "cerebras"),
             max_tokens=config.persona.get("max_tokens", 300),
             repeat_penalty=config.persona.get("repeat_penalty", 1.1),
             stop=config.persona.get("stop", []),
             vision_model=_vision_model,
-            primary_provider=getattr(
-                config, "llm_primary_provider",
-                "cerebras" if config.use_cerebras else "ollama",
-            ),
+            primary_provider=llm_provider,
             cerebras_model=getattr(config, "cerebras_model", "gpt-oss-120b"),
             ollama_model=getattr(config, "local_model", "miny:latest"),
+            gemini_model=getattr(config, "gemini_model", "gemini-3.5-flash"),
+            gemini_thinking_level=getattr(
+                config, "gemini_thinking_level", "low"),
             fallback_enabled=getattr(config, "llm_fallback_enabled", True),
             notice_callback=self._notify_user,
         )
@@ -521,8 +531,11 @@ class VoiceCompanion:
         p = self.config.persona
         # Model
         cfg_provider = getattr(
-            self.config, "llm_primary_provider",
-            "cerebras" if getattr(self.config, "use_cerebras", True) else "ollama",
+            self.config, "llm_provider",
+            getattr(
+                self.config, "llm_primary_provider",
+                "cerebras" if getattr(self.config, "use_cerebras", True) else "ollama",
+            ),
         )
         configure = getattr(self.model, "configure", None)
         if callable(configure):
@@ -532,13 +545,18 @@ class VoiceCompanion:
                     self.config, "llm_fallback_enabled", True)),
                 ollama_model=getattr(self.config, "local_model", None),
                 cerebras_model=getattr(self.config, "cerebras_model", None),
+                gemini_model=getattr(self.config, "gemini_model", None),
+                gemini_thinking_level=getattr(
+                    self.config, "gemini_thinking_level", None),
             )
         self.model.temperature    = p.get("temperature", self.model.temperature)
         self.model.max_tokens     = p.get("max_tokens", self.model.max_tokens)
         self.model.repeat_penalty = p.get("repeat_penalty", self.model.repeat_penalty)
-        new_stop = p.get("stop", [])
+        new_stop = list(p.get("stop", []))
         if cfg_provider == "cerebras" and len(new_stop) > 4:
             new_stop = new_stop[:4]
+        elif cfg_provider == "gemini" and len(new_stop) > 5:
+            new_stop = new_stop[:5]
         self.model.stop = new_stop
         # Speaker
         self.speaker.set_speed(self.config.voice_speed)
@@ -1409,7 +1427,11 @@ class VoiceCompanion:
         print(f"   Memory facts: {len(self.memory.get_facts())}")
         print(f"   History: {len(self.history)} messages")
         print(f"   Tokens: {tokens['prompt']} prompt  {tokens['completion']} completion")
-        backend = "Cerebras" if self.config.use_cerebras else "Ollama"
+        backend_map = {"gemini": "Gemini", "cerebras": "Cerebras", "ollama": "Ollama"}
+        backend = backend_map.get(
+            getattr(self.config, "llm_provider", ""),
+            "Cerebras" if self.config.use_cerebras else "Ollama",
+        )
         print(f"   Backend: {backend} / {self.model.model_name}")
         report = getattr(self, "last_prompt_report", None)
         if report is not None:

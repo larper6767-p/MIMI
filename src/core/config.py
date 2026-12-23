@@ -84,10 +84,11 @@ _NOISY_LOGGERS = (
 # DEFAULT_VOICE_ID lives in core.voice_id so the doctor can read it without
 # importing this module (tests stub core.config in some suites).
 
-# Model names declared by fish-audio-sdk 1.3.0 (see requirements.lock).  The
-# SDK does not validate at runtime, so an unknown name reaches the server; we
-# only warn, because a newer server may still accept it.
-SUPPORTED_TTS_MODELS = ("speech-1.5", "speech-1.6", "s1", "s2-pro")
+# Model names accepted by Fish Audio.  fish-audio-sdk 1.3.0 declares the first
+# four; s3-pro-free is accepted by the server (and still takes speed=) but is
+# not in the SDK's Literal yet.  The SDK doesn't validate at runtime; unknown
+# names only produce a warning.
+SUPPORTED_TTS_MODELS = ("speech-1.5", "speech-1.6", "s1", "s2-pro", "s3-pro-free")
 
 
 def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
@@ -322,11 +323,16 @@ class Config:
         self._migrate_runtime_state()
 
         # ── LLM / Cloud ────────────────────────────────────────────────────
-        # Primary provider can be switched in Settings > Brain (and live via
-        # the panel); Cerebras -> Ollama fallback is opt-out.
+        # Primary LLM provider can be switched in Settings > Brain (and live via
+        # the panel): gemini -> cerebras -> ollama fallback is opt-out.
+        self.llm_provider: str = "cerebras"
         self.llm_primary_provider: str = "cerebras"
         self.llm_fallback_enabled: bool = True
         self.use_cerebras: bool = True
+        self.gemini_model: str = (
+            os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash"
+        ).strip() or "gemini-3.5-flash"
+        self.gemini_thinking_level: str = "low"
         # A/B: .env `CEREBRAS_MODEL=...` swaps the brain without code
         # changes; unset → the shipped default.
         self.cerebras_model: str = (
@@ -352,7 +358,7 @@ class Config:
             os.environ.get("FISH_DEFAULT_VOICE_FALLBACK", "").strip().lower()
             in ("1", "true", "yes", "on")
         )
-        self.tts_model: str = "s2.1-pro-free"
+        self.tts_model: str = "s3-pro-free"
         self.sample_rate: int = 16000
         self.max_history: int = 30
         self.emotion_template: Optional[str] = None
@@ -799,12 +805,45 @@ class Config:
             self.proactive_dnd = bool(raw["proactive_dnd"])
         if raw.get("auto_extract_facts") is not None:
             self.auto_extract_facts = bool(raw["auto_extract_facts"])
-        provider = str(raw.get("llm_primary_provider") or "").strip().lower()
-        if provider in ("cerebras", "ollama"):
-            self.llm_primary_provider = provider
-        else:
-            self.llm_primary_provider = "cerebras"
-        self.use_cerebras = self.llm_primary_provider == "cerebras"
+        provider = ""
+        for key in ("llm_primary_provider", "llm_provider"):
+            candidate = str(raw.get(key) or "").strip().lower()
+            if candidate in ("gemini", "cerebras", "ollama"):
+                provider = candidate
+                break
+        if not provider:
+            legacy = raw.get("use_cerebras")
+            if isinstance(legacy, bool):
+                provider = "cerebras" if legacy else "ollama"
+            else:
+                provider = "cerebras"
+        if provider == "gemini":
+            gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+            if (not gemini_key or gemini_key.startswith("your_")
+                    or gemini_key.endswith("_here")):
+                logger.error(
+                    "llm_provider is 'gemini' but GEMINI_API_KEY is missing. "
+                    "Add GEMINI_API_KEY to .env (or choose Cerebras in "
+                    "Settings > Brain); falling back to Cerebras for this run."
+                )
+                provider = "cerebras"
+        self.llm_provider = provider
+        self.llm_primary_provider = provider
+        self.use_cerebras = provider == "cerebras"
+        if raw.get("gemini_model") and not os.environ.get("GEMINI_MODEL"):
+            self.gemini_model = (
+                str(raw["gemini_model"]).strip() or "gemini-3.5-flash"
+            )
+        if raw.get("gemini_thinking_level") is not None:
+            level = str(raw.get("gemini_thinking_level") or "").strip().lower()
+            if level in ("minimal", "low", "medium", "high"):
+                self.gemini_thinking_level = level
+            else:
+                logger.warning(
+                    "Invalid gemini_thinking_level %r; using 'low'",
+                    raw.get("gemini_thinking_level"),
+                )
+                self.gemini_thinking_level = "low"
         if raw.get("llm_fallback_enabled") is not None:
             self.llm_fallback_enabled = bool(raw["llm_fallback_enabled"])
         if raw.get("local_model"):

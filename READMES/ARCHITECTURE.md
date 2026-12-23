@@ -32,7 +32,7 @@ window, signal bus, timers, and Live2D/sprite renderer.
                  +------------+-------------+
                               |
                               v
-                     ModelInterface (Cerebras / Ollama)
+                     ModelInterface (Gemini / Cerebras / Ollama)
                               |
                     streaming sentence parser
                      (body tags / mood tags)
@@ -104,9 +104,9 @@ and to drive the Live2D viewer.
 |---|---|---|
 | Configuration | `core/config.py` | Validation, hot reload, logging policy, persona + runtime state |
 | Settings panel | `core/settings.py`, `core/atomic.py` | Schema validation, storage resolution, atomic config/.env writers, secret masking |
-| LLM | `core/model.py` | Cerebras default, Ollama fallback, stop-sequence cap, streaming |
+| LLM | `core/model.py`, `vision/attach.py` | Gemini/Cerebras/Ollama streaming, turn fallback, stop-sequence limits, vision attachment |
 | Speech input | `core/recording.py`, `core/turn_taking.py`, `core/whisper_cache.py` | VAD, endpointing, interrupt monitor, cached Whisper load |
-| Speech output | `core/audio.py` | Fish Audio synthesis, timeout guard, retry, cache, ducking, failure callback |
+| Speech output | `core/audio.py` | Fish Audio `s3-pro-free` synthesis, timeout guard, retry, model-keyed cache, ducking, failure callback |
 | Conversation memory | `core/memory.py`, `core/memory_hygiene.py`, `core/memory_notes.py` | Facts, summaries, durable filtering, self-note harvesting |
 | Vector memory | `memory/vector_store.py` | ChromaDB adapter, stable IDs, startup sync |
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
@@ -728,8 +728,8 @@ Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
 
 | Failure | Behavior |
 |---|---|
-| Cerebras unavailable | Fall back to Ollama / in-character error |
-| Five stop sequences configured | `cap_stop_sequences()` trims to four at INFO |
+| Gemini/Cerebras unavailable | Retry transient 429/5xx, then fall back at turn granularity (`gemini -> cerebras -> ollama`, only configured providers); safety-blocked/empty Gemini replies fall back likewise; in-character error if none works |
+| Stop sequences configured | Gemini receives up to five; Cerebras trims to four at INFO; Ollama keeps the list |
 | Whisper cache miss | Download once, then use local cache |
 | TTS timeout | 30 s cap, one retry, then visible display-only note |
 | Prompt over budget | Oldest outgoing history is trimmed; system/persona text is never cut |

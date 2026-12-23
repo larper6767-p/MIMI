@@ -1,5 +1,6 @@
 ﻿# ── Core AI ───────────────────────────────────────────────────────────────────
-cerebras-cloud-sdk        # Cloud LLM (Cerebras)
+google-genai              # Cloud LLM (Gemini)
+cerebras-cloud-sdk        # Cloud LLM fallback (Cerebras)
 ollama                    # Local LLM fallback
 faster-whisper            # Speech-to-text (Whisper)
 

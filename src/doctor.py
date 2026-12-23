@@ -149,7 +149,7 @@ def check_tts_model(model: str) -> Check:
     try:
         from core.config import SUPPORTED_TTS_MODELS as known
     except Exception:  # core.config stubbed/unavailable: keep the check useful
-        known = ("speech-1.5", "speech-1.6", "s1", "s2-pro")
+        known = ("speech-1.5", "speech-1.6", "s1", "s2-pro", "s3-pro-free")
     model = (model or "").strip()
     if not model:
         return Check("tts model", WARN, "no model configured", required=False)
