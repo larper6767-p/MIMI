@@ -21,12 +21,11 @@ def _purge_poisoned() -> None:
             name in ("app", "she", "core", "memory", "body_tags", "body_stats",
                      "dotenv", "pydantic_settings", "chromadb",
                      "fishaudio", "faster_whisper", "sounddevice", "ollama",
-                     "cerebras", "cerebras.cloud", "cerebras.cloud.sdk",
                      "pycaw", "pycaw.pycaw")
             or name.startswith((
                 "core.", "memory.", "dotenv.", "pydantic_settings.",
                 "chromadb.", "fishaudio.", "faster_whisper.", "sounddevice.",
-                "ollama.", "cerebras.", "pycaw.",
+                "ollama.", "pycaw.",
             ))
         ):
             sys.modules.pop(name, None)

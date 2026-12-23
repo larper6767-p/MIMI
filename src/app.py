@@ -187,11 +187,10 @@ def _apply_llm_setting(companion, attr: str, value) -> None:
     if attr == "llm_primary_provider":
         try:
             provider = str(value or "").strip().lower()
-            if provider not in ("gemini", "cerebras", "ollama"):
-                provider = "cerebras"
+            if provider not in ("gemini", "ollama"):
+                provider = "gemini"
             companion.config.llm_primary_provider = provider
             companion.config.llm_provider = provider
-            companion.config.use_cerebras = provider == "cerebras"
             try:
                 companion.config.persona["llm_primary_provider"] = provider
             except Exception:
@@ -202,11 +201,10 @@ def _apply_llm_setting(companion, attr: str, value) -> None:
     if callable(configure):
         configure(
             primary_provider=getattr(
-                companion.config, "llm_primary_provider", "cerebras"),
+                companion.config, "llm_primary_provider", "gemini"),
             fallback_enabled=bool(getattr(
                 companion.config, "llm_fallback_enabled", True)),
             ollama_model=getattr(companion.config, "local_model", None),
-            cerebras_model=getattr(companion.config, "cerebras_model", None),
             gemini_model=getattr(companion.config, "gemini_model", None),
             gemini_thinking_level=getattr(
                 companion.config, "gemini_thinking_level", None),
@@ -1161,9 +1159,11 @@ class PetCompanion(VoiceCompanion):
         voice, notes = _narr.split_voice(_mn.strip_notes(text))
         for note in notes:
             self.bus.text.emit(" " + note + " ")
+        # Voice direction: visible text and history drop sentinels; the raw
+        # voice text still reaches Speaker, which converts them to Fish tags.
         if voice.strip():
             self.speaker.say(voice, mood)
-        return voice.strip()
+        return self._strip_voice_cues(voice.strip())
 
     def stream_reply(self, messages, image_png=None):
         """Like VoiceCompanion.stream_reply but also drives the GUI bus.
@@ -1214,6 +1214,22 @@ class PetCompanion(VoiceCompanion):
             full = buf = head = ""
             mood_done = False
             spoken_parts: List[str] = []
+            try:
+                from emotion.voice_direction import SentinelStreamFilter
+                _vd_stream = SentinelStreamFilter()
+            except Exception:
+                _vd_stream = None
+
+            def _emit_visible(s: str) -> None:
+                if not s:
+                    return
+                if _vd_stream is None:
+                    b.text.emit(s)
+                    return
+                visible = _vd_stream.feed(s)
+                if visible:
+                    b.text.emit(visible)
+
             for chunk in self.model.stream_chat(messages, image_png=image_png):
                 if not first_llm_token:
                     first_llm_token = True
@@ -1240,7 +1256,7 @@ class PetCompanion(VoiceCompanion):
 
                 full += piece
                 buf += piece
-                b.text.emit(piece)
+                _emit_visible(piece)
 
                 parts = split_sentences(buf, min_length=20)
                 if len(parts) == 2:
@@ -1255,7 +1271,7 @@ class PetCompanion(VoiceCompanion):
             # item 14: don't speak leftover buffer if the user interrupted
             if not mood_done and not interrupted:
                 full = buf = head
-                b.text.emit(head)
+                _emit_visible(head)
             if buf and not interrupted:
                 # Split a final multi-sentence chunk too, so each sentence is
                 # queued separately instead of one long TTS request.
@@ -1279,9 +1295,13 @@ class PetCompanion(VoiceCompanion):
             # Feature 19: she yields the floor after a real mid-reply cut-off
             if interrupted:
                 self._interrupt_yield(len(full))
+            elif _vd_stream is not None:
+                tail = _vd_stream.flush()
+                if tail:
+                    b.text.emit(tail)
 
             return ReplyResult(
-                full.strip(), mood,
+                self._strip_voice_cues(full.strip()), mood,
                 interrupted=interrupted,
                 spoken_text=" ".join(spoken_parts).strip(),
             )
@@ -1379,8 +1399,8 @@ class PetCompanion(VoiceCompanion):
             # the voice hear it while history/memory stay clean.
             # Track the clean voice text actually sent to the speaker so an
             # interrupted turn can persist only what was heard, not pending or
-            # future frames.
-            spoken_parts.append(voice.strip())
+            # future frames.  Sentinels are invisible in history/memory.
+            spoken_parts.append(self._strip_voice_cues(voice.strip()))
             try:
                 voice, tags = decorate_speech(
                     voice, mood, tags, dcfg, st, reply_kinds,
@@ -1407,16 +1427,16 @@ class PetCompanion(VoiceCompanion):
                 text = pending.text + " " + f.text
                 tags = pending.tags + f.tags
                 _count_tags(tags)
-                full_parts[-1] = text      # replace the held entry
+                full_parts[-1] = self._strip_voice_cues(text)
                 pending = None
                 _speak(text, f.mood, tags)
                 return
             if len(f.text) < _MIN_SENTENCE_CHARS and spoken_parts:
                 pending = f
-                full_parts.append(f.text)
+                full_parts.append(self._strip_voice_cues(f.text))
                 return
             _count_tags(f.tags)
-            full_parts.append(f.text)
+            full_parts.append(self._strip_voice_cues(f.text))
             _speak(f.text, f.mood, f.tags)
 
         timer = getattr(self, "_current_turn_timing", None)
@@ -1466,7 +1486,7 @@ class PetCompanion(VoiceCompanion):
         from core import narration as _narr
         from core import memory_notes as _mn
         voice, notes = _narr.split_voice(_mn.strip_notes(text))
-        display = " ".join([*notes, voice]).strip()
+        display = self._strip_voice_cues(" ".join([*notes, voice]).strip())
         if mood:
             try:
                 self.bus.mood.emit(mood)
@@ -1635,7 +1655,7 @@ class PetCompanion(VoiceCompanion):
         return (
             "I couldn't answer because no language model provider is available. "
             "Fix: check the primary provider and fallback settings in "
-            "Settings > Brain (and add the Cerebras key or start Ollama)."
+            "Settings > Brain (and add the Gemini key or start Ollama)."
         )
 
 
@@ -4278,7 +4298,7 @@ class Pet(QWidget):
             f"Facts: {len(c.memory.get_facts())}",
             f"History: {len(c.history)} messages",
             f"Tokens: {tokens['prompt']} prompt / {tokens['completion']} completion",
-            f"Backend: {'Cerebras' if c.config.use_cerebras else 'Ollama'} / {c.model.model_name}",
+            f"Backend: {'Gemini' if getattr(c.config, 'llm_provider', 'gemini') == 'gemini' else 'Ollama'} / {c.model.model_name}",
         ]
         report = getattr(c, "last_prompt_report", None)
         if report is not None:
@@ -4828,12 +4848,12 @@ def main():
                             else ("ok" if ol.get("status") == "ok" else "warn")
                         )
                     else:
-                        brain["provider"] = "Cerebras"
-                        cb = runtime.get("cerebras") or {}
+                        brain["provider"] = "Gemini"
+                        gm = runtime.get("gemini") or {}
                         if runtime.get("last_error"):
                             brain["status"] = "fail"
-                        elif cb.get("status") in ("ok", "warn", "fail", "skip"):
-                            brain["status"] = cb["status"]
+                        elif gm.get("status") in ("ok", "warn", "fail", "skip"):
+                            brain["status"] = gm["status"]
                         else:
                             brain["status"] = "warn"
                     for card in data.get("cards", []):

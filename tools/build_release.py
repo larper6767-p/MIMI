@@ -169,8 +169,8 @@ def write_env_example() -> None:
         "# Copy this file to .env and fill in your own keys.\n"
         "# Fish Audio: https://fish.audio  (voice synthesis)\n"
         "FISH_API_KEY=your_fish_api_key_here\n"
-        "# Cerebras: https://cloud.cerebras.ai  (LLM brain)\n"
-        "CEREBRAS_API_KEY=your_cerebras_api_key_here\n",
+        "# Google Gemini: https://aistudio.google.com/apikey  (LLM brain)\n"
+        "GEMINI_API_KEY=your_gemini_api_key_here\n",
         encoding="utf-8")
 
 

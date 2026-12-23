@@ -606,7 +606,7 @@
         "Provider",
         "No API keys are shown here. Live status shows both providers and any fallback in use.",
         `<div class="status-grid">
-          ${providerStatusCard("Cerebras", brain.cerebras)}
+          ${providerStatusCard("Gemini", brain.gemini)}
           ${providerStatusCard("Ollama", brain.ollama)}
           <div class="status-card">
             <div class="kicker">Active</div>
@@ -623,7 +623,7 @@
         "Provider & fallback",
         ["brain.primary_provider", "brain.fallback_enabled", "brain.ollama_model"],
         "peach",
-        "Cerebras can fall back automatically to the local Ollama model before a reply starts. It never switches providers after text has been spoken."
+        "Gemini can fall back automatically to the local Ollama model before a reply starts. It never switches providers after text has been spoken."
       ),
       settingsCard(
         "Memory",

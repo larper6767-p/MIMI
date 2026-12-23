@@ -95,13 +95,13 @@ def check_env_keys(env: Optional[Dict[str, str]] = None) -> List[Check]:
     else:
         out.append(Check("FISH_API_KEY", OK, _masked(fish), required=True))
 
-    cerebras = (env.get("CEREBRAS_API_KEY") or "").strip()
-    if not cerebras or cerebras.startswith("your_") or cerebras.endswith("_here"):
-        out.append(Check("CEREBRAS_API_KEY", WARN,
-                         "not set - the Ollama fallback (or another provider) must work",
+    gemini = (env.get("GEMINI_API_KEY") or "").strip()
+    if not gemini or gemini.startswith("your_") or gemini.endswith("_here"):
+        out.append(Check("GEMINI_API_KEY", WARN,
+                         "not set - Gemini is unavailable and the Ollama fallback must work",
                          required=False))
     else:
-        out.append(Check("CEREBRAS_API_KEY", OK, _masked(cerebras), required=False))
+        out.append(Check("GEMINI_API_KEY", OK, _masked(gemini), required=False))
     return out
 
 
@@ -239,25 +239,28 @@ def check_ollama(timeout: float = 1.5,
                      required=False)
 
 
-def check_cerebras(key: str, model: str, timeout: float = 10.0,
-                   post: Optional[Callable[..., Tuple[int, bytes]]] = None) -> Check:
-    """One tiny Cerebras request (opt-in ``--llm``). Never prints the API key."""
+def check_gemini(key: str, model: str, timeout: float = 10.0,
+                 post: Optional[Callable[..., Tuple[int, bytes]]] = None) -> Check:
+    """One tiny Gemini request (opt-in ``--llm``). Never prints the API key."""
     post = post or _http_post_json
     if not (key or "").strip():
-        return Check("cerebras reachable", SKIP, "no CEREBRAS_API_KEY",
+        return Check("gemini reachable", SKIP, "no GEMINI_API_KEY",
                      required=False)
+    model = (model or "gemini-3.5-flash").strip() or "gemini-3.5-flash"
     try:
         status, body = post(
-            "https://api.cerebras.ai/v1/chat/completions",
-            {"model": model, "max_tokens": 1,
-             "messages": [{"role": "user", "content": "hi"}]},
-            {"Authorization": f"Bearer {key}"}, timeout)
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            {
+                "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+                "generationConfig": {"maxOutputTokens": 1},
+            },
+            {"x-goog-api-key": key}, timeout)
         if status == 200:
-            return Check("cerebras reachable", OK, f"model {model} answered",
+            return Check("gemini reachable", OK, f"model {model} answered",
                          required=True)
         snippet = _safe_detail(
             (body or b"").decode("utf-8", errors="replace"), key)[:160]
-        return Check("cerebras reachable", FAIL,
+        return Check("gemini reachable", FAIL,
                      f"HTTP {status}: {snippet}", required=True)
     except Exception as e:
         http_code = getattr(e, "code", None)
@@ -266,8 +269,8 @@ def check_cerebras(key: str, model: str, timeout: float = 10.0,
             detail = f"HTTP {http_code}"
             if reason:
                 detail += f": {_safe_detail(reason, key)}"
-            return Check("cerebras reachable", FAIL, detail, required=True)
-        return Check("cerebras reachable", FAIL,
+            return Check("gemini reachable", FAIL, detail, required=True)
+        return Check("gemini reachable", FAIL,
                      _safe_detail(f"{type(e).__name__}: {e}", key),
                      required=True)
 
@@ -508,8 +511,12 @@ def check_config(factory: Optional[Callable[[], Any]] = None) -> Check:
         factory = factory or (lambda: __import__("core.config", fromlist=["Config"]).Config())
         cfg = factory()
         name = (getattr(cfg, "persona", {}) or {}).get("name", "?")
-        model = getattr(cfg, "cerebras_model", "?")
-        primary = getattr(cfg, "llm_primary_provider", None)
+        primary = getattr(
+            cfg, "llm_provider", getattr(cfg, "llm_primary_provider", None))
+        if primary == "gemini":
+            model = getattr(cfg, "gemini_model", "?")
+        else:
+            model = getattr(cfg, "local_model", "?")
         fallback = getattr(cfg, "llm_fallback_enabled", None)
         extra = ""
         if primary is not None:
@@ -653,9 +660,9 @@ def run_checks(
     checks.append(check_protocol(root))
 
     if with_llm:
-        checks.append(check_cerebras(env.get("CEREBRAS_API_KEY", ""),
-                                     getattr(config, "cerebras_model", "gpt-oss-120b"),
-                                     timeout=timeout))
+        checks.append(check_gemini(env.get("GEMINI_API_KEY", ""),
+                                   getattr(config, "gemini_model", "gemini-3.5-flash"),
+                                   timeout=timeout))
     checks.append(check_ollama(
         timeout=min(timeout, 2.0),
         model=(getattr(config, "local_model", None)
@@ -680,7 +687,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--play", action="store_true",
                         help="play the --tts sample aloud")
     parser.add_argument("--llm", action="store_true",
-                        help="make one tiny Cerebras request")
+                        help="make one tiny Gemini request")
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument("--color", choices=("auto", "always", "never"),
                         default="auto")

@@ -13,9 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-# test_headless.py stubs core.*/cerebras/dotenv at import; drop the fakes so the
+# test_headless.py stubs core.*/dotenv at import; drop the fakes so the
 # real modules load when both files run in one session.
-for _m in ("core", "core.model", "cerebras", "cerebras.cloud", "cerebras.cloud.sdk",
+for _m in ("core", "core.model",
            "dotenv", "vision", "vision.screen_capture", "vision.attach"):
     sys.modules.pop(_m, None)
 
@@ -311,35 +311,34 @@ def _msgs():
     ]
 
 
-def test_attach_cerebras_builds_image_url_parts():
+def test_attach_gemini_builds_inline_data_parts():
     msgs = _msgs()
-    out = attach_image(msgs, b"\x89PNG", use_cerebras=True)
+    out = attach_image(msgs, b"\x89PNG", provider="gemini")
     # caller's data is untouched
     assert msgs[1]["content"] == "what's on my screen?"
     assert out[0] == msgs[0]
     parts = out[1]["content"]
     assert isinstance(parts, list)
     assert parts[0]["type"] == "text" and "what's on my screen?" in parts[0]["text"]
-    assert parts[1]["type"] == "image_url"
-    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
-    assert to_b64(b"\x89PNG") in parts[1]["image_url"]["url"]
+    assert parts[1]["inline_data"]["mime_type"] == "image/png"
+    assert parts[1]["inline_data"]["data"] == to_b64(b"\x89PNG")
 
 
 def test_attach_ollama_uses_images_list():
-    out = attach_image(_msgs(), b"\x89PNG", use_cerebras=False)
+    out = attach_image(_msgs(), b"\x89PNG", provider="ollama")
     assert isinstance(out[1]["content"], str)
     assert out[1]["images"] == [base64.b64encode(b"\x89PNG").decode("ascii")]
 
 
 def test_attach_without_user_message_appends_one():
-    out = attach_image([{"role": "system", "content": "s"}], b"X", use_cerebras=False)
+    out = attach_image([{"role": "system", "content": "s"}], b"X", provider="ollama")
     assert out[-1]["role"] == "user"
     assert out[-1]["images"] == [base64.b64encode(b"X").decode("ascii")]
 
 
 def test_attach_preserves_existing_images():
     msgs = [{"role": "user", "content": "hi", "images": ["OLD"]}]
-    out = attach_image(msgs, b"NEW", use_cerebras=False)
+    out = attach_image(msgs, b"NEW", provider="ollama")
     assert out[0]["images"] == ["OLD", base64.b64encode(b"NEW").decode("ascii")]
 
 
@@ -351,7 +350,8 @@ def test_model_stream_chat_attaches_image_and_uses_vision_model(monkeypatch):
     m = object.__new__(ModelInterface)
     m.model_name = "base-model"
     m.temperature = 0.7
-    m.use_cerebras = True
+    m.primary_provider = "gemini"
+    m.use_gemini = True
     m.max_tokens = 100
     m.repeat_penalty = 1.1
     m.stop = []
@@ -365,14 +365,14 @@ def test_model_stream_chat_attaches_image_and_uses_vision_model(monkeypatch):
         seen["model"] = model
         yield {"message": {"content": "ok"}, "done": True}
 
-    monkeypatch.setattr(ModelInterface, "_stream_cerebras", _fake)
+    monkeypatch.setattr(ModelInterface, "_stream_gemini", _fake)
 
     chunks = list(m.stream_chat([{"role": "user", "content": "look"}],
                                 image_png=b"\x89PNG"))
     assert chunks[0]["message"]["content"] == "ok"
     assert seen["model"] == "vision-model"
     parts = seen["messages"][0]["content"]
-    assert any(p.get("type") == "image_url" for p in parts)
+    assert any("inline_data" in p for p in parts)
 
 
 def test_model_stream_chat_without_image_is_unchanged(monkeypatch):
@@ -381,7 +381,8 @@ def test_model_stream_chat_without_image_is_unchanged(monkeypatch):
     m = object.__new__(ModelInterface)
     m.model_name = "base-model"
     m.temperature = 0.7
-    m.use_cerebras = True
+    m.primary_provider = "gemini"
+    m.use_gemini = True
     m.max_tokens = 100
     m.repeat_penalty = 1.1
     m.stop = []
@@ -395,7 +396,7 @@ def test_model_stream_chat_without_image_is_unchanged(monkeypatch):
         seen["model"] = model
         yield {"message": {"content": "ok"}, "done": True}
 
-    monkeypatch.setattr(ModelInterface, "_stream_cerebras", _fake)
+    monkeypatch.setattr(ModelInterface, "_stream_gemini", _fake)
 
     msgs = [{"role": "user", "content": "hi"}]
     list(m.stream_chat(msgs))

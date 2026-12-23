@@ -18,12 +18,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-# Other suites replace core/vision/cerebras with import-time stubs; drop those
+# Other suites replace core/vision with import-time stubs; drop those
 # fakes before importing the real modules for these provider tests.
 for _m in (
     "core", "core.model", "core.config", "core.audio", "core.whisper_cache",
-    "cerebras", "cerebras.cloud", "cerebras.cloud.sdk", "dotenv",
-    "vision", "vision.attach", "vision.screen_capture",
+    "dotenv", "vision", "vision.attach", "vision.screen_capture",
 ):
     sys.modules.pop(_m, None)
 
@@ -32,7 +31,7 @@ for _m in (
 def _real_module(module_name: str):
     """Import the real module even if another test file left a sys.modules stub."""
     prefixes = (
-        "core", "faster_whisper", "fishaudio", "cerebras", "ollama", "dotenv",
+        "core", "faster_whisper", "fishaudio", "ollama", "dotenv",
     )
 
     def _ours(name: str) -> bool:
@@ -140,32 +139,6 @@ def _install_ollama(monkeypatch, *, reply="local reply", models=("miny:latest",)
     return calls
 
 
-def _install_cerebras(monkeypatch, *, reply="cloud fallback", finish="stop"):
-    created = []
-
-    class _FakeCerebras:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-            self.calls = []
-            self.chat = SimpleNamespace(completions=SimpleNamespace(
-                create=self._create))
-            created.append(self)
-
-        def _create(self, **kwargs):
-            self.calls.append(kwargs)
-            chunk = SimpleNamespace(
-                usage=SimpleNamespace(prompt_tokens=4, completion_tokens=2),
-                choices=[SimpleNamespace(
-                    finish_reason=finish,
-                    delta=SimpleNamespace(content=reply, reasoning=None),
-                )],
-            )
-            return iter([chunk])
-
-    monkeypatch.setattr(model_mod, "Cerebras", _FakeCerebras)
-    return created
-
-
 # ── conversion / finish / thinking helpers ──────────────────────────────────
 
 def test_gemini_message_conversion_system_roles_merge_and_trailing_user():
@@ -252,7 +225,7 @@ def test_gemini_stream_config_usage_finish_and_temperature_logged_once(caplog):
     assert config["system_instruction"] == "be nice"
     assert config["thinking_config"] == {"thinking_level": "low"}
     assert config["max_output_tokens"] == 123
-    # Gemini gets up to 5 stops; the Cerebras 4-cap must not apply.
+    # Gemini gets up to 5 stops.
     assert config["stop_sequences"] == stops[:5]
     for forbidden in ("temperature", "top_p", "top_k", "thinking_budget"):
         assert forbidden not in config
@@ -309,34 +282,7 @@ def test_gemini_vision_uses_inline_png_part_in_request():
     assert sent_parts[-1]["inline_data"]["data"] == base64.b64encode(png).decode("ascii")
 
 
-def test_gemini_429_falls_back_to_configured_cerebras(monkeypatch):
-    monkeypatch.setenv("CEREBRAS_API_KEY", "csk-test-fake-123456789")
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    created = _install_cerebras(monkeypatch, reply="cloud fallback")
-    client = _FakeGeminiClient(error=_HttpError("Too Many Requests", 429))
-    notices = []
-    model = ModelInterface(
-        model_name="gemini-3.5-flash",
-        primary_provider="gemini",
-        gemini_model="gemini-3.5-flash",
-        gemini_client=client,
-        cerebras_model="cerebras-test",
-        ollama_model="miny:latest",
-        notice_callback=notices.append,
-    )
-    assert _collect_text(model) == "cloud fallback"
-    assert created and created[0].calls
-    assert len(notices) == 1
-    assert "Gemini" in notices[0] and "rate limit" in notices[0]
-    assert "using Cerebras model cerebras-test" in notices[0]
-    status = model.provider_status(probe=False)
-    assert status["active"] == "cerebras"
-    assert status["fallback_active"] is True
-    assert status["gemini"]["status_code"] == 429
-
-
-def test_gemini_429_falls_back_to_ollama_when_cerebras_unconfigured(monkeypatch):
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
+def test_gemini_429_falls_back_to_ollama(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     ollama_calls = _install_ollama(monkeypatch, reply="local reply")
     client = _FakeGeminiClient(error=_HttpError("Too Many Requests", 429))
@@ -353,6 +299,10 @@ def test_gemini_429_falls_back_to_ollama_when_cerebras_unconfigured(monkeypatch)
     assert len(notices) == 1
     assert "Gemini" in notices[0] and "rate limit" in notices[0]
     assert "using local model miny:latest" in notices[0]
+    status = model.provider_status(probe=False)
+    assert status["active"] == "ollama"
+    assert status["fallback_active"] is True
+    assert status["gemini"]["status_code"] == 429
 
 
 @pytest.mark.parametrize(
@@ -366,7 +316,6 @@ def test_gemini_429_falls_back_to_ollama_when_cerebras_unconfigured(monkeypatch)
 def test_gemini_empty_or_blocked_response_never_crashes_and_falls_back(
     monkeypatch, chunks, expected_notice,
 ):
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     _install_ollama(monkeypatch, reply="fallback reply")
     notices = []
@@ -383,7 +332,6 @@ def test_gemini_empty_or_blocked_response_never_crashes_and_falls_back(
 
 
 def test_gemini_empty_response_with_fallback_off_raises_actionable_error(monkeypatch):
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     model = ModelInterface(
         model_name="gemini-3.5-flash",
@@ -420,7 +368,6 @@ def _write_personality(tmp_path: Path, extra: dict | None = None) -> Path:
 def test_config_gemini_provider_env_override_and_tts_default(monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_API_KEY", "gm-test-fake-123456789")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-custom-from-env")
-    monkeypatch.delenv("CEREBRAS_MODEL", raising=False)
     config_dir = _write_personality(tmp_path, {
         "llm_provider": "gemini",
         "gemini_thinking_level": "high",
@@ -429,7 +376,6 @@ def test_config_gemini_provider_env_override_and_tts_default(monkeypatch, tmp_pa
         cfg = config_mod.Config(config_dir=config_dir, state_dir=tmp_path / "state")
         assert cfg.llm_provider == "gemini"
         assert cfg.llm_primary_provider == "gemini"
-        assert cfg.use_cerebras is False
         assert cfg.gemini_model == "gemini-custom-from-env"
         assert cfg.gemini_thinking_level == "high"
         assert cfg.tts_model == "s3-pro-free"
@@ -447,19 +393,18 @@ def test_config_gemini_model_default_is_3_5_flash(monkeypatch, tmp_path):
         assert cfg.gemini_thinking_level == "low"
 
 
-def test_config_gemini_missing_key_logs_and_falls_back_to_cerebras(
+def test_config_gemini_missing_key_logs_and_falls_back_to_ollama(
     monkeypatch, tmp_path, caplog,
 ):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     caplog.set_level(logging.ERROR, logger="core.config")
     with _real_module("core.config") as config_mod:
         cfg = config_mod.Config(
             config_dir=_write_personality(tmp_path, {"llm_provider": "gemini"}),
             state_dir=tmp_path / "state",
         )
-        assert cfg.llm_provider == "cerebras"
-        assert cfg.llm_primary_provider == "cerebras"
-        assert cfg.use_cerebras is True
+        assert cfg.llm_provider == "ollama"
+        assert cfg.llm_primary_provider == "ollama"
         assert any(
             "GEMINI_API_KEY" in rec.getMessage()
             and "falling back" in rec.getMessage()
@@ -467,24 +412,15 @@ def test_config_gemini_missing_key_logs_and_falls_back_to_cerebras(
         )
 
 
-@pytest.mark.parametrize(
-    "extra, expected_provider, expected_use_cerebras",
-    [
-        ({"use_cerebras": False}, "ollama", False),
-        ({"use_cerebras": True}, "cerebras", True),
-        ({}, "cerebras", True),
-    ],
-)
-def test_config_legacy_use_cerebras_when_llm_provider_absent(
-    tmp_path, extra, expected_provider, expected_use_cerebras,
-):
+def test_config_unknown_provider_falls_back_to_gemini(tmp_path):
     with _real_module("core.config") as config_mod:
         cfg = config_mod.Config(
-            config_dir=_write_personality(tmp_path, extra),
+            config_dir=_write_personality(
+                tmp_path, {"llm_provider": "not-a-provider"}),
             state_dir=tmp_path / "state",
         )
-        assert cfg.llm_provider == expected_provider
-        assert cfg.use_cerebras is expected_use_cerebras
+        assert cfg.llm_provider == "gemini"
+        assert cfg.llm_primary_provider == "gemini"
 
 
 # ── TTS cache/model/speed/latency ───────────────────────────────────────────

@@ -168,7 +168,8 @@ def _bare_model():
     m = object.__new__(ModelInterface)
     m.model_name = "test-model"
     m.temperature = 0.7
-    m.use_cerebras = True
+    m.primary_provider = "gemini"
+    m.use_gemini = True
     m.max_tokens = 100
     m.repeat_penalty = 1.1
     m.stop = []
@@ -179,28 +180,25 @@ def _bare_model():
     return m
 
 
-def test_cerebras_usage_and_finish_reason_are_captured():
+def test_gemini_usage_and_finish_reason_are_captured():
     m = _bare_model()
-
-    class _Usage:
-        prompt_tokens = 321
-        completion_tokens = 42
-
-    class _Choice:
-        finish_reason = "stop"
-        delta = SimpleNamespace(content="hello")
-
-    class _Chunk:
-        choices = [_Choice()]
-        usage = _Usage()
-
-    class _Completions:
-        def create(self, **kwargs):
-            return [_Chunk()]
-
-    m.cerebras_client = SimpleNamespace(
-        chat=SimpleNamespace(completions=_Completions()))
-    chunks = list(m._stream_cerebras([{"role": "user", "content": "hi"}], 0.2))
+    chunk = SimpleNamespace(
+        candidates=[SimpleNamespace(
+            content=SimpleNamespace(parts=[
+                SimpleNamespace(text="hello", thought=False)]),
+            finish_reason="STOP",
+        )],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=321,
+            candidates_token_count=42,
+            thoughts_token_count=0,
+        ),
+        prompt_feedback=None,
+    )
+    m.gemini_client = SimpleNamespace(
+        models=SimpleNamespace(
+            generate_content_stream=lambda **kwargs: iter([chunk])))
+    chunks = list(m._stream_gemini([{"role": "user", "content": "hi"}], 0.2))
     assert chunks[0]["message"]["content"] == "hello"
     assert m.last_usage == {"prompt": 321, "completion": 42}
     assert m.last_finish_reason == "stop"
@@ -208,7 +206,8 @@ def test_cerebras_usage_and_finish_reason_are_captured():
 
 def test_ollama_usage_and_finish_reason_are_captured(monkeypatch):
     m = _bare_model()
-    m.use_cerebras = False
+    m.primary_provider = "ollama"
+    m.use_gemini = False
 
     def _fake_chat(**kwargs):
         return [

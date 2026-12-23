@@ -3,7 +3,6 @@
 Pure functions: given an OpenAI-style ``messages`` list and PNG bytes, return a
 *new* list with the image attached to the last user message.
 
-* Cerebras / OpenAI  -> a content-parts list with an ``image_url`` data URL.
 * Gemini             -> a content-parts list with an ``inline_data`` PNG part.
 * Ollama             -> the message keeps its string content and gains an
   ``images`` list of base64 strings.
@@ -36,18 +35,16 @@ def _last_user_index(messages: List[Dict[str, Any]]) -> Optional[int]:
 def attach_image(
     messages: List[Dict[str, Any]],
     png: bytes,
-    use_cerebras: bool = False,
     hint: str = DEFAULT_VISION_HINT,
     *,
     provider: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Return a copy of ``messages`` with ``png`` attached to the last user turn.
 
-    ``provider`` (``gemini``/``cerebras``/``ollama``) is preferred; the legacy
-    boolean remains supported for existing callers/tests.
+    ``provider`` is ``gemini`` (inline PNG part) or ``ollama`` (base64 images
+    list); Ollama is the default when omitted.
     """
-    mode = (provider or (
-        "cerebras" if use_cerebras else "ollama")).strip().lower()
+    mode = (provider or "ollama").strip().lower()
     b64 = to_b64(png)
     out: List[Dict[str, Any]] = [dict(m) for m in messages]
 
@@ -75,12 +72,6 @@ def attach_image(
                 "mime_type": "image/png",
                 "data": b64,
             },
-        })
-        msg["content"] = parts
-    elif mode in ("cerebras", "openai"):
-        parts.append({
-            "type": "image_url",
-            "image_url": {"url": f"data:image/png;base64,{b64}"},
         })
         msg["content"] = parts
     else:

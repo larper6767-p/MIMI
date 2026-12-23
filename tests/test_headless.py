@@ -51,7 +51,7 @@ class _FakeCfg:
     volume = 0.7; voice_speed = 1.0; tts_cache_enabled = False
     tts_cache_max_size = 10; audio_ducking_enabled = False; audio_ducking_volume = 0.3
     vad_threshold_multiplier = 3.0; min_audio_length = 0.5; max_history = 30
-    cerebras_model = ""; local_model = ""; use_cerebras = False
+    llm_provider = "ollama"; local_model = ""
     wake_word_enabled = False; wake_word = ""; config_dir = None
     closeness_tiers = {}
     def load_memory(self): return []
@@ -103,8 +103,8 @@ she_stub = _make_stub("she", VoiceCompanion=object)
 sys.modules["she"] = she_stub
 
 for mod in ["core.config","core.model","core.audio","core.memory","core.recording",
-            "fishaudio","faster_whisper","sounddevice","ollama","cerebras",
-            "cerebras.cloud","cerebras.cloud.sdk","dotenv","pycaw","pycaw.pycaw"]:
+            "fishaudio","faster_whisper","sounddevice","ollama",
+            "dotenv","pycaw","pycaw.pycaw"]:
     sys.modules[mod] = _make_stub(mod,
         Config=_FakeCfg, Speaker=_FakeSpeaker,
         ModelInterface=_FakeModel, MemoryManager=_FakeMemory,

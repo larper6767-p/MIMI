@@ -1,11 +1,10 @@
-"""LLM interface: Gemini, Cerebras cloud, or Ollama local, with streaming,
+"""LLM interface: Gemini cloud or Ollama local, with streaming,
 summarization, and retry.
 
-Automatic provider fallback follows Gemini -> Cerebras -> Ollama (only
-configured providers).  It is used for auth, payment/quota, permission,
-rate-limit, server, timeout and connection errors, and for Gemini's
-safety-blocked/empty responses — but only before the first chunk of a reply
-has been emitted, so a provider is never switched mid-reply.
+Automatic provider fallback follows Gemini -> Ollama.  It is used for auth,
+payment/quota, permission, rate-limit, server, timeout and connection errors,
+and for Gemini's safety-blocked/empty responses — but only before the first
+chunk of a reply has been emitted, so a provider is never switched mid-reply.
 """
 import errno
 import os
@@ -16,7 +15,6 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple, Generator, Any
 
 import ollama
-from cerebras.cloud.sdk import Cerebras
 from dotenv import load_dotenv
 
 try:  # optional at import time so the fake-client tests and minimal installs work
@@ -32,11 +30,8 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Cerebras accepts at most four stop sequences.  The character card carries
-# five; trim deterministically and report the truncation once at INFO instead
-# of emitting a scary warning on every launch.
-CEREBRAS_STOP_LIMIT = 4
-# Gemini accepts up to five stop sequences; it must NOT inherit Cerebras's cap.
+# Gemini accepts up to five stop sequences; trim deterministically and report
+# the truncation once at INFO instead of emitting a noisy warning every launch.
 GEMINI_STOP_LIMIT = 5
 
 # Gemini defaults.  Temperature/top_p/top_k are intentionally not sent to
@@ -52,16 +47,11 @@ GEMINI_RETRY_ATTEMPTS = 3
 GEMINI_RETRY_INITIAL_DELAY_S = 1.0
 GEMINI_RETRY_MAX_DELAY_S = 8.0
 
-# Cooldowns before retrying Cerebras after an eligible failure.  Auth/billing
-# errors are unlikely to clear in a minute, so they wait longer.
-CEREBRAS_COOLDOWN_AUTH_S = 900.0
-CEREBRAS_COOLDOWN_TRANSIENT_S = 60.0
-
 OLLAMA_DEFAULT_HOST = "http://127.0.0.1:11434"
 
 
 def cap_stop_sequences(stop: Optional[List[str]],
-                       limit: int = CEREBRAS_STOP_LIMIT) -> List[str]:
+                       limit: int = GEMINI_STOP_LIMIT) -> List[str]:
     """Deduplicate and cap provider stop sequences, preserving order."""
     out: List[str] = []
     seen = set()
@@ -132,7 +122,6 @@ class ProviderFailure:
     label: str
     status_code: Optional[int]
     eligible: bool
-    cooldown_s: float = 0.0
     detail: str = ""
 
     @property
@@ -152,7 +141,6 @@ class ProviderResponseError(RuntimeError):
 def _provider_name(provider: str) -> str:
     return {
         "gemini": "Gemini",
-        "cerebras": "Cerebras",
         "ollama": "Ollama",
     }.get(str(provider or "").strip().lower(), str(provider or "Provider").capitalize())
 
@@ -217,7 +205,6 @@ def _gemini_parts(content: Any) -> List[Dict[str, Any]]:
             }})
             continue
         if item.get("type") == "image_url":
-            import base64
             image = item.get("image_url") or {}
             url = image.get("url", "") if isinstance(image, dict) else str(image)
             if url.startswith("data:") and "," in url:
@@ -441,7 +428,7 @@ def _extract_status_code(exc: BaseException) -> Optional[int]:
     return None
 
 
-def classify_provider_error(exc: BaseException, provider: str = "cerebras") -> ProviderFailure:
+def classify_provider_error(exc: BaseException, provider: str = "gemini") -> ProviderFailure:
     """Classify an exception into an eligible fallback failure or a request error."""
     name = type(exc).__name__
     raw_full = redact_secrets(getattr(exc, "message", None) or str(exc) or name)
@@ -449,33 +436,23 @@ def classify_provider_error(exc: BaseException, provider: str = "cerebras") -> P
     lower = f"{name} {raw}".lower()
     status = _extract_status_code(exc)
     pname = _provider_name(provider)
-    provider = str(provider or "").strip().lower() or "cerebras"
+    provider = str(provider or "").strip().lower() or "gemini"
 
-    def make(kind: str, label: str, eligible: bool,
-             cooldown: float = 0.0) -> ProviderFailure:
+    def make(kind: str, label: str, eligible: bool) -> ProviderFailure:
         return ProviderFailure(
             provider=provider, kind=kind, label=label,
-            status_code=status, eligible=eligible, cooldown_s=cooldown,
-            detail=raw,
+            status_code=status, eligible=eligible, detail=raw,
         )
 
     if isinstance(exc, ProviderResponseError):
-        return make(exc.kind, exc.label, True, 0.0)
+        return make(exc.kind, exc.label, True)
 
     if provider == "gemini" and "gemini_api_key" in lower and (
             "not found" in lower or "missing" in lower or "not set" in lower):
         return make(
             "auth",
             "Gemini API key is missing (GEMINI_API_KEY is not set)",
-            True, CEREBRAS_COOLDOWN_AUTH_S,
-        )
-
-    if provider == "cerebras" and "cerebras_api_key" in lower and (
-            "not found" in lower or "missing" in lower or "not set" in lower):
-        return make(
-            "auth",
-            "Cerebras API key is missing (CEREBRAS_API_KEY is not set)",
-            True, CEREBRAS_COOLDOWN_AUTH_S,
+            True,
         )
 
     if status == 401 or (
@@ -483,27 +460,27 @@ def classify_provider_error(exc: BaseException, provider: str = "cerebras") -> P
             or "invalid api key" in lower or "unauthorized" in lower):
         code = 401 if status in (None, 401) else status
         label = f"{pname} rejected the API key (HTTP {code})"
-        return make("auth", label, True, CEREBRAS_COOLDOWN_AUTH_S)
+        return make("auth", label, True)
 
     if status == 402 or "payment required" in lower or "insufficient credit" in lower \
             or "quota" in lower or "billing" in lower:
         code = 402 if status in (None, 402) else status
         label = f"{pname} says payment/quota required (HTTP {code})"
-        return make("payment", label, True, CEREBRAS_COOLDOWN_AUTH_S)
+        return make("payment", label, True)
 
     if status == 403 or "permission denied" in lower or "forbidden" in lower:
         code = 403 if status in (None, 403) else status
         label = f"{pname} says permission denied (HTTP {code})"
-        return make("permission", label, True, CEREBRAS_COOLDOWN_AUTH_S)
+        return make("permission", label, True)
 
     if status == 429 or "rate limit" in lower or "too many requests" in lower:
         code = 429 if status in (None, 429) else status
         label = f"{pname} says rate limit reached (HTTP {code})"
-        return make("rate_limit", label, True, CEREBRAS_COOLDOWN_TRANSIENT_S)
+        return make("rate_limit", label, True)
 
     if status is not None and 500 <= status <= 599:
         label = f"{pname} server error (HTTP {status})"
-        return make("server_error", label, True, CEREBRAS_COOLDOWN_TRANSIENT_S)
+        return make("server_error", label, True)
 
     is_timeout = (
         isinstance(exc, TimeoutError)
@@ -513,7 +490,7 @@ def classify_provider_error(exc: BaseException, provider: str = "cerebras") -> P
     )
     if is_timeout:
         label = f"{pname} timed out"
-        return make("timeout", label, True, CEREBRAS_COOLDOWN_TRANSIENT_S)
+        return make("timeout", label, True)
 
     conn_tokens = (
         "connection", "connecterror", "networkerror", "connectionerror",
@@ -532,7 +509,7 @@ def classify_provider_error(exc: BaseException, provider: str = "cerebras") -> P
     )
     if is_conn:
         label = f"{pname} could not be reached (connection error)"
-        return make("connection", label, True, CEREBRAS_COOLDOWN_TRANSIENT_S)
+        return make("connection", label, True)
 
     if status is not None:
         label = f"{pname} rejected the request (HTTP {status})"
@@ -581,19 +558,17 @@ def ollama_model_matches(configured: str, available: List[str]) -> bool:
 
 
 class ModelInterface:
-    """Wrapper for Cerebras or Ollama with streaming, token tracking, and summarization."""
+    """Wrapper for Gemini or Ollama with streaming, token tracking, and summarization."""
 
     def __init__(
         self,
         model_name: str,
         temperature: float = 0.7,
-        use_cerebras: bool = True,
         max_tokens: int = 300,
         repeat_penalty: float = 1.1,
         stop: Optional[List[str]] = None,
         vision_model: str = "",
         primary_provider: Optional[str] = None,
-        cerebras_model: Optional[str] = None,
         ollama_model: Optional[str] = None,
         gemini_model: Optional[str] = None,
         gemini_thinking_level: str = GEMINI_DEFAULT_THINKING_LEVEL,
@@ -603,22 +578,16 @@ class ModelInterface:
         gemini_retry_max_delay_s: float = GEMINI_RETRY_MAX_DELAY_S,
         fallback_enabled: bool = True,
         notice_callback: Optional[Callable[[str], None]] = None,
-        cooldown_auth_s: float = CEREBRAS_COOLDOWN_AUTH_S,
-        cooldown_transient_s: float = CEREBRAS_COOLDOWN_TRANSIENT_S,
         clock: Optional[Callable[[], float]] = None,
     ):
         self.model_name = model_name
         self.temperature = temperature
-        provider = (primary_provider or
-                    ("cerebras" if use_cerebras else "ollama")).strip().lower()
-        if provider not in ("gemini", "cerebras", "ollama"):
-            provider = "cerebras" if use_cerebras else "ollama"
+        provider = (primary_provider or "gemini").strip().lower()
+        if provider not in ("gemini", "ollama"):
+            provider = "gemini"
         self.primary_provider = provider
-        self.use_cerebras = provider == "cerebras"
         self.use_gemini = provider == "gemini"
         self.fallback_enabled = bool(fallback_enabled)
-        self.cerebras_model = (cerebras_model or (
-            model_name if provider == "cerebras" else "gpt-oss-120b")).strip()
         self.ollama_model = (ollama_model or (
             model_name if provider == "ollama" else "miny:latest")).strip()
         self.gemini_model = (
@@ -648,11 +617,6 @@ class ModelInterface:
 
         self.notice_callback = notice_callback
         self._clock = clock or time.monotonic
-        self.cooldown_auth_s = float(cooldown_auth_s)
-        self.cooldown_transient_s = float(cooldown_transient_s)
-        self._cerebras_cooldown_until = 0.0
-        self._last_cerebras_failure: Optional[ProviderFailure] = None
-        self._last_cerebras_success_at: Optional[float] = None
         self._last_gemini_failure: Optional[ProviderFailure] = None
         self._last_gemini_success_at: Optional[float] = None
         self._gemini_temperature_logged = False
@@ -661,10 +625,8 @@ class ModelInterface:
         self._notified_failure_key: Optional[str] = None
         self._last_error_message = ""
         self._active_provider = self.primary_provider
-        self._cerebras_init_error: Optional[BaseException] = None
         self._gemini_init_error: Optional[BaseException] = None
 
-        self.cerebras_client: Any = None
         self.gemini_client: Any = gemini_client
         self.gemini_retry_attempts = max(1, int(gemini_retry_attempts))
         self.gemini_retry_initial_delay_s = max(0.0, float(gemini_retry_initial_delay_s))
@@ -676,26 +638,9 @@ class ModelInterface:
                 logger.info("Gemini API ready — model: %s", self.gemini_model)
             except Exception as exc:
                 # Do not crash startup; the first stream will classify this as
-                # an actionable failure and fall back if another provider works.
+                # an actionable failure and fall back if the local model works.
                 self._gemini_init_error = exc
                 logger.error("Gemini client not ready: %s", redact_secrets(exc))
-        elif self.use_cerebras:
-            try:
-                self._ensure_cerebras_client()
-                logger.info(f"Cerebras API ready — model: {self.cerebras_model}")
-            except Exception as exc:
-                # Do not crash startup; the first stream will classify this as
-                # an actionable failure and fall back if the local model works.
-                self._cerebras_init_error = exc
-                logger.warning("Cerebras client not ready: %s",
-                               redact_secrets(exc))
-            # Cerebras allows at most 4 stop sequences.  The card carries five;
-            # this is an expected, harmless trim, not a warning.
-            self.stop = cap_stop_sequences(original_stop)
-            if len(self.stop) < len(original_stop):
-                logger.info(
-                    "Cerebras stop sequences limited to %d (from %d)",
-                    len(self.stop), len(original_stop))
         else:
             self._validate_ollama_model()
 
@@ -704,22 +649,6 @@ class ModelInterface:
     def _now(self) -> float:
         clock = getattr(self, "_clock", None) or time.monotonic
         return float(clock())
-
-    def _ensure_cerebras_client(self) -> Any:
-        client = getattr(self, "cerebras_client", None)
-        if client is not None:
-            return client
-        init_error = getattr(self, "_cerebras_init_error", None)
-        if init_error is not None:
-            raise init_error
-        api_key = (os.environ.get("CEREBRAS_API_KEY") or "").strip()
-        if not api_key or api_key.startswith("your_") or api_key.endswith("_here"):
-            raise ValueError(
-                "CEREBRAS_API_KEY not found in environment. Add it to your .env file."
-            )
-        client = Cerebras(api_key=api_key)
-        self.cerebras_client = client
-        return client
 
     def _ensure_gemini_client(self) -> Any:
         client = getattr(self, "gemini_client", None)
@@ -770,11 +699,11 @@ class ModelInterface:
 
     def _primary(self) -> str:
         provider = getattr(self, "primary_provider", None)
-        if provider in ("gemini", "cerebras", "ollama"):
+        if provider in ("gemini", "ollama"):
             return provider
         if getattr(self, "use_gemini", False):
             return "gemini"
-        return "cerebras" if getattr(self, "use_cerebras", True) else "ollama"
+        return "ollama"
 
     def _gemini_model_name(self) -> str:
         return (getattr(self, "gemini_model", None)
@@ -784,10 +713,6 @@ class ModelInterface:
     def _gemini_thinking_level(self) -> str:
         return normalize_gemini_thinking_level(
             getattr(self, "gemini_thinking_level", GEMINI_DEFAULT_THINKING_LEVEL))
-
-    def _cerebras_model_name(self) -> str:
-        return (getattr(self, "cerebras_model", None)
-                or getattr(self, "model_name", "") or "gpt-oss-120b").strip()
 
     def _ollama_model_name(self) -> str:
         return (getattr(self, "ollama_model", None)
@@ -844,111 +769,32 @@ class ModelInterface:
                 ) from None
             return
 
-        if primary == "gemini":
-            self._active_provider = "gemini"
-            emitted = False
-            model = self.vision_model or None if image_png else None
-            sent_messages = self._attach_messages(messages, image_png, "gemini")
-            try:
-                for chunk in self._stream_gemini(sent_messages, temp, model=model):
-                    if _chunk_has_reply_text(chunk):
-                        emitted = True
-                    yield chunk
-                self._record_gemini_success()
-                return
-            except Exception as exc:
-                failure = classify_provider_error(exc, "gemini")
-                self._record_gemini_failure(failure)
-                if emitted:
-                    msg = self._midreply_message("Gemini", failure)
-                    self._last_error_message = msg
-                    raise ModelUnavailableError(
-                        msg, provider="gemini", reason=failure.kind,
-                        status_code=failure.status_code, partial=True,
-                    ) from None
-                if not failure.eligible:
-                    msg = self._request_error_message(failure)
-                    self._last_error_message = msg
-                    raise ModelUnavailableError(
-                        msg, provider="gemini", reason=failure.kind,
-                        status_code=failure.status_code,
-                    ) from None
-                if not getattr(self, "fallback_enabled", True):
-                    msg = self._neither_message(
-                        failure, "local fallback is turned off in Settings > Brain",
-                    )
-                    self._last_error_message = msg
-                    raise ModelUnavailableError(
-                        msg, provider="gemini", reason=failure.kind,
-                        status_code=failure.status_code,
-                    ) from None
-                yield from self._fallback_from_gemini(
-                    original_messages, temp, image_png, failure,
-                )
-                return
-
-        # Primary is Cerebras; automatic fallback to Ollama is available for
-        # eligible failures, unless we are still inside a cooldown window.
-        now = self._now()
-        cooldown_until = float(getattr(self, "_cerebras_cooldown_until", 0.0) or 0.0)
-        if now < cooldown_until:
-            failure = getattr(self, "_last_cerebras_failure", None)
-            if failure is None:
-                failure = ProviderFailure(
-                    provider="cerebras", kind="cooldown",
-                    label="Cerebras is cooling down after a recent failure",
-                    status_code=None, eligible=True,
-                    cooldown_s=max(0.0, cooldown_until - now),
-                )
-            if not getattr(self, "fallback_enabled", True):
-                msg = self._neither_message(
-                    failure, "local fallback is turned off in Settings > Brain",
-                    cooldown_remaining=max(0.0, cooldown_until - now),
-                )
-                self._last_error_message = msg
-                raise ModelUnavailableError(
-                    msg, provider="cerebras", reason=failure.kind,
-                    status_code=failure.status_code,
-                )
-            yield from self._fallback_to_ollama(
-                original_messages, temp, image_png, failure,
-                during_cooldown=True,
-            )
-            return
-
-        # Try Cerebras first.
+        self._active_provider = "gemini"
         emitted = False
         model = self.vision_model or None if image_png else None
-        sent_messages = self._attach_messages(messages, image_png, "cerebras")
+        sent_messages = self._attach_messages(messages, image_png, "gemini")
         try:
-            for chunk in self._stream_cerebras(sent_messages, temp, model=model):
+            for chunk in self._stream_gemini(sent_messages, temp, model=model):
                 if _chunk_has_reply_text(chunk):
                     emitted = True
                 yield chunk
-            self._record_cerebras_success()
+            self._record_gemini_success()
             return
         except Exception as exc:
-            failure = classify_provider_error(exc, "cerebras")
-            self._record_cerebras_failure(failure, applied_cooldown=failure.eligible)
+            failure = classify_provider_error(exc, "gemini")
+            self._record_gemini_failure(failure)
             if emitted:
-                # NEVER switch providers after any reply chunk has been
-                # emitted/spoken.  Leave the partial reply untouched.
-                msg = (
-                    f"Cerebras stopped mid-reply ({failure.label}). "
-                    "I did not switch providers or replace the partial reply. "
-                    "Fix: check the Cerebras status in Settings > Brain, or "
-                    "retry this turn."
-                )
+                msg = self._midreply_message("Gemini", failure)
                 self._last_error_message = msg
                 raise ModelUnavailableError(
-                    msg, provider="cerebras", reason=failure.kind,
+                    msg, provider="gemini", reason=failure.kind,
                     status_code=failure.status_code, partial=True,
                 ) from None
             if not failure.eligible:
                 msg = self._request_error_message(failure)
                 self._last_error_message = msg
                 raise ModelUnavailableError(
-                    msg, provider="cerebras", reason=failure.kind,
+                    msg, provider="gemini", reason=failure.kind,
                     status_code=failure.status_code,
                 ) from None
             if not getattr(self, "fallback_enabled", True):
@@ -957,12 +803,11 @@ class ModelInterface:
                 )
                 self._last_error_message = msg
                 raise ModelUnavailableError(
-                    msg, provider="cerebras", reason=failure.kind,
+                    msg, provider="gemini", reason=failure.kind,
                     status_code=failure.status_code,
                 ) from None
-            yield from self._fallback_to_ollama(
+            yield from self._fallback_from_gemini(
                 original_messages, temp, image_png, failure,
-                during_cooldown=False,
             )
             return
 
@@ -972,7 +817,6 @@ class ModelInterface:
         primary_provider: Optional[str] = None,
         fallback_enabled: Optional[bool] = None,
         ollama_model: Optional[str] = None,
-        cerebras_model: Optional[str] = None,
         gemini_model: Optional[str] = None,
         gemini_thinking_level: Optional[str] = None,
         gemini_client: Any = None,
@@ -982,16 +826,12 @@ class ModelInterface:
         changed = False
         if primary_provider is not None:
             provider = str(primary_provider).strip().lower()
-            if provider not in ("gemini", "cerebras", "ollama"):
-                provider = "cerebras"
+            if provider not in ("gemini", "ollama"):
+                provider = "gemini"
             if provider != self.primary_provider:
                 self.primary_provider = provider
-                self.use_cerebras = provider == "cerebras"
                 self.use_gemini = provider == "gemini"
                 changed = True
-            full_stop = list(getattr(self, "_original_stop", self.stop or []))
-            self.stop = (cap_stop_sequences(full_stop)
-                         if self.use_cerebras else full_stop)
         if fallback_enabled is not None:
             val = bool(fallback_enabled)
             if val != self.fallback_enabled:
@@ -1001,11 +841,6 @@ class ModelInterface:
             name = str(ollama_model).strip() or "miny:latest"
             if name != self.ollama_model:
                 self.ollama_model = name
-                changed = True
-        if cerebras_model is not None:
-            name = str(cerebras_model).strip() or "gpt-oss-120b"
-            if name != self.cerebras_model:
-                self.cerebras_model = name
                 changed = True
         if gemini_model is not None:
             name = str(gemini_model).strip() or GEMINI_DEFAULT_MODEL
@@ -1025,19 +860,11 @@ class ModelInterface:
         if notice_callback is not None:
             self.notice_callback = notice_callback
         if changed:
-            self._cerebras_cooldown_until = 0.0
-            self._last_cerebras_failure = None
             self._last_gemini_failure = None
             self._last_error_message = ""
             self._active_provider = self.primary_provider
             self._last_ollama_status = None
             self._notified_failure_key = None
-        if self.use_cerebras and self.cerebras_client is None:
-            try:
-                self._ensure_cerebras_client()
-                self._cerebras_init_error = None
-            except Exception as exc:
-                self._cerebras_init_error = exc
         if self.use_gemini and self.gemini_client is None:
             try:
                 self._ensure_gemini_client()
@@ -1053,48 +880,7 @@ class ModelInterface:
         """Return live-ish status for both providers and the last notice/error."""
         now = self._now()
         primary = self._primary()
-        cooldown_remaining = max(
-            0.0,
-            float(getattr(self, "_cerebras_cooldown_until", 0.0) or 0.0) - now,
-        )
-        cerebras_model = self._cerebras_model_name()
         ollama_model = self._ollama_model_name()
-        cfail = getattr(self, "_last_cerebras_failure", None)
-        key = (os.environ.get("CEREBRAS_API_KEY") or "").strip()
-        key_set = bool(key and not key.startswith("your_") and not key.endswith("_here"))
-
-        if primary in ("ollama", "gemini"):
-            if key_set:
-                c_status = {"status": "ok", "state": "standby",
-                            "detail": "key configured; not the primary provider"}
-            else:
-                c_status = {"status": "skip", "state": "unconfigured",
-                            "detail": "CEREBRAS_API_KEY is not set"}
-        elif cfail is not None and cooldown_remaining > 0:
-            c_status = {
-                "status": "warn" if getattr(self, "fallback_enabled", True) else "fail",
-                "state": "cooling",
-                "detail": f"{cfail.label}; retry in {int(cooldown_remaining + 0.999)} s",
-            }
-        elif cfail is not None:
-            c_status = {"status": "fail", "state": "error", "detail": cfail.label}
-        elif not key_set:
-            c_status = {
-                "status": "fail", "state": "unconfigured",
-                "detail": "CEREBRAS_API_KEY is missing; add it to .env",
-            }
-        else:
-            c_status = {
-                "status": "ok", "state": "ready",
-                "detail": ("last request ok" if getattr(self, "_last_cerebras_success_at", None)
-                           else "configured; not checked yet"),
-            }
-        c_status.update({
-            "provider": "cerebras",
-            "model": cerebras_model,
-            "status_code": getattr(cfail, "status_code", None),
-            "cooldown_remaining_s": round(cooldown_remaining, 3),
-        })
 
         if probe:
             ok, detail, state = self._probe_ollama()
@@ -1161,7 +947,6 @@ class ModelInterface:
             "active": active,
             "fallback_active": fallback_active,
             "gemini": g_status,
-            "cerebras": c_status,
             "ollama": o_status,
             "notice": str(getattr(self, "_last_notice", "") or ""),
             "notice_active": fallback_active and bool(getattr(self, "_last_notice", "")),
@@ -1230,33 +1015,11 @@ class ModelInterface:
             return messages
         try:
             from vision.attach import attach_image
-            return attach_image(
-                messages, image_png,
-                use_cerebras=(provider == "cerebras"),
-                provider=provider,
-            )
+            return attach_image(messages, image_png, provider=provider)
         except Exception as exc:
             logger.warning("[vision] could not attach screenshot: %s",
                            redact_secrets(exc))
             return messages
-
-    def _record_cerebras_success(self) -> None:
-        self._cerebras_cooldown_until = 0.0
-        self._last_cerebras_failure = None
-        if getattr(self, "primary_provider", "cerebras") == "cerebras":
-            self._notified_failure_key = None
-        self._last_cerebras_success_at = self._now()
-        self._active_provider = "cerebras"
-        self._last_error_message = ""
-        self._cerebras_init_error = None
-
-    def _record_cerebras_failure(self, failure: ProviderFailure,
-                                 *, applied_cooldown: bool) -> None:
-        self._last_cerebras_failure = failure
-        if applied_cooldown and failure.cooldown_s > 0:
-            self._cerebras_cooldown_until = self._now() + failure.cooldown_s
-        logger.warning("Cerebras failed: %s", failure.label)
-        logger.debug("Cerebras failure detail: %s", redact_secrets(failure.detail))
 
     def _record_gemini_success(self) -> None:
         self._last_gemini_failure = None
@@ -1344,31 +1107,6 @@ class ModelInterface:
                                redact_secrets(exc))
         return notice
 
-    def _maybe_notify_chain(
-        self, failures: List[ProviderFailure], target: str,
-    ) -> str:
-        summary = "; ".join(f.label for f in failures if f.label)
-        if target == "cerebras":
-            notice = (
-                f"{summary}, using Cerebras model "
-                f"{self._cerebras_model_name()} for this turn."
-            )
-        else:
-            notice = f"{summary}, using local model {self._ollama_model_name()}."
-        self._last_notice = notice
-        key = "|".join(f.notice_key for f in failures) + f":{target}"
-        if getattr(self, "_notified_failure_key", None) == key:
-            return notice
-        self._notified_failure_key = key
-        cb = getattr(self, "notice_callback", None)
-        if callable(cb):
-            try:
-                cb(notice)
-            except Exception as exc:
-                logger.warning("Could not deliver fallback notice: %s",
-                               redact_secrets(exc))
-        return notice
-
     def _fallback_from_gemini(
         self,
         messages: List[Dict[str, Any]],
@@ -1376,49 +1114,16 @@ class ModelInterface:
         image_png: Optional[bytes],
         failure: ProviderFailure,
     ) -> Generator[Dict[str, Any], None, None]:
-        """Fallback order after Gemini: configured Cerebras, then local Ollama."""
-        failures: List[ProviderFailure] = [failure]
-        model = self.vision_model or None if image_png else None
-
-        if _api_key_configured("CEREBRAS_API_KEY"):
-            self._active_provider = "cerebras"
-            sent_messages = self._attach_messages(messages, image_png, "cerebras")
-            emitted = False
-            notified = False
-            try:
-                for chunk in self._stream_cerebras(sent_messages, temp, model=model):
-                    if _chunk_has_reply_text(chunk):
-                        emitted = True
-                        if not notified:
-                            self._maybe_notify_chain(failures, "cerebras")
-                            notified = True
-                    yield chunk
-                if not notified:
-                    self._maybe_notify_chain(failures, "cerebras")
-                self._record_cerebras_success()
-                return
-            except Exception as exc:
-                cfailure = classify_provider_error(exc, "cerebras")
-                self._record_cerebras_failure(
-                    cfailure, applied_cooldown=cfailure.eligible)
-                if emitted:
-                    msg = self._midreply_message("Cerebras", cfailure)
-                    self._last_error_message = msg
-                    raise ModelUnavailableError(
-                        msg, provider="cerebras", reason=cfailure.kind,
-                        status_code=cfailure.status_code, partial=True,
-                    ) from None
-                failures.append(cfailure)
-
+        """Fallback to local Ollama after an eligible Gemini failure."""
         ok, detail, state = self._probe_ollama()
         if not ok:
-            msg = self._neither_message_chain(failures, detail)
+            msg = self._neither_message(failure, detail)
             self._last_error_message = msg
             raise ModelUnavailableError(
-                msg, provider=failure.provider, reason=failure.kind,
+                msg, provider="gemini", reason=failure.kind,
                 status_code=failure.status_code,
             )
-        self._maybe_notify_chain(failures, "ollama")
+        self._maybe_notify_fallback(failure)
         self._active_provider = "ollama"
         sent_messages = self._attach_messages(messages, image_png, "ollama")
         emitted = False
@@ -1431,87 +1136,29 @@ class ModelInterface:
         except Exception as exc:
             ofailure = classify_provider_error(exc, "ollama")
             self._record_ollama_failure(ofailure)
-            msg = self._neither_message_chain(
-                failures, f"Ollama also failed: {ofailure.label}")
+            msg = self._neither_message(
+                failure, f"Ollama also failed: {ofailure.label}")
             self._last_error_message = msg
             raise ModelUnavailableError(
                 msg, provider="ollama", reason=ofailure.kind,
                 status_code=ofailure.status_code, partial=emitted,
             ) from None
-
-    def _fallback_to_ollama(
-        self,
-        messages: List[Dict[str, Any]],
-        temp: float,
-        image_png: Optional[bytes],
-        failure: ProviderFailure,
-        *,
-        during_cooldown: bool,
-    ) -> Generator[Dict[str, Any], None, None]:
-        ok, detail, state = self._probe_ollama()
-        if not ok:
-            msg = self._neither_message(failure, detail)
-            self._last_error_message = msg
-            raise ModelUnavailableError(
-                msg, provider="cerebras", reason=failure.kind,
-                status_code=failure.status_code,
-            )
-        self._maybe_notify_fallback(failure)
-        self._active_provider = "ollama"
-        sent_messages = self._attach_messages(messages, image_png, "ollama")
-        model = None
-        emitted = False
-        try:
-            for chunk in self._stream_ollama(sent_messages, temp, model=model):
-                if _chunk_has_reply_text(chunk):
-                    emitted = True
-                yield chunk
-            self._record_ollama_ok()
-        except Exception as exc:
-            ofailure = classify_provider_error(exc, "ollama")
-            self._record_ollama_failure(ofailure)
-            msg = self._neither_message(failure, f"Ollama also failed: {ofailure.label}")
-            self._last_error_message = msg
-            raise ModelUnavailableError(
-                msg, provider="ollama", reason=ofailure.kind,
-                status_code=ofailure.status_code, partial=emitted,
-            ) from None
-
-    def _neither_message_chain(
-        self, failures: List[ProviderFailure], local_problem: str,
-        cooldown_remaining: float = 0.0,
-    ) -> str:
-        model = self._ollama_model_name()
-        labels: List[str] = []
-        for idx, failure in enumerate(failures):
-            label = failure.label
-            if idx == 0 and cooldown_remaining > 0:
-                label += f" (cooling down for {int(cooldown_remaining + 0.999)} s)"
-            labels.append(label)
-        summary = "; ".join(labels) if labels else "the provider failed"
-        providers = {f.provider for f in failures}
-        fix_parts = [
-            f"start Ollama with `ollama serve` and make sure model {model} is installed (`ollama pull {model}`)",
-        ]
-        if "cerebras" in providers:
-            fix_parts.append("fix the Cerebras API key/billing in .env or Settings > Brain")
-        if "gemini" in providers:
-            fix_parts.append("fix the Gemini API key/quota in .env or Settings > Brain")
-        fix_parts.append("enable fallback or choose a working provider in Settings > Brain")
-        return (
-            f"I couldn't answer: {summary}, and {local_problem}. "
-            "Fix: " + "; or ".join(fix_parts) + "."
-        )
 
     def _neither_message(
         self, failure: ProviderFailure, local_problem: str,
-        cooldown_remaining: float = 0.0,
     ) -> str:
-        provider = failure.provider or "cerebras"
+        provider = failure.provider or "gemini"
         model = self._ollama_model_name()
-        if provider in ("cerebras", "gemini"):
-            return self._neither_message_chain(
-                [failure], local_problem, cooldown_remaining)
+        if provider in ("gemini",):
+            fix_parts = [
+                f"start Ollama with `ollama serve` and make sure model {model} is installed (`ollama pull {model}`)",
+                "fix the Gemini API key/quota in .env or Settings > Brain",
+                "enable fallback or choose a working provider in Settings > Brain",
+            ]
+            return (
+                f"I couldn't answer: {failure.label}, and {local_problem}. "
+                "Fix: " + "; or ".join(fix_parts) + "."
+            )
         return (
             f"I couldn't answer: Ollama failed ({failure.label}). "
             f"Fix: check `ollama serve` and run `ollama pull {model}`, "
@@ -1526,12 +1173,12 @@ class ModelInterface:
                 f"I couldn't answer: Ollama is not reachable at {host} "
                 f"({failure.label}). Fix: start Ollama with `ollama serve`, "
                 f"then make sure model {model} is installed (`ollama pull {model}`), "
-                "or switch the primary provider to Cerebras in Settings > Brain."
+                "or switch the primary provider to Gemini in Settings > Brain."
             )
         return (
             f"I couldn't answer: {failure.label}. Fix: check `ollama serve` "
             f"and run `ollama pull {model}`, or switch the primary provider "
-            "to Cerebras in Settings > Brain."
+            "to Gemini in Settings > Brain."
         )
 
     def _request_error_message(self, failure: ProviderFailure) -> str:
@@ -1649,61 +1296,6 @@ class ModelInterface:
             raise
         except Exception as e:
             logger.error("Gemini streaming failed: %s", redact_secrets(e))
-            raise
-
-    def _stream_cerebras(
-        self, messages: List[Dict[str, str]], temp: float, model: Optional[str] = None
-    ) -> Generator[Dict[str, Any], None, None]:
-        try:
-            client = self._ensure_cerebras_client()
-            kwargs: Dict[str, Any] = dict(
-                model=model or self._cerebras_model_name(),
-                messages=messages,
-                stream=True,
-                temperature=temp,
-                max_completion_tokens=self.max_tokens,
-                # Keep reasoning OFF — we don't need chain-of-thought for a
-                # voice companion, and it would only delay delta.content while
-                # the think block runs.
-                extra_body={"reasoning_effort": "low"},
-            )
-            if self.stop:
-                kwargs["stop"] = self.stop
-
-            stream = client.chat.completions.create(**kwargs)
-
-            for chunk in stream:
-                # Capture usage even on a final chunk that carries no choices;
-                # do it BEFORE yielding so an interrupted consumer cannot skip
-                # the counters.
-                usage = getattr(chunk, "usage", None)
-                if usage:
-                    if getattr(usage, "prompt_tokens", None) is not None:
-                        prompt_tokens = int(usage.prompt_tokens or 0)
-                        self.total_tokens["prompt"] = prompt_tokens
-                        self.last_usage["prompt"] = prompt_tokens
-                    if getattr(usage, "completion_tokens", None) is not None:
-                        completion_tokens = int(usage.completion_tokens or 0)
-                        self.total_tokens["completion"] = completion_tokens
-                        self.last_usage["completion"] = completion_tokens
-
-                if not chunk.choices:
-                    continue
-                choice = chunk.choices[0]
-                finish_reason = getattr(choice, "finish_reason", None)
-                if finish_reason:
-                    self.last_finish_reason = str(finish_reason)
-                delta = choice.delta
-                # reasoning chunks arrive in delta.reasoning — skip them silently.
-                # actual response text arrives in delta.content once thinking is done.
-                content = (delta.content or "") if hasattr(delta, "content") else ""
-                done = finish_reason is not None
-                if not content and not done:
-                    continue  # pure reasoning token, nothing to yield yet
-                yield {"message": {"content": content}, "done": done}
-
-        except Exception as e:
-            logger.error("Cerebras streaming failed: %s", redact_secrets(e))
             raise
 
     def _stream_ollama(

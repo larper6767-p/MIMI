@@ -324,20 +324,14 @@ class Config:
 
         # ── LLM / Cloud ────────────────────────────────────────────────────
         # Primary LLM provider can be switched in Settings > Brain (and live via
-        # the panel): gemini -> cerebras -> ollama fallback is opt-out.
-        self.llm_provider: str = "cerebras"
-        self.llm_primary_provider: str = "cerebras"
+        # the panel): Gemini -> Ollama fallback is opt-out.
+        self.llm_provider: str = "gemini"
+        self.llm_primary_provider: str = "gemini"
         self.llm_fallback_enabled: bool = True
-        self.use_cerebras: bool = True
         self.gemini_model: str = (
             os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash"
         ).strip() or "gemini-3.5-flash"
         self.gemini_thinking_level: str = "low"
-        # A/B: .env `CEREBRAS_MODEL=...` swaps the brain without code
-        # changes; unset → the shipped default.
-        self.cerebras_model: str = (
-            os.environ.get("CEREBRAS_MODEL") or "gpt-oss-120b"
-        ).strip() or "gpt-oss-120b"
         self.local_model: str = (
             os.environ.get("OLLAMA_MODEL") or "miny:latest"
         ).strip() or "miny:latest"
@@ -808,28 +802,23 @@ class Config:
         provider = ""
         for key in ("llm_primary_provider", "llm_provider"):
             candidate = str(raw.get(key) or "").strip().lower()
-            if candidate in ("gemini", "cerebras", "ollama"):
+            if candidate in ("gemini", "ollama"):
                 provider = candidate
                 break
         if not provider:
-            legacy = raw.get("use_cerebras")
-            if isinstance(legacy, bool):
-                provider = "cerebras" if legacy else "ollama"
-            else:
-                provider = "cerebras"
+            provider = "gemini"
         if provider == "gemini":
             gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
             if (not gemini_key or gemini_key.startswith("your_")
                     or gemini_key.endswith("_here")):
                 logger.error(
                     "llm_provider is 'gemini' but GEMINI_API_KEY is missing. "
-                    "Add GEMINI_API_KEY to .env (or choose Cerebras in "
-                    "Settings > Brain); falling back to Cerebras for this run."
+                    "Add GEMINI_API_KEY to .env (or choose Ollama in "
+                    "Settings > Brain); falling back to Ollama for this run."
                 )
-                provider = "cerebras"
+                provider = "ollama"
         self.llm_provider = provider
         self.llm_primary_provider = provider
-        self.use_cerebras = provider == "cerebras"
         if raw.get("gemini_model") and not os.environ.get("GEMINI_MODEL"):
             self.gemini_model = (
                 str(raw["gemini_model"]).strip() or "gemini-3.5-flash"

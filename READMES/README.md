@@ -42,7 +42,7 @@ Run the terminal companion instead with:
 
 | Service | Used for | Where to get a key |
 |---|---|---|
-| **Cerebras** | Cloud LLM replies (default) and fallback | <https://cloud.cerebras.ai> |
+| **Gemini** | Cloud LLM replies (default) and fallback | <https://aistudio.google.com/apikey> |
 | **Gemini** | Optional cloud LLM provider (`llm_provider: "gemini"`) | <https://aistudio.google.com/apikey> |
 | **Fish Audio** | Text-to-speech (`s3-pro-free`) | <https://fish.audio> |
 
@@ -50,12 +50,12 @@ Put keys in `.env`:
 
 ```dotenv
 FISH_API_KEY=your_fish_audio_key
-CEREBRAS_API_KEY=your_cerebras_key
+GEMINI_API_KEY=your_gemini_key
 # Optional: select Gemini with "llm_provider": "gemini" in personality.json
 # GEMINI_API_KEY=your_gemini_api_key
 ```
 
-Provider fallback runs Gemini -> Cerebras -> Ollama, skipping providers that
+Provider fallback runs Gemini -> Ollama, skipping providers that
 are not configured. Ollama can also be selected as the primary local provider;
 see `personality.json`. `GEMINI_MODEL` overrides the default
 `gemini-3.5-flash`. Whisper speech-to-text runs locally. Web search uses
@@ -70,12 +70,14 @@ DuckDuckGo through `ddgs` and needs no key.
 - **Voice and typing** - voice activity detection, interrupt handling, patient
   turn-taking with listening noises, a wake word (`hello eve` by default), and an
   inline bubble input via `Ctrl+T`.
-- **LLM conversation** - streaming replies, selectable Gemini or Cerebras cloud
+- **LLM conversation** - streaming replies, selectable Gemini or Ollama
   backends with an Ollama fallback, in-character error handling, and a turn shape
   that avoids ending every reply with a question.
-- **Voice output** - Fish Audio `s3-pro-free` TTS, mood-aware delivery, LRU
-  phrase cache keyed by model, optional Windows audio ducking, and a visible
-  fallback note if TTS fails.
+- **Voice output** - Fish Audio `s3-pro-free` TTS, mood-aware delivery, optional
+  non-verbal sound cues (`{{fish:...}}` sentinels converted to Fish tags,
+  configured in `config/voice_direction.json`), LRU phrase cache keyed by
+  model, optional Windows audio ducking, and a visible fallback note if TTS
+  fails.
 - **Persistent memory** - durable facts, dated episode transcripts, daily
   summaries, and optional local ChromaDB vectors (`evelyn_memories`). Startup
   synchronizes JSON facts and summaries into the vector store.
@@ -313,7 +315,7 @@ checklist for anything that needs a real window, microphone, or speakers.
 | Symptom | Check |
 |---|---|
 | `Python not found` during setup | Reinstall Python with **Add Python to PATH** |
-| No reply or no voice | Run `run.bat --doctor`; check `CEREBRAS_API_KEY`, `FISH_API_KEY`, and `voice_id` |
+| No reply or no voice | Run `run.bat --doctor`; check `GEMINI_API_KEY`, `FISH_API_KEY`, and `voice_id` |
 | First reply is slow | Whisper downloads its model once, then uses the cache |
 | App will not start | Run `run.bat --doctor` or `diagnose.bat`, inspect `logs/` |
 | Memory seems inconsistent | Run `tools/memory_doctor.py`; back up before restoring |

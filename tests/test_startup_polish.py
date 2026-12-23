@@ -1,12 +1,12 @@
 """Startup/log hygiene tests.
 
-Covers the INFO-by-default log policy, bounded rotation, the Cerebras stop
-cap (now INFO, not a warning every launch), and the local-cache-first Whisper
-loader.
+Covers the INFO-by-default log policy, bounded rotation, the Gemini stop
+cap (applied at request time), and the local-cache-first Whisper loader.
 """
 import logging
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,9 +16,8 @@ for _m in ("core", "core.config", "core.model", "core.whisper_cache"):
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from core.config import setup_logging                       # noqa: E402
-import core.model as model_module                           # noqa: E402
 from core.model import (                                    # noqa: E402
-    CEREBRAS_STOP_LIMIT, ModelInterface, cap_stop_sequences,
+    GEMINI_STOP_LIMIT, ModelInterface, cap_stop_sequences,
 )
 from core.whisper_cache import load_cached                  # noqa: E402
 
@@ -117,35 +116,45 @@ def test_setup_logging_is_idempotent(tmp_path, clean_logging):
     assert len(logging.getLogger().handlers) == count
 
 
-# ── Cerebras stop sequences ───────────────────────────────────────────────────
+# ── Gemini stop sequences ─────────────────────────────────────────────────────
 
 def test_stop_cap_keeps_order_and_drops_extras():
-    stop = ["User:", "Assistant:", "assistant:", "Evelyn:", "Eve:"]
-    assert cap_stop_sequences(stop) == stop[:CEREBRAS_STOP_LIMIT]
-    assert CEREBRAS_STOP_LIMIT == 4
+    stop = ["User:", "Assistant:", "assistant:", "Evelyn:", "Eve:", "Extra:"]
+    assert cap_stop_sequences(stop) == stop[:GEMINI_STOP_LIMIT]
+    assert GEMINI_STOP_LIMIT == 5
 
 
 def test_stop_cap_dedupes_and_skips_bad_entries():
     assert cap_stop_sequences(
-        ["A", "A", "", None, "B", 3, "C", "D", "E"]) == ["A", "B", "C", "D"]
+        ["A", "A", "", None, "B", 3, "C", "D", "E"]) == ["A", "B", "C", "D", "E"]
     assert cap_stop_sequences([], limit=4) == []
     assert cap_stop_sequences(["A", "B", "C"], limit=2) == ["A", "B"]
 
 
-def test_model_trims_stop_at_info_not_warning(monkeypatch, caplog):
-    monkeypatch.setenv("CEREBRAS_API_KEY", "test-key")
-    # Patch the exact module object that owns ModelInterface: later test files
-    # may replace sys.modules["core.model"] during collection.
-    monkeypatch.setattr(model_module, "Cerebras", lambda **kwargs: object())
+def test_model_keeps_full_stop_list_and_gemini_caps_at_request_time(caplog):
+    stop = ["User:", "Assistant:", "assistant:", "Evelyn:", "Eve:", "Extra:"]
+    calls = []
+    chunk = SimpleNamespace(
+        candidates=[SimpleNamespace(
+            content=SimpleNamespace(parts=[
+                SimpleNamespace(text="ok", thought=False)]),
+            finish_reason="STOP",
+        )],
+        usage_metadata=None,
+        prompt_feedback=None,
+    )
+    client = SimpleNamespace(models=SimpleNamespace(
+        generate_content_stream=lambda **kwargs: calls.append(kwargs) or iter([chunk])))
     caplog.set_level(logging.INFO)
     model = ModelInterface(
         "test-model",
-        use_cerebras=True,
-        stop=["User:", "Assistant:", "assistant:", "Evelyn:", "Eve:"],
+        primary_provider="gemini",
+        gemini_client=client,
+        stop=stop,
     )
-    assert model.stop == ["User:", "Assistant:", "assistant:", "Evelyn:"]
-    messages = [r.getMessage() for r in caplog.records]
-    assert any("stop sequences limited to 4" in m for m in messages)
+    assert model.stop == stop
+    list(model._stream_gemini([{"role": "user", "content": "hi"}], 0.5))
+    assert calls[0]["config"]["stop_sequences"] == stop[:GEMINI_STOP_LIMIT]
     assert not any(r.levelno >= logging.WARNING for r in caplog.records)
 
 

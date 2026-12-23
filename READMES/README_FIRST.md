@@ -29,7 +29,7 @@ After that, `run.bat` is the only command you need.
 
 | Service | Used for | Get a key |
 |---|---|---|
-| **Cerebras** | The default LLM brain | <https://cloud.cerebras.ai> |
+| **Gemini** | The default LLM brain | <https://aistudio.google.com/apikey> |
 | **Gemini** | Optional LLM brain (`llm_provider: "gemini"`) | <https://aistudio.google.com/apikey> |
 | **Fish Audio** | The voice (`s3-pro-free`) | <https://fish.audio> |
 
@@ -42,7 +42,7 @@ in the values yourself.
 
 ## 3. What is sent where
 
-- Your text is sent to **Cerebras** (or **Gemini**, if selected) to generate a reply.
+- Your text is sent to **Gemini** (or **Ollama**, if selected) to generate a reply.
 - Her reply text is sent to **Fish Audio** (`s3-pro-free`) for speech synthesis.
 - Speech-to-text (Whisper) runs **on your computer**.
 - Facts, episodes, summaries, and settings are stored in this folder.
@@ -89,7 +89,7 @@ same report; the report contains no conversation content.
 Common fixes:
 
 - **Python not found** - reinstall Python with **Add Python to PATH**.
-- **No reply** - check `CEREBRAS_API_KEY` (or `GEMINI_API_KEY` if Gemini is selected) in `.env`.
+- **No reply** - check `GEMINI_API_KEY` (or start Ollama if it is selected) in `.env`.
 - **No voice** - check `FISH_API_KEY`; the reply still appears in the bubble.
 - **First reply is slow** - Whisper downloads its model once, then caches it.
 - **App will not start** - inspect `logs/` and send `diagnose_out.txt`.
