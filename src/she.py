@@ -54,6 +54,22 @@ from memory.vector_store import create_vector_store
 logger = logging.getLogger(__name__)
 
 
+def _model_error_text(exc: BaseException) -> str:
+    """Actionable user-facing message for an LLM failure (no canned line/keys)."""
+    try:
+        from core.model import user_error_message
+        return user_error_message(exc)
+    except Exception:
+        msg = getattr(exc, "user_message", None)
+        if msg:
+            return str(msg)
+        return (
+            "I couldn't answer because the language model failed. "
+            "Fix: check the provider settings and API key in Settings > Brain, "
+            "or choose a working primary provider."
+        )
+
+
 class VoiceCompanion:
     """Main voice companion: ties all core modules together."""
 
@@ -189,6 +205,14 @@ class VoiceCompanion:
             repeat_penalty=config.persona.get("repeat_penalty", 1.1),
             stop=config.persona.get("stop", []),
             vision_model=_vision_model,
+            primary_provider=getattr(
+                config, "llm_primary_provider",
+                "cerebras" if config.use_cerebras else "ollama",
+            ),
+            cerebras_model=getattr(config, "cerebras_model", "gpt-oss-120b"),
+            ollama_model=getattr(config, "local_model", "miny:latest"),
+            fallback_enabled=getattr(config, "llm_fallback_enabled", True),
+            notice_callback=self._notify_user,
         )
 
         # ── Wake word ─────────────────────────────────────────────────────────
@@ -496,11 +520,24 @@ class VoiceCompanion:
         """
         p = self.config.persona
         # Model
+        cfg_provider = getattr(
+            self.config, "llm_primary_provider",
+            "cerebras" if getattr(self.config, "use_cerebras", True) else "ollama",
+        )
+        configure = getattr(self.model, "configure", None)
+        if callable(configure):
+            configure(
+                primary_provider=cfg_provider,
+                fallback_enabled=bool(getattr(
+                    self.config, "llm_fallback_enabled", True)),
+                ollama_model=getattr(self.config, "local_model", None),
+                cerebras_model=getattr(self.config, "cerebras_model", None),
+            )
         self.model.temperature    = p.get("temperature", self.model.temperature)
         self.model.max_tokens     = p.get("max_tokens", self.model.max_tokens)
         self.model.repeat_penalty = p.get("repeat_penalty", self.model.repeat_penalty)
         new_stop = p.get("stop", [])
-        if self.config.use_cerebras and len(new_stop) > 4:
+        if cfg_provider == "cerebras" and len(new_stop) > 4:
             new_stop = new_stop[:4]
         self.model.stop = new_stop
         # Speaker
@@ -1062,12 +1099,15 @@ class VoiceCompanion:
             return full.strip(), mood
 
         except Exception as e:
-            logger.error(f"Model streaming failed: {e}", exc_info=True)
-            fallback = next_fallback()
-            print(f"\n  ({fallback})")
-            self.speaker.say(fallback)
-            if full:
-                return full.strip(), mood
+            msg = _model_error_text(e)
+            logger.error("Model streaming failed: %s", msg)
+            partial = bool(getattr(e, "partial", False))
+            if partial or full:
+                # A provider failed after reply chunks were emitted.  Never
+                # switch providers or speak a different reply mid-turn.
+                return (full or head).strip(), mood
+            print(f"\n  ({msg})")
+            self.speaker.say(msg)
             raise
         finally:
             self._timer_mark(timer, "mark_llm_total")

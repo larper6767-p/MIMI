@@ -116,7 +116,7 @@ def test_state_lists_every_setting_and_keeps_secrets_blank(tmp_path, monkeypatch
 
     state = bridge.state()
 
-    assert len(state["settings"]) == 68
+    assert len(state["settings"]) == 71
     assert [group["id"] for group in state["groups"]][:3] == ["home", "avatar", "face"]
     assert state["home_quick"]
     secret = _public(bridge, "voice.voice_id")

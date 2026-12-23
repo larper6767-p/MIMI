@@ -658,9 +658,46 @@ def _default_status(root: Path) -> dict[str, Any]:
         env_rows.get("FISH_API_KEY", {}).get("status", "skip"),
     )
     brain_key = env_rows.get("CEREBRAS_API_KEY", {}).get("status", "skip")
+    primary_provider = str(
+        personality.get("llm_primary_provider") or "cerebras"
+    ).strip().lower()
+    if primary_provider not in ("cerebras", "ollama"):
+        primary_provider = "cerebras"
+    fallback_enabled = bool(personality.get("llm_fallback_enabled", True))
+    ollama_model = str(
+        personality.get("local_model")
+        or os.environ.get("OLLAMA_MODEL")
+        or "miny:latest"
+    ).strip() or "miny:latest"
+    primary_label = "Cerebras" if primary_provider == "cerebras" else "Ollama local"
     brain = {
-        "status": brain_key,
-        "provider": "Cerebras" if brain_key == "ok" else "Ollama fallback",
+        "status": brain_key if primary_provider == "cerebras" else "skip",
+        "provider": primary_label,
+        "primary": primary_provider,
+        "fallback_enabled": fallback_enabled,
+        "cerebras": {
+            "provider": "cerebras",
+            "model": str(
+                personality.get("cerebras_model")
+                or os.environ.get("CEREBRAS_MODEL")
+                or "gpt-oss-120b"
+            ),
+            "status": brain_key,
+            "state": "configured" if brain_key == "ok" else "unconfigured",
+            "detail": (
+                "API key present" if brain_key == "ok"
+                else "CEREBRAS_API_KEY is not set"
+            ),
+        },
+        "ollama": {
+            "provider": "ollama",
+            "model": ollama_model,
+            "status": "skip",
+            "state": "not_checked",
+            "detail": "not checked yet",
+        },
+        "notice": "",
+        "last_error": "",
     }
     mic = by_name.get("audio input", {"status": "skip"})
     renderer = _configured_renderer(root)
@@ -683,7 +720,7 @@ def _default_status(root: Path) -> dict[str, Any]:
             "id": "brain",
             "label": "LLM",
             "value": brain["provider"],
-            "status": brain_key,
+            "status": brain["status"],
         },
         {
             "id": "mic",
