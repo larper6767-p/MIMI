@@ -390,7 +390,11 @@ class VoiceCompanion:
             cfg = _alive.load_config(getattr(
                 self.config, "aliveness_file", None))
             keep = int(cfg.get("restart_history") or 0)
-        except Exception:
+        except Exception as e:
+            self._report_persistence(
+                "restart_history_config",
+                f"Could not read restart-continuity settings: {e}",
+                exc_info=True)
             return 0
         if keep <= 0:
             return 0
@@ -409,8 +413,28 @@ class VoiceCompanion:
                     "(capped at %d)", len(replay), ceiling)
             return len(replay)
         except Exception as e:
-            logger.debug(f"Restart continuity skipped: {e}")
+            self._report_persistence(
+                "restart_history_replay",
+                f"Could not restore today's conversation after restart: {e}",
+                exc_info=True)
             return 0
+
+    def _persist_warner(self, key: str) -> RateLimitedWarner:
+        cache = getattr(self, "_persist_warners", None)
+        if cache is None:
+            cache = {}
+            self._persist_warners = cache
+        warner = cache.get(key)
+        if warner is None:
+            warner = RateLimitedWarner(f"she.persistence.{key}", logger)
+            cache[key] = warner
+        return warner
+
+    def _report_persistence(self, key: str, message: str, *,
+                            exc_info: bool = False) -> None:
+        """Warn once per cooldown and surface the failure to the user once."""
+        if self._persist_warner(key).warn(message, exc_info=exc_info):
+            self._notify_user(message)
 
     def _notify_user(self, message: str) -> None:
         """Show a degraded-feature warning in the terminal (CLI path)."""
@@ -489,7 +513,11 @@ class VoiceCompanion:
                 self.config, "aliveness_file", None))
             if not cfg.get("daily_summary"):
                 return
-        except Exception:
+        except Exception as e:
+            self._report_persistence(
+                "daily_summary_config",
+                f"Could not read daily-summary settings: {e}",
+                exc_info=True)
             return
         try:
             messages = list(getattr(self, "history", []) or [])
@@ -501,10 +529,18 @@ class VoiceCompanion:
                 messages[-40:], self.config.persona["name"])
             if summary:
                 today = datetime.date.today().isoformat()
-                self.memory.save_summary(today, summary)
-                logger.info("Session summary saved for %s", today)
+                if self.memory.save_summary(today, summary) is False:
+                    self._report_persistence(
+                        "daily_summary_save",
+                        "Could not save today's summary; it is queued and "
+                        "will be retried on the next write.")
+                else:
+                    logger.info("Session summary saved for %s", today)
         except Exception as e:
-            logger.debug("Session summary skipped: %s", e)
+            self._report_persistence(
+                "daily_summary",
+                f"Could not build or save today's summary: {e}",
+                exc_info=True)
 
     def shutdown(self, timeout: float = 10.0) -> None:
         try:
