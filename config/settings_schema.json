@@ -469,9 +469,10 @@
       "label": "TTS model",
       "group": "voice",
       "type": "select",
-      "default": "s2.1-pro-free",
+      "default": "s3-pro-free",
       "options": [
-        {"value": "s2.1-pro-free", "label": "s2.1-pro-free · current"},
+        {"value": "s3-pro-free", "label": "s3-pro-free · current"},
+        {"value": "s2.1-pro-free", "label": "s2.1-pro-free · legacy"},
         {"value": "s2-pro", "label": "s2-pro"},
         {"value": "s1", "label": "s1"},
         {"value": "speech-1.6", "label": "speech-1.6"},
@@ -715,10 +716,11 @@
       "type": "select",
       "default": "cerebras",
       "options": [
+        {"value": "gemini", "label": "Gemini (cloud)"},
         {"value": "cerebras", "label": "Cerebras (cloud)"},
         {"value": "ollama", "label": "Ollama (local)"}
       ],
-      "description": "Which language model answers first. Automatic fallback only goes from Cerebras to the local Ollama model.",
+      "description": "Which language model answers first. Automatic fallback goes Gemini to Cerebras to the local Ollama model, skipping unconfigured providers.",
       "storage": {"kind": "personality", "path": "llm_primary_provider"},
       "apply": "live"
     },
@@ -728,7 +730,7 @@
       "group": "brain",
       "type": "toggle",
       "default": true,
-      "description": "When Cerebras fails with an auth, payment, permission, rate-limit, server, timeout or connection error, answer with the local Ollama model instead.",
+      "description": "When Gemini or Cerebras fails with an auth, payment, permission, rate-limit, server, timeout or connection error (or Gemini is safety-blocked/empty), answer with the next configured provider instead of crashing the turn.",
       "storage": {"kind": "personality", "path": "llm_fallback_enabled"},
       "apply": "live"
     },

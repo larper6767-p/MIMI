@@ -42,19 +42,24 @@ Run the terminal companion instead with:
 
 | Service | Used for | Where to get a key |
 |---|---|---|
-| **Cerebras** | Cloud LLM replies (default) | <https://cloud.cerebras.ai> |
-| **Fish Audio** | Text-to-speech | <https://fish.audio> |
+| **Cerebras** | Cloud LLM replies (default) and fallback | <https://cloud.cerebras.ai> |
+| **Gemini** | Optional cloud LLM provider (`llm_provider: "gemini"`) | <https://aistudio.google.com/apikey> |
+| **Fish Audio** | Text-to-speech (`s3-pro-free`) | <https://fish.audio> |
 
 Put keys in `.env`:
 
 ```dotenv
 FISH_API_KEY=your_fish_audio_key
 CEREBRAS_API_KEY=your_cerebras_key
+# Optional: select Gemini with "llm_provider": "gemini" in personality.json
+# GEMINI_API_KEY=your_gemini_api_key
 ```
 
-Ollama can be used as a local fallback; see `personality.json`. Whisper
-speech-to-text runs locally. Web search uses DuckDuckGo through `ddgs` and needs
-no key.
+Provider fallback runs Gemini -> Cerebras -> Ollama, skipping providers that
+are not configured. Ollama can also be selected as the primary local provider;
+see `personality.json`. `GEMINI_MODEL` overrides the default
+`gemini-3.5-flash`. Whisper speech-to-text runs locally. Web search uses
+DuckDuckGo through `ddgs` and needs no key.
 
 > Never commit or share `.env`. `.env.example` contains placeholders only.
 
@@ -65,11 +70,12 @@ no key.
 - **Voice and typing** - voice activity detection, interrupt handling, patient
   turn-taking with listening noises, a wake word (`hello eve` by default), and an
   inline bubble input via `Ctrl+T`.
-- **LLM conversation** - streaming replies, a Cerebras backend with an Ollama
-  fallback, in-character error handling, and a turn shape that avoids ending
-  every reply with a question.
-- **Voice output** - Fish Audio TTS, mood-aware delivery, LRU phrase cache,
-  optional Windows audio ducking, and a visible fallback note if TTS fails.
+- **LLM conversation** - streaming replies, selectable Gemini or Cerebras cloud
+  backends with an Ollama fallback, in-character error handling, and a turn shape
+  that avoids ending every reply with a question.
+- **Voice output** - Fish Audio `s3-pro-free` TTS, mood-aware delivery, LRU
+  phrase cache keyed by model, optional Windows audio ducking, and a visible
+  fallback note if TTS fails.
 - **Persistent memory** - durable facts, dated episode transcripts, daily
   summaries, and optional local ChromaDB vectors (`evelyn_memories`). Startup
   synchronizes JSON facts and summaries into the vector store.
@@ -238,6 +244,8 @@ than deleting them.
 | `tools/memory_doctor.py` | Read-only JSON/vector drift report |
 | `tools/measure_cadence.py` | Question/beat/note metrics from episodes |
 | `tools/measure_prompt.py` | Prompt-size and provider-usage summary from logs (supports `--since`) |
+| `tools/provider_smoke.py` | Live `.env` check: one streamed Gemini reply and one `s3-pro-free` Fish synthesis, with time-to-first-token/audio-byte |
+| `tools/stt_bench.py` | Benchmark Whisper models (`large-v3-turbo`, `distil-large-v3.5`, `small.en`) x beam sizes `1/2/5/10`, with latency and optional WER |
 | `tools/live2d_preview.py` | Tune framing, liveliness, and body behavior |
 | `tools/vrm_preview.py` | Render one `.vrm` on a transparent standalone window through `VrmRenderer` (includes the configured rest pose) |
 | `tools/debug/diagnose_live2d.py` | Live2D/system diagnostics (`diagnose.bat`) |
@@ -269,6 +277,19 @@ Cadence check:
 
 The tool strips `**narration**` and `{{remember: ...}}` notes before counting
 questions, so prompt-quality decisions use spoken text only.
+
+Provider and STT checks:
+
+```powershell
+.\.venv\Scripts\python.exe tools\provider_smoke.py
+.\.venv\Scripts\python.exe tools\stt_bench.py path\to\wavs --refs path\to\references
+```
+
+`provider_smoke.py` uses real `.env` credentials and never prints keys.
+`stt_bench.py` leaves production Whisper defaults unchanged; `--refs` accepts a
+folder of matching `<clip>.txt` files or one transcript `.txt` file. The
+`distil-large-v3.5` model loads through `core/whisper_cache.py` (cache-first,
+download once if absent).
 
 ---
 

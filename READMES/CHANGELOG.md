@@ -5,6 +5,47 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - Step A1: provider upgrades
+
+Gemini joins the brain, Fish TTS moves to `s3-pro-free`, and live/smoke
+benchmarks cover providers and STT.
+
+- **Gemini brain (`core/model.py`)** — `personality.json` accepts
+  `llm_provider: "gemini" | "cerebras" | "ollama"` (legacy `use_cerebras` still
+  works when absent). `GEMINI_MODEL` overrides the `gemini-3.5-flash` default;
+  `gemini_thinking_level` defaults to `"low"` (`minimal/low/medium/high`) and is
+  sent as `thinking_config.thinking_level` with no `thinking_budget`.
+- Streaming uses `client.models.generate_content_stream`. System messages move
+  to `system_instruction`, assistant turns become `model`, adjacent same-role
+  turns merge, and a trailing assistant turn gets a user `"Continue."` turn.
+  Temperature/top_p/top_k are omitted for Gemini 3.x (the ignored temperature
+  arg is logged once), up to five stop sequences are sent, usage includes
+  thought tokens, and finish reasons map to `stop`/`length`/`content_filter`.
+  Gemini vision uses inline PNG parts. `google-genai` retry options cover
+  transient 429/5xx responses.
+- **Turn fallback** — after Gemini auth/payment/permission/rate-limit/server/
+  timeout/connection failures, safety-blocked replies, or empty responses, the
+  turn falls back `gemini -> cerebras -> ollama`, skipping unconfigured
+  providers. A provider is never switched mid-reply. Missing `GEMINI_API_KEY`
+  when `llm_provider` is `gemini` logs a clear error and falls back to Cerebras
+  at config load.
+- **Fish TTS** — default and shipped `tts_model` changed to `s3-pro-free`;
+  `latency` is not sent and `speed` remains supported by `fish-audio-sdk` 1.3.0.
+  The LRU cache key already includes the model, so old `s2.1-pro-free` clips
+  can never be reused after the switch.
+- **Tools** — `tools/provider_smoke.py` performs one live streamed Gemini reply
+  and one Fish `s3-pro-free` synthesis using `.env`, reporting time-to-first-
+  token, time-to-first-audio-byte, and redacted errors. `tools/stt_bench.py`
+  benchmarks `large-v3-turbo`, `distil-large-v3.5`, and `small.en` across beam
+  sizes `1/2/5/10`, printing model load time, per-clip latency, and WER when
+  references are supplied. `distil-large-v3.5` loads through
+  `core/whisper_cache.py`; faster-whisper production defaults are unchanged.
+- Dependencies add `google-genai` to `requirements.txt`, `requirements-ci.txt`,
+  and `requirements.lock`; `.env.example` documents `GEMINI_API_KEY` and
+  `GEMINI_MODEL`. Fake-client tests cover conversion, stop caps, ignored
+  temperature, usage/finish mapping, vision, summarisation, and 429/empty/
+  blocked fallback.
+
 ## 2026-12 - Step 18a: one control panel for everything
 
 A single generated window, opened from the tray or the right-click menu, now
