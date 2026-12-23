@@ -109,6 +109,9 @@ def decode_envelope(data: bytes, hz: float = 30.0):
 
 def clean_for_speech(text: str) -> str:
     """Remove markdown / action text that TTS would read literally."""
+    # Voice-direction sentinels are never spoken (converted to Fish tags by
+    # Speaker.say before cleaning; this is the defensive fallback).
+    text = re.sub(r"\{\{\s*fish\s*:[^{}]*\}\}?", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\*[^*]+\*", "", text)                      # *giggles*
     text = re.sub(r"_{1,3}(.+?)_{1,3}", r"\1", text)           # __bold__
     text = re.sub(r"^#+\s*", "", text, flags=re.MULTILINE)     # ## Heading
@@ -345,7 +348,17 @@ class Speaker:
         # splice off (or SFX off) the legacy path is unchanged: symbols
         # stripped, one clip at sentence start.
         raw = text or ""
-        reveal = clean_for_speech(raw)
+        # Voice direction: sentinels are invisible in the bubble/history but
+        # become Fish Audio [tag] markup in the TTS request.
+        display_raw = raw
+        try:
+            from emotion import voice_direction as _vd
+            cfg_vd = _vd.get_config()
+            display_raw = _vd.strip_sentinels(raw, cfg_vd)
+            raw = _vd.convert_sentinels(raw, cfg_vd)
+        except Exception as e:
+            logger.debug("voice direction post-processing unavailable: %s", e)
+        reveal = clean_for_speech(display_raw)
         parts: List[tuple] = []
         player = getattr(self, "_sfx", None)
         if player is not None:
@@ -359,7 +372,7 @@ class Speaker:
         if not parts:
             hits = detect_sfx(raw)
             parts = ([("cue", tuple(hits))] if hits else [])
-            parts.append(("say", reveal))
+            parts.append(("say", clean_for_speech(raw)))
         parts = _clean_parts(parts)
         if self.enabled and parts:
             tag_list = list(tags or [])

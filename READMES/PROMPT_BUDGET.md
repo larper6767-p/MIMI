@@ -21,7 +21,7 @@ provider's actual usage when the provider returns it. Both contain counts only.
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch for reports and logging |
-| `max_prompt_tokens` | `12000` | Hard cap for Cerebras/cloud turns; `0` = observe only |
+| `max_prompt_tokens` | `12000` | Hard cap for Gemini/cloud turns; `0` = observe only |
 | `ollama_max_prompt_tokens` | `1600` | Lower cap for the local 2048-context Ollama path |
 | `warn_ratio` | `0.85` | Log at WARNING at this fraction of the active cap |
 | `min_history_messages` | `2` | Never trim below this many newest messages |

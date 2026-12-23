@@ -6,7 +6,7 @@
 
 ## Method and limits at a glance
 
-- Static inspection used Python AST scans over all 76 `.py` files under `src/` plus targeted source reads. Runtime tests used the project venv and real CUDA Whisper, Chroma/MiniLM, Cerebras, and Fish Audio where available.
+- Static inspection used Python AST scans over all 76 `.py` files under `src/` plus targeted source reads. Runtime tests used the project venv and real CUDA Whisper, Chroma/MiniLM, the cloud LLM, and Fish Audio where available.
 - Runtime state/memory/vector writes were isolated under `%TEMP%`; config trees were read-only, with temporary copies where a test needed edits. `psutil` was installed only into `%TEMP%\audit_pylib`, not into `.venv` or the repository.
 - Numbers below are measured unless explicitly labelled source-derived or unverified. Full gaps are in **Not done / couldn't verify**.
 
@@ -154,7 +154,7 @@ Thread/process results were the same in both runs:
 
 ## 3. Turn latency
 
-`tools/measure_cadence.py` was inspected; it analyses episode question cadence, not per-stage turn latency. A temporary instrumentation script (`%TEMP%\audit_latency.py`) measured one real turn using a pre-recorded speech WAV, CUDA Whisper `large-v3-turbo` (`float16`), real Chroma MiniLM vector search, real Cerebras `gpt-oss-120b`, and real Fish Audio TTS. State and memory-store copies were under `%TEMP%`; config was read from the repo read-only, including the pre-existing dirty `config/personality.json` (not modified).
+`tools/measure_cadence.py` was inspected; it analyses episode question cadence, not per-stage turn latency. A temporary instrumentation script (`%TEMP%\audit_latency.py`) measured one real turn using a pre-recorded speech WAV, CUDA Whisper `large-v3-turbo` (`float16`), real Chroma MiniLM vector search, real cloud LLM `gpt-oss-120b`, and real Fish Audio TTS. State and memory-store copies were under `%TEMP%`; config was read from the repo read-only, including the pre-existing dirty `config/personality.json` (not modified).
 
 Let `t=0` be the start of `handle_user_input()` (after STT already completed). STT is shown separately relative to its own start.
 
@@ -234,7 +234,7 @@ On trigger:
 
 ### Method
 
-Real `ModelInterface` (Cerebras `gpt-oss-120b`, temperature 0.1), real Chroma persistent store, real ONNX all-MiniLM-L6-v2 embeddings, `top_k=4`, `max_distance=2.0`, one isolated collection per conversation. For each scripted turn, the script ran the real `build_extraction_prompt(..., structured=True)` and `extract_and_validate(..., enable_semantic_dedupe=True)` and then `MemoryManager.add_fact` / `VectorStore.search_memories`. It invoked extraction after **every** turn to isolate dedupe/retrieval; production's every-other-turn cadence was therefore bypassed in this test and is assessed separately below. Full raw results are in `%TEMP%\audit_memory_results.json`.
+Real `ModelInterface` (cloud LLM `gpt-oss-120b`, temperature 0.1), real Chroma persistent store, real ONNX all-MiniLM-L6-v2 embeddings, `top_k=4`, `max_distance=2.0`, one isolated collection per conversation. For each scripted turn, the script ran the real `build_extraction_prompt(..., structured=True)` and `extract_and_validate(..., enable_semantic_dedupe=True)` and then `MemoryManager.add_fact` / `VectorStore.search_memories`. It invoked extraction after **every** turn to isolate dedupe/retrieval; production's every-other-turn cadence was therefore bypassed in this test and is assessed separately below. Full raw results are in `%TEMP%\audit_memory_results.json`.
 
 ### Five conversations
 

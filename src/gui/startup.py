@@ -14,7 +14,7 @@ from typing import Sequence
 
 KEY_FIELDS: tuple[tuple[str, str], ...] = (
     ("FISH_API_KEY", "Fish Audio (the voice): get a key at https://fish.audio"),
-    ("CEREBRAS_API_KEY", "Cerebras (the brain): get a key at https://cloud.cerebras.ai"),
+    ("GEMINI_API_KEY", "Gemini (the brain): get a key at https://aistudio.google.com/apikey"),
 )
 
 

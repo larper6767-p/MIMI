@@ -1,8 +1,8 @@
-"""Foundation fix 4: Cerebras -> Ollama automatic fallback tests.
+"""Foundation fix 4: Gemini -> Ollama automatic fallback tests.
 
 All providers are fake: no network, no real API key and no Ollama daemon are
 needed.  The tests cover every eligible error class, the no-mid-reply rule,
-cooldowns, actionable neither-available messages, secret redaction, shared
+actionable neither-available messages, secret redaction, shared
 summary/fact-extraction fallback, panel status and doctor provider reporting.
 """
 from __future__ import annotations
@@ -11,7 +11,6 @@ import importlib
 import json
 import logging
 import sys
-import types
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-FAKE_KEY = "csk-test-secret-1234567890"
+FAKE_KEY = "gm-test-secret-1234567890"
 
 
 def _model_module():
@@ -35,7 +34,7 @@ def _model_module():
 
 @pytest.fixture
 def model_env(monkeypatch):
-    monkeypatch.setenv("CEREBRAS_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
     mod = _model_module()
     return mod
 
@@ -87,27 +86,19 @@ def _install_ollama(
     return calls
 
 
-def _cerebras_chunk(text: str, finish=None):
+def _gemini_chunk(text: str, finish=None, usage=None):
     return SimpleNamespace(
-        choices=[SimpleNamespace(
-            delta=SimpleNamespace(content=text),
+        candidates=[SimpleNamespace(
+            content=SimpleNamespace(parts=[
+                SimpleNamespace(text=text, thought=False)]),
             finish_reason=finish,
         )],
-        usage=None,
+        usage_metadata=usage,
+        prompt_feedback=None,
     )
 
 
-def _cerebras_final():
-    return SimpleNamespace(
-        choices=[SimpleNamespace(
-            delta=SimpleNamespace(content=""),
-            finish_reason="stop",
-        )],
-        usage=SimpleNamespace(prompt_tokens=9, completion_tokens=3),
-    )
-
-
-def _install_cerebras(
+def _install_gemini(
     monkeypatch,
     mod,
     *,
@@ -119,8 +110,8 @@ def _install_cerebras(
     calls = []
     state = {"mode": "error" if error is not None or error_factory is not None else "ok"}
 
-    class _Completions:
-        def create(self, **kwargs):
+    class _Models:
+        def generate_content_stream(self, **kwargs):
             calls.append(kwargs)
 
             def gen():
@@ -130,25 +121,29 @@ def _install_cerebras(
                     raise error
                 for i, text in enumerate(reply):
                     if mid_error is not None and i == len(reply) - 1:
-                        yield _cerebras_chunk(text)
+                        yield _gemini_chunk(text)
                         raise mid_error
-                    yield _cerebras_chunk(text)
-                yield _cerebras_final()
+                    yield _gemini_chunk(text)
+                yield _gemini_chunk(
+                    "", finish="STOP",
+                    usage=SimpleNamespace(
+                        prompt_token_count=9,
+                        candidates_token_count=3,
+                        thoughts_token_count=0,
+                    ),
+                )
 
             return gen()
 
-    client = SimpleNamespace(
-        chat=SimpleNamespace(completions=_Completions()),
-    )
-    monkeypatch.setattr(mod, "Cerebras", lambda **kwargs: client)
-    return calls, state
+    client = SimpleNamespace(models=_Models())
+    return calls, state, client
 
 
 def _make_model(mod, **kwargs):
     params = dict(
-        model_name="cerebras-test-model",
-        primary_provider="cerebras",
-        cerebras_model="cerebras-test-model",
+        model_name="gemini-test-model",
+        primary_provider="gemini",
+        gemini_model="gemini-test-model",
         ollama_model="miny:latest",
         fallback_enabled=True,
     )
@@ -184,14 +179,16 @@ class _StatusError(Exception):
         (lambda: ConnectionError("Failed to connect to host"), "could not be reached"),
     ],
 )
-def test_eligible_cerebras_errors_fall_back_to_ollama(
+def test_eligible_gemini_errors_fall_back_to_ollama(
     model_env, monkeypatch, make_error, expected_notice,
 ):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=make_error())
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=make_error())
     ollama_calls = _install_ollama(monkeypatch, mod)
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     assert _collect_text(model) == "local reply"
     assert ollama_calls and ollama_calls[0]["model"] == "miny:latest"
@@ -200,17 +197,19 @@ def test_eligible_cerebras_errors_fall_back_to_ollama(
     assert expected_notice in notices[0]
     status = model.provider_status(probe=True)
     assert status["fallback_active"] is True
-    assert status["cerebras"]["state"] == "cooling"
+    assert status["gemini"]["state"] == "error"
     assert status["ollama"]["status"] == "ok"
     assert notices[0] in status["notice"]
 
 
 def test_ineligible_400_does_not_fall_back(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(400, "Bad Request"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(400, "Bad Request"))
     ollama_calls = _install_ollama(monkeypatch, mod)
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     with pytest.raises(mod.ModelUnavailableError) as exc_info:
         _collect_text(model)
@@ -224,11 +223,13 @@ def test_ineligible_400_does_not_fall_back(model_env, monkeypatch):
 
 def test_no_fallback_mid_reply_after_chunk_emitted(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, reply=("partial reply",),
-                      mid_error=ConnectionError("connection reset"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, reply=("partial reply",),
+        mid_error=ConnectionError("connection reset"))
     ollama_calls = _install_ollama(monkeypatch, mod)
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     emitted = []
     with pytest.raises(mod.ModelUnavailableError) as exc_info:
@@ -241,75 +242,17 @@ def test_no_fallback_mid_reply_after_chunk_emitted(model_env, monkeypatch):
     assert notices == []
 
 
-def test_auth_cooldown_longer_than_transient_and_notice_once(model_env, monkeypatch):
-    mod = model_env
-    calls, state = _install_cerebras(
-        monkeypatch, mod, error=_StatusError(402, "Payment Required"))
-    ollama_calls = _install_ollama(monkeypatch, mod)
-    notices = []
-    now = [1000.0]
-    model = _make_model(
-        mod, notice_callback=notices.append, clock=lambda: now[0],
-    )
-
-    assert _collect_text(model) == "local reply"
-    assert len(calls) == 1
-    assert len(ollama_calls) == 1
-    assert len(notices) == 1
-
-    # Past the transient 60s window but still inside the auth/billing 900s one.
-    now[0] += 120.0
-    assert _collect_text(model) == "local reply"
-    assert len(calls) == 1
-    assert len(ollama_calls) == 2
-    assert len(notices) == 1
-    status = model.provider_status(probe=False)
-    assert 700 < status["cerebras"]["cooldown_remaining_s"] <= 781
-
-    # After the long cooldown expires, Cerebras is retried and can recover.
-    now[0] += 800.0
-    state["mode"] = "ok"
-    assert _collect_text(model) == "cloud reply"
-    assert len(calls) == 2
-    status = model.provider_status(probe=False)
-    assert status["fallback_active"] is False
-    assert status["cerebras"]["state"] == "ready"
-    assert status["cerebras"]["cooldown_remaining_s"] == 0
-
-
-def test_transient_cooldown_retries_after_about_a_minute(model_env, monkeypatch):
-    mod = model_env
-    calls, state = _install_cerebras(
-        monkeypatch, mod, error=_StatusError(429, "Too Many Requests"))
-    _install_ollama(monkeypatch, mod)
-    notices = []
-    now = [500.0]
-    model = _make_model(
-        mod, notice_callback=notices.append, clock=lambda: now[0],
-    )
-    assert _collect_text(model) == "local reply"
-    assert len(calls) == 1
-
-    now[0] += 30.0
-    assert _collect_text(model) == "local reply"
-    assert len(calls) == 1
-
-    now[0] += 31.0
-    state["mode"] = "ok"
-    assert _collect_text(model) == "cloud reply"
-    assert len(calls) == 2
-    assert len(notices) == 1
-
-
 def test_neither_available_explains_both_providers_and_fixes(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(402, "Payment Required"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(402, "Payment Required"))
     _install_ollama(
         monkeypatch, mod,
         list_error=ConnectionError("Failed to connect to Ollama"),
     )
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     with pytest.raises(mod.ModelUnavailableError) as exc_info:
         _collect_text(model)
@@ -328,9 +271,11 @@ def test_neither_available_explains_both_providers_and_fixes(model_env, monkeypa
 
 def test_missing_ollama_model_blocks_fallback_and_explains_pull(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(500, "Server Error"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(500, "Server Error"))
     ollama_calls = _install_ollama(monkeypatch, mod, models=("other:latest",))
-    model = _make_model(mod, ollama_model="miny:latest")
+    model = _make_model(
+        mod, gemini_client=client, ollama_model="miny:latest")
 
     with pytest.raises(mod.ModelUnavailableError) as exc_info:
         _collect_text(model)
@@ -343,9 +288,11 @@ def test_missing_ollama_model_blocks_fallback_and_explains_pull(model_env, monke
 
 def test_fallback_disabled_never_calls_ollama(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(401, "Unauthorized"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(401, "Unauthorized"))
     ollama_calls = _install_ollama(monkeypatch, mod)
-    model = _make_model(mod, fallback_enabled=False)
+    model = _make_model(
+        mod, gemini_client=client, fallback_enabled=False)
 
     with pytest.raises(mod.ModelUnavailableError) as exc_info:
         _collect_text(model)
@@ -369,10 +316,9 @@ def test_primary_ollama_failure_is_actionable_and_never_canned(model_env, monkey
     assert "brain glitched" not in msg.lower()
 
 
-def test_missing_cerebras_key_falls_back_with_clear_notice(model_env, monkeypatch):
+def test_missing_gemini_key_falls_back_with_clear_notice(model_env, monkeypatch):
     mod = model_env
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
-    _install_cerebras(monkeypatch, mod, error=AssertionError("should not be called"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     ollama_calls = _install_ollama(monkeypatch, mod)
     notices = []
     model = _make_model(mod, notice_callback=notices.append)
@@ -380,15 +326,15 @@ def test_missing_cerebras_key_falls_back_with_clear_notice(model_env, monkeypatc
     assert _collect_text(model, [{"role": "user", "content": "hi"}]) == "local reply"
     assert ollama_calls
     assert len(notices) == 1
-    assert "API key is missing" in notices[0]
+    assert "API key" in notices[0]
     assert "using local model miny:latest" in notices[0]
 
 
 def test_api_key_never_logged_or_displayed(model_env, monkeypatch, caplog):
     mod = model_env
-    secret = "csk-very-secret-value-987654321"
-    monkeypatch.setenv("CEREBRAS_API_KEY", secret)
-    _install_cerebras(
+    secret = "gm-very-secret-value-987654321"
+    monkeypatch.setenv("GEMINI_API_KEY", secret)
+    _calls, _state, client = _install_gemini(
         monkeypatch, mod,
         error=RuntimeError(
             f"HTTP 402 Payment Required Authorization: Bearer {secret} key={secret}"),
@@ -396,7 +342,8 @@ def test_api_key_never_logged_or_displayed(model_env, monkeypatch, caplog):
     _install_ollama(monkeypatch, mod)
     notices = []
     caplog.set_level(logging.DEBUG)
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     assert _collect_text(model) == "local reply"
     assert notices
@@ -411,11 +358,13 @@ def test_api_key_never_logged_or_displayed(model_env, monkeypatch, caplog):
 
 def test_summarize_uses_same_fallback_path(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(402, "Payment Required"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(402, "Payment Required"))
     ollama_calls = _install_ollama(
         monkeypatch, mod, reply=("- User likes green tea",))
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     summary = model.summarize(
         [{"role": "user", "content": "I like green tea"}], "Evelyn")
@@ -426,13 +375,15 @@ def test_summarize_uses_same_fallback_path(model_env, monkeypatch):
 
 def test_fact_extraction_uses_same_fallback_path(model_env, monkeypatch):
     mod = model_env
-    _install_cerebras(monkeypatch, mod, error=_StatusError(402, "Payment Required"))
+    _calls, _state, client = _install_gemini(
+        monkeypatch, mod, error=_StatusError(402, "Payment Required"))
     ollama_calls = _install_ollama(
         monkeypatch, mod,
         reply=('{"facts": ["User likes drinking green tea every morning."]}',),
     )
     notices = []
-    model = _make_model(mod, notice_callback=notices.append)
+    model = _make_model(
+        mod, gemini_client=client, notice_callback=notices.append)
 
     from she import VoiceCompanion
 
@@ -480,7 +431,7 @@ def test_provider_settings_schema_and_panel_status_fields(model_env, tmp_path):
 
     schema = load_schema()
     by_id = {s["id"]: s for s in schema["settings"]}
-    assert by_id["brain.primary_provider"]["default"] == "cerebras"
+    assert by_id["brain.primary_provider"]["default"] == "gemini"
     assert by_id["brain.primary_provider"]["storage"]["path"] == "llm_primary_provider"
     assert by_id["brain.fallback_enabled"]["type"] == "toggle"
     assert by_id["brain.fallback_enabled"]["default"] is True
@@ -494,7 +445,7 @@ def test_provider_settings_schema_and_panel_status_fields(model_env, tmp_path):
     (tmp_path / "config" / "personality.json").write_text(
         json.dumps({
             "name": "Test",
-            "llm_primary_provider": "cerebras",
+            "llm_primary_provider": "gemini",
             "llm_fallback_enabled": True,
             "local_model": "miny:latest",
         }),
@@ -502,8 +453,8 @@ def test_provider_settings_schema_and_panel_status_fields(model_env, tmp_path):
     )
     status = _default_status(tmp_path)
     brain = status["brain"]
-    assert brain["primary"] == "cerebras"
-    assert "cerebras" in brain and "ollama" in brain
+    assert brain["primary"] == "gemini"
+    assert "gemini" in brain and "ollama" in brain
     assert brain["ollama"]["model"] == "miny:latest"
     assert FAKE_KEY not in json.dumps(status)
 
@@ -524,16 +475,16 @@ def test_doctor_reports_ollama_model_presence():
     assert "ollama pull absent:latest" in missing.detail
 
 
-def test_doctor_cerebras_reports_402_without_key():
+def test_doctor_gemini_reports_402_without_key():
     import doctor
 
-    key = "csk-doctor-secret-123456789"
+    key = "gm-doctor-secret-123456789"
 
     def post(url, payload, headers, timeout):
         raise urllib.error.HTTPError(
             url, 402, "Payment Required", hdrs=None, fp=None)
 
-    check = doctor.check_cerebras(key, "gpt-oss-120b", post=post)
+    check = doctor.check_gemini(key, "gemini-3.5-flash", post=post)
     assert check.status == doctor.FAIL
     assert "402" in check.detail
     assert "Payment Required" in check.detail
@@ -542,7 +493,7 @@ def test_doctor_cerebras_reports_402_without_key():
     def post_body(url, payload, headers, timeout):
         return 402, f'{{"error": "bad key {key}"}}'.encode()
 
-    check2 = doctor.check_cerebras(key, "gpt-oss-120b", post=post_body)
+    check2 = doctor.check_gemini(key, "gemini-3.5-flash", post=post_body)
     assert "402" in check2.detail
     assert key not in check2.detail
     assert "[redacted]" in check2.detail

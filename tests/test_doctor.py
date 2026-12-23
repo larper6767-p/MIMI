@@ -30,7 +30,7 @@ def _wav_bytes(seconds: float = 0.25, rate: int = 16000) -> bytes:
 class TestEnvAndVoice:
     def test_env_keys_ok(self):
         checks = doctor.check_env_keys({
-            "FISH_API_KEY": "sk-fish-123", "CEREBRAS_API_KEY": "csk-123"})
+            "FISH_API_KEY": "sk-fish-123", "GEMINI_API_KEY": "gm-123"})
         assert [c.status for c in checks] == [doctor.OK, doctor.OK]
 
     def test_env_keys_placeholder_is_red(self):
@@ -38,7 +38,7 @@ class TestEnvAndVoice:
         assert checks[0].status == doctor.FAIL
         assert checks[0].required
 
-    def test_cerebras_missing_is_only_a_warning(self):
+    def test_gemini_missing_is_only_a_warning(self):
         checks = doctor.check_env_keys({"FISH_API_KEY": "sk-fish-123"})
         assert checks[1].status == doctor.WARN
         assert not checks[1].required
@@ -119,26 +119,26 @@ class TestNetworkProbes:
         assert check.status == doctor.WARN
         assert not check.required
 
-    def test_cerebras_ok(self):
+    def test_gemini_ok(self):
         seen = {}
 
         def post(url, payload, headers, timeout):
             seen.update(url=url, payload=payload, headers=headers)
             return 200, b"{}"
 
-        check = doctor.check_cerebras("csk", "gpt-oss-120b", post=post)
+        check = doctor.check_gemini("gm-key", "gemini-3.5-flash", post=post)
         assert check.status == doctor.OK
-        assert seen["headers"]["Authorization"] == "Bearer csk"
-        assert seen["payload"]["max_tokens"] == 1
+        assert seen["headers"]["x-goog-api-key"] == "gm-key"
+        assert seen["payload"]["generationConfig"]["maxOutputTokens"] == 1
 
-    def test_cerebras_http_error_is_red(self):
-        check = doctor.check_cerebras(
-            "csk", "m", post=lambda *a, **k: (500, b"nope"))
+    def test_gemini_http_error_is_red(self):
+        check = doctor.check_gemini(
+            "gm-key", "m", post=lambda *a, **k: (500, b"nope"))
         assert check.status == doctor.FAIL
         assert check.required
 
-    def test_cerebras_without_key_is_skipped(self):
-        assert doctor.check_cerebras("", "m").status == doctor.SKIP
+    def test_gemini_without_key_is_skipped(self):
+        assert doctor.check_gemini("", "m").status == doctor.SKIP
 
 
 class _FakeTts:
@@ -273,7 +273,8 @@ class TestLocalAssets:
     def test_config_ok_and_red(self):
         class Cfg:
             persona = {"name": "Evelyn"}
-            cerebras_model = "gpt-oss-120b"
+            llm_provider = "gemini"
+            gemini_model = "gemini-3.5-flash"
         assert doctor.check_config(factory=lambda: Cfg()).status == doctor.OK
 
         def boom():

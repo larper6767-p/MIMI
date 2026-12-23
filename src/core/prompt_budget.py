@@ -177,12 +177,12 @@ def _section_rows(
 
 
 def effective_budget(cfg: Optional[Mapping[str, Any]] = None,
-                     use_cerebras: bool = True) -> int:
+                     use_cloud: bool = True) -> int:
     """Return the active hard cap in estimated tokens (0 = observe only)."""
     c = cfg if cfg is not None else DEFAULTS
     if not _as_bool(c.get("enabled", True), True):
         return 0
-    key = "max_prompt_tokens" if use_cerebras else "ollama_max_prompt_tokens"
+    key = "max_prompt_tokens" if use_cloud else "ollama_max_prompt_tokens"
     default = int(DEFAULTS[key])
     return _as_int(c.get(key), default, 0, 1_000_000)
 
@@ -303,7 +303,7 @@ def plan_prompt(
     *,
     max_history: int = 30,
     cfg: Optional[Mapping[str, Any]] = None,
-    use_cerebras: bool = True,
+    use_cloud: bool = True,
     sections: Sequence[Tuple[str, str]] = (),
     has_image: bool = False,
 ) -> Tuple[List[Dict[str, Any]], PromptReport]:
@@ -322,7 +322,7 @@ def plan_prompt(
     selected = list(window)
 
     system_tokens = estimate_tokens(system_content)
-    budget = effective_budget(c, use_cerebras)
+    budget = effective_budget(c, use_cloud)
     min_keep = min(
         _as_int(c.get("min_history_messages"),
                 int(DEFAULTS["min_history_messages"]), 1, 200),

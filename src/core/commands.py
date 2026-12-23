@@ -318,7 +318,7 @@ class CommandHandler:
             f"  Tokens: {tokens['prompt']} prompt, {tokens['completion']} completion",
         ]
         
-        backend = "Cerebras" if self.config.use_cerebras else "Ollama"
+        backend = "Gemini" if getattr(self.config, "llm_provider", "gemini") == "gemini" else "Ollama"
         lines.append(f"  Backend: {backend} / {self.model.model_name}")
         
         return CommandResult(

@@ -162,8 +162,8 @@ def test_system_prompt_is_never_truncated():
 
 def test_local_ollama_uses_the_lower_cap():
     cfg = dict(pb.DEFAULTS)
-    assert pb.effective_budget(cfg, use_cerebras=True) == 12000
-    assert pb.effective_budget(cfg, use_cerebras=False) == 1600
+    assert pb.effective_budget(cfg, use_cloud=True) == 12000
+    assert pb.effective_budget(cfg, use_cloud=False) == 1600
 
 
 # ── report / privacy ─────────────────────────────────────────────────────────

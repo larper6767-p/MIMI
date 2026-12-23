@@ -1,4 +1,4 @@
-"""CLI voice companion — mic → Whisper → Cerebras/Ollama → Fish Audio → speakers.
+"""CLI voice companion — mic → Whisper → Gemini/Ollama → Fish Audio → speakers.
 
 Usage:
     python src/she.py
@@ -192,13 +192,12 @@ class VoiceCompanion:
         logger.info("Initialising model interface…")
         llm_provider = getattr(
             config, "llm_provider",
-            getattr(config, "llm_primary_provider",
-                    "cerebras" if config.use_cerebras else "ollama"),
+            getattr(config, "llm_primary_provider", "gemini"),
         )
+        if llm_provider not in ("gemini", "ollama"):
+            llm_provider = "gemini"
         if llm_provider == "gemini":
             model_name = getattr(config, "gemini_model", "gemini-3.5-flash")
-        elif llm_provider == "cerebras":
-            model_name = config.cerebras_model
         else:
             model_name = config.local_model
         # Feature 4: optional model used for image turns (config/vision.yaml).
@@ -210,13 +209,11 @@ class VoiceCompanion:
         self.model = ModelInterface(
             model_name=model_name,
             temperature=config.persona["temperature"],
-            use_cerebras=(llm_provider == "cerebras"),
             max_tokens=config.persona.get("max_tokens", 300),
             repeat_penalty=config.persona.get("repeat_penalty", 1.1),
             stop=config.persona.get("stop", []),
             vision_model=_vision_model,
             primary_provider=llm_provider,
-            cerebras_model=getattr(config, "cerebras_model", "gpt-oss-120b"),
             ollama_model=getattr(config, "local_model", "miny:latest"),
             gemini_model=getattr(config, "gemini_model", "gemini-3.5-flash"),
             gemini_thinking_level=getattr(
@@ -532,11 +529,10 @@ class VoiceCompanion:
         # Model
         cfg_provider = getattr(
             self.config, "llm_provider",
-            getattr(
-                self.config, "llm_primary_provider",
-                "cerebras" if getattr(self.config, "use_cerebras", True) else "ollama",
-            ),
+            getattr(self.config, "llm_primary_provider", "gemini"),
         )
+        if cfg_provider not in ("gemini", "ollama"):
+            cfg_provider = "gemini"
         configure = getattr(self.model, "configure", None)
         if callable(configure):
             configure(
@@ -544,7 +540,6 @@ class VoiceCompanion:
                 fallback_enabled=bool(getattr(
                     self.config, "llm_fallback_enabled", True)),
                 ollama_model=getattr(self.config, "local_model", None),
-                cerebras_model=getattr(self.config, "cerebras_model", None),
                 gemini_model=getattr(self.config, "gemini_model", None),
                 gemini_thinking_level=getattr(
                     self.config, "gemini_thinking_level", None),
@@ -553,9 +548,7 @@ class VoiceCompanion:
         self.model.max_tokens     = p.get("max_tokens", self.model.max_tokens)
         self.model.repeat_penalty = p.get("repeat_penalty", self.model.repeat_penalty)
         new_stop = list(p.get("stop", []))
-        if cfg_provider == "cerebras" and len(new_stop) > 4:
-            new_stop = new_stop[:4]
-        elif cfg_provider == "gemini" and len(new_stop) > 5:
+        if cfg_provider == "gemini" and len(new_stop) > 5:
             new_stop = new_stop[:5]
         self.model.stop = new_stop
         # Speaker
@@ -873,6 +866,19 @@ class VoiceCompanion:
         except Exception as e:
             logger.debug("[aliveness] prompt layer unavailable: %s", e)
 
+        # Voice direction: non-verbal sound-cue sentinels + Fish tag
+        # post-processing.  Empty when config/voice_direction.json disables it.
+        try:
+            from emotion import voice_direction as _vd
+            mood = getattr(self, "mood", None) or getattr(self, "_voice_mood", None)
+            vd_block = _vd.build_prompt_block(mood=mood)
+            if vd_block:
+                block = f"\n\n{vd_block}"
+                text += block
+                self._add_prompt_section("voice_direction", block)
+        except Exception as e:
+            logger.warning("[voice_direction] prompt layer unavailable: %s", e)
+
         return {"role": "system", "content": text}
 
     # ── Prompt assembly + observability (Phase 1) ─────────────────────────────
@@ -923,7 +929,7 @@ class VoiceCompanion:
             getattr(self, "history", []) or [],
             max_history=max_history,
             cfg=cfg,
-            use_cerebras=bool(getattr(self.config, "use_cerebras", True)),
+            use_cloud=(getattr(self.config, "llm_provider", "gemini") == "gemini"),
             sections=sections,
             has_image=has_image,
         )
@@ -1091,6 +1097,7 @@ class VoiceCompanion:
                     parsed_mood, remaining = parse_mood_tag(head)
                     if parsed_mood is not None:
                         mood = parsed_mood
+                        self._voice_mood = mood
                         piece, mood_done = remaining, True
                     elif len(head.lstrip()) > 30:
                         piece, mood_done = head, True
@@ -1114,7 +1121,7 @@ class VoiceCompanion:
                 self._speak_apart(buf, mood)
 
             print()
-            return full.strip(), mood
+            return self._strip_voice_cues(full.strip()), mood
 
         except Exception as e:
             msg = _model_error_text(e)
@@ -1123,12 +1130,21 @@ class VoiceCompanion:
             if partial or full:
                 # A provider failed after reply chunks were emitted.  Never
                 # switch providers or speak a different reply mid-turn.
-                return (full or head).strip(), mood
+                return self._strip_voice_cues((full or head).strip()), mood
             print(f"\n  ({msg})")
             self.speaker.say(msg)
             raise
         finally:
             self._timer_mark(timer, "mark_llm_total")
+
+    @staticmethod
+    def _strip_voice_cues(text: str) -> str:
+        """Remove ``{{fish:...}}`` sentinels from stored/visible reply text."""
+        try:
+            from emotion.voice_direction import strip_sentinels
+            return strip_sentinels(text)
+        except Exception:
+            return text
 
     def _speak_apart(self, text: str, mood: Optional[str] = None) -> None:
         """Features 28/29 (CLI speaking path): say only the voice part.
@@ -1427,10 +1443,10 @@ class VoiceCompanion:
         print(f"   Memory facts: {len(self.memory.get_facts())}")
         print(f"   History: {len(self.history)} messages")
         print(f"   Tokens: {tokens['prompt']} prompt  {tokens['completion']} completion")
-        backend_map = {"gemini": "Gemini", "cerebras": "Cerebras", "ollama": "Ollama"}
+        backend_map = {"gemini": "Gemini", "ollama": "Ollama"}
         backend = backend_map.get(
             getattr(self.config, "llm_provider", ""),
-            "Cerebras" if self.config.use_cerebras else "Ollama",
+            "Gemini",
         )
         print(f"   Backend: {backend} / {self.model.model_name}")
         report = getattr(self, "last_prompt_report", None)

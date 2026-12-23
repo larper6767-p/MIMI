@@ -26,7 +26,7 @@ OUT = Path(__file__).resolve().parent.parent.parent / "diagnose_out.txt"
 
 REQUIRED = [
     "PySide6", "pygame", "numpy", "sounddevice", "keyboard",
-    "cerebras", "ollama", "faster_whisper", "fishaudio",
+    "google.genai", "ollama", "faster_whisper", "fishaudio",
     "live2d", "OpenGL", "dotenv",
 ]
 

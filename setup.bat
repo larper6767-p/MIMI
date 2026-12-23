@@ -74,7 +74,7 @@ echo   Setup complete!
 echo.
 echo   Next steps:
 echo    1. Copy .env.example to .env and add your own API keys
-echo       (Fish Audio + Cerebras), or set them on first launch.
+echo       (Fish Audio + Gemini), or set them on first launch.
 echo    2. Run  run.bat  to start the app.
 echo    3. If anything looks wrong, run  diagnose.bat  and send
 echo       the resulting diagnose_out.txt to the developer.

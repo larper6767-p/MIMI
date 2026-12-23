@@ -32,7 +32,7 @@ window, signal bus, timers, and Live2D/sprite renderer.
                  +------------+-------------+
                               |
                               v
-                     ModelInterface (Gemini / Cerebras / Ollama)
+                     ModelInterface (Gemini / Ollama)
                               |
                     streaming sentence parser
                      (body tags / mood tags)
@@ -104,9 +104,10 @@ and to drive the Live2D viewer.
 |---|---|---|
 | Configuration | `core/config.py` | Validation, hot reload, logging policy, persona + runtime state |
 | Settings panel | `core/settings.py`, `core/atomic.py` | Schema validation, storage resolution, atomic config/.env writers, secret masking |
-| LLM | `core/model.py`, `vision/attach.py` | Gemini/Cerebras/Ollama streaming, turn fallback, stop-sequence limits, vision attachment |
+| LLM | `core/model.py`, `vision/attach.py` | Gemini/Ollama streaming, turn fallback, stop-sequence limits, vision attachment |
 | Speech input | `core/recording.py`, `core/turn_taking.py`, `core/whisper_cache.py` | VAD, endpointing, interrupt monitor, cached Whisper load |
 | Speech output | `core/audio.py` | Fish Audio `s3-pro-free` synthesis, timeout guard, retry, model-keyed cache, ducking, failure callback |
+| Voice direction | `emotion/voice_direction.py`, `config/voice_direction.json` | Sentinel prompt block, `{{fish:...}}` -> `[tag]` TTS conversion, display/history stripping, max-three-per-sentence cap |
 | Conversation memory | `core/memory.py`, `core/memory_hygiene.py`, `core/memory_notes.py` | Facts, summaries, durable filtering, self-note harvesting |
 | Vector memory | `memory/vector_store.py` | ChromaDB adapter, stable IDs, startup sync |
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
@@ -728,8 +729,8 @@ Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
 
 | Failure | Behavior |
 |---|---|
-| Gemini/Cerebras unavailable | Retry transient 429/5xx, then fall back at turn granularity (`gemini -> cerebras -> ollama`, only configured providers); safety-blocked/empty Gemini replies fall back likewise; in-character error if none works |
-| Stop sequences configured | Gemini receives up to five; Cerebras trims to four at INFO; Ollama keeps the list |
+| Gemini unavailable | Retry transient 429/5xx, then fall back at turn granularity (`gemini -> ollama`, only configured providers); safety-blocked/empty Gemini replies fall back likewise; in-character error if none works |
+| Stop sequences configured | Gemini receives up to five; Ollama keeps the list |
 | Whisper cache miss | Download once, then use local cache |
 | TTS timeout | 30 s cap, one retry, then visible display-only note |
 | Prompt over budget | Oldest outgoing history is trimmed; system/persona text is never cut |

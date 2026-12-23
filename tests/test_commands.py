@@ -18,7 +18,7 @@ def mock_config():
     cfg.persona = {"name": "Test", "max_reply_length": 300}
     cfg.apps = {"notepad": "notepad.exe", "calculator": "calc.exe"}
     cfg.sites = {"youtube": "https://youtube.com"}
-    cfg.use_cerebras = True
+    cfg.llm_provider = "gemini"
     return cfg
 
 

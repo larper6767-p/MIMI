@@ -30,9 +30,6 @@ def _sdk_module(name, **attrs):
 
 for _m in ("core", "core.config", "core.model", "core.memory"):
     sys.modules.pop(_m, None)
-_sdk_module("cerebras")
-_sdk_module("cerebras.cloud")
-_sdk_module("cerebras.cloud.sdk", Cerebras=type("Cerebras", (), {}) )
 _sdk_module("ollama", chat=lambda *a, **k: None, list=lambda *a, **k: [])
 _sdk_module("dotenv", load_dotenv=lambda *a, **k: None)
 

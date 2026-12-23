@@ -657,17 +657,14 @@ def _default_status(root: Path) -> dict[str, Any]:
         by_name.get("voice id", {}).get("status", "skip"),
         env_rows.get("FISH_API_KEY", {}).get("status", "skip"),
     )
-    brain_key = env_rows.get("CEREBRAS_API_KEY", {}).get("status", "skip")
+    brain_key = env_rows.get("GEMINI_API_KEY", {}).get("status", "skip")
     primary_provider = str(
         personality.get("llm_primary_provider")
         or personality.get("llm_provider")
-        or ""
+        or "gemini"
     ).strip().lower()
-    if primary_provider not in ("gemini", "cerebras", "ollama"):
-        legacy = personality.get("use_cerebras")
-        primary_provider = (
-            "cerebras" if legacy is not False else "ollama"
-        ) if isinstance(legacy, bool) else "cerebras"
+    if primary_provider not in ("gemini", "ollama"):
+        primary_provider = "gemini"
     fallback_enabled = bool(personality.get("llm_fallback_enabled", True))
     ollama_model = str(
         personality.get("local_model")
@@ -676,7 +673,6 @@ def _default_status(root: Path) -> dict[str, Any]:
     ).strip() or "miny:latest"
     primary_label = {
         "gemini": "Gemini",
-        "cerebras": "Cerebras",
         "ollama": "Ollama local",
     }[primary_provider]
     gemini_key_raw = (os.environ.get("GEMINI_API_KEY") or "").strip()
@@ -691,8 +687,6 @@ def _default_status(root: Path) -> dict[str, Any]:
     )
     if primary_provider == "gemini":
         brain_status = gemini_status
-    elif primary_provider == "cerebras":
-        brain_status = brain_key
     else:
         brain_status = "skip"
     brain = {
@@ -712,20 +706,6 @@ def _default_status(root: Path) -> dict[str, Any]:
             "detail": (
                 "API key present" if gemini_key_ok
                 else "GEMINI_API_KEY is not set"
-            ),
-        },
-        "cerebras": {
-            "provider": "cerebras",
-            "model": str(
-                personality.get("cerebras_model")
-                or os.environ.get("CEREBRAS_MODEL")
-                or "gpt-oss-120b"
-            ),
-            "status": brain_key,
-            "state": "configured" if brain_key == "ok" else "unconfigured",
-            "detail": (
-                "API key present" if brain_key == "ok"
-                else "CEREBRAS_API_KEY is not set"
             ),
         },
         "ollama": {

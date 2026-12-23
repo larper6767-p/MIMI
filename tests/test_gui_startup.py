@@ -19,15 +19,15 @@ def test_missing_keys_are_prompted_and_written(monkeypatch, tmp_path, capsys):
     calls = []
     _fake_dotenv(monkeypatch, calls)
     monkeypatch.delenv("FISH_API_KEY", raising=False)
-    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
-    answers = iter(["fish-key", "cerebras-key"])
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    answers = iter(["fish-key", "gemini-key"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
 
     ensure_env_keys(tmp_path)
 
     assert calls == [
         (str(tmp_path / ".env"), "FISH_API_KEY", "fish-key"),
-        (str(tmp_path / ".env"), "CEREBRAS_API_KEY", "cerebras-key"),
+        (str(tmp_path / ".env"), "GEMINI_API_KEY", "gemini-key"),
     ]
     out = capsys.readouterr().out
     assert "First-time setup" in out
@@ -38,7 +38,7 @@ def test_present_keys_do_not_prompt(monkeypatch, tmp_path):
     calls = []
     _fake_dotenv(monkeypatch, calls)
     monkeypatch.setenv("FISH_API_KEY", "present-fish")
-    monkeypatch.setenv("CEREBRAS_API_KEY", "present-cerebras")
+    monkeypatch.setenv("GEMINI_API_KEY", "present-gemini")
     monkeypatch.setattr(
         "builtins.input",
         lambda _prompt: (_ for _ in ()).throw(AssertionError("must not prompt")),

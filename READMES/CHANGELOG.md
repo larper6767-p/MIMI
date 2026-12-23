@@ -5,14 +5,31 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12 - Voice direction (non-verbal sound cues)
+
+- **Prompt layer** — `config/voice_direction.json` holds the voice description,
+  preferred/avoided cues, expressiveness target, default mood, and per-sentence
+  cap. `emotion.voice_direction.build_prompt_block()` injects the sentinel-only
+  voice-direction rules (paragraphs on placement, frequency, emotion matching,
+  and conflict resolution) into the system prompt once per turn; the current
+  mood fills the `{current_mood}` slot.
+- **Post-processing** — the model emits cues only as `{{fish:<cue>}}` sentinels.
+  Known cues become Fish Audio `[<cue>]` tags in the TTS text only; sentinels
+  and tags are stripped from the bubble, CLI display, history, and memory.
+  Unknown/malformed sentinels are dropped, at most three cues are kept per
+  sentence, and split streamed sentinels are held back by the display filter.
+  `enabled: false` restores the previous prompt/TTS behaviour.
+- Tests cover config validation, prompt substitution, conversion/stripping,
+  the per-sentence cap, streamed display filtering, Speaker wiring, and the
+  real system-prompt section.
+
 ## 2026-12 - Step A1: provider upgrades
 
 Gemini joins the brain, Fish TTS moves to `s3-pro-free`, and live/smoke
 benchmarks cover providers and STT.
 
 - **Gemini brain (`core/model.py`)** — `personality.json` accepts
-  `llm_provider: "gemini" | "cerebras" | "ollama"` (legacy `use_cerebras` still
-  works when absent). `GEMINI_MODEL` overrides the `gemini-3.5-flash` default;
+  `llm_provider: "gemini" | "ollama"`. `GEMINI_MODEL` overrides the `gemini-3.5-flash` default;
   `gemini_thinking_level` defaults to `"low"` (`minimal/low/medium/high`) and is
   sent as `thinking_config.thinking_level` with no `thinking_budget`.
 - Streaming uses `client.models.generate_content_stream`. System messages move
@@ -25,10 +42,9 @@ benchmarks cover providers and STT.
   transient 429/5xx responses.
 - **Turn fallback** — after Gemini auth/payment/permission/rate-limit/server/
   timeout/connection failures, safety-blocked replies, or empty responses, the
-  turn falls back `gemini -> cerebras -> ollama`, skipping unconfigured
-  providers. A provider is never switched mid-reply. Missing `GEMINI_API_KEY`
-  when `llm_provider` is `gemini` logs a clear error and falls back to Cerebras
-  at config load.
+  turn falls back `gemini -> ollama`. A provider is never switched mid-reply.
+  Missing `GEMINI_API_KEY` when `llm_provider` is `gemini` logs a clear error and
+  falls back to Ollama at config load.
 - **Fish TTS** — default and shipped `tts_model` changed to `s3-pro-free`;
   `latency` is not sent and `speed` remains supported by `fish-audio-sdk` 1.3.0.
   The LRU cache key already includes the model, so old `s2.1-pro-free` clips
@@ -721,11 +737,11 @@ pip install openwakeword
 Edit `.env`:
 ```
 FISH_API_KEY=your_fish_audio_key
-CEREBRAS_API_KEY=your_cerebras_key
+GEMINI_API_KEY=your_gemini_key
 ```
 
 - Fish Audio: https://fish.audio/
-- Cerebras: https://cloud.cerebras.ai/
+- Gemini: https://aistudio.google.com/apikey
 
 ### 3 — Customise the character
 
@@ -743,7 +759,7 @@ WIFE/
 │   ├── she.py              CLI companion
 │   └── core/
 │       ├── config.py       Configuration + validation + logging
-│       ├── model.py        Cerebras / Ollama LLM interface
+│       ├── model.py        Gemini / Ollama LLM interface
 │       ├── audio.py        TTS synthesis, caching, ducking
 │       ├── recording.py    VAD recording, interrupt monitor, wake word
 │       └── memory.py       Episodic log, relationship tracker, facts
@@ -777,8 +793,8 @@ WIFE/
   - Uses `openwakeword` if installed, falls back to Whisper keyword matching
 
 ### LLM
-- **Cerebras Cloud** (default) — extremely fast inference, `gpt-oss-120b`
-- **Ollama** fallback — local self-hosted models
+- **Gemini Cloud** (default) - fast cloud inference
+- **Ollama** fallback - local self-hosted models
 - Streaming with incremental TTS — first sentence plays before the rest is generated
 - Context summarisation — old history is compressed to bullet points, not dropped
 - Graceful error messages — API failures return an in-character response
@@ -799,7 +815,7 @@ WIFE/
 ### GUI
 - Animated GIF / PNG character art with automatic fallback
 - Mood crossfade — smooth transition between emotion sprites
-- Typing indicator — pulsing `...` animation while Cerebras generates
+- Typing indicator — pulsing `...` animation while Gemini generates
 - Right-click context menu — volume, speed, reload personality, stats
 - Speech bubble flips — moves below the pet if she's near the top of the screen
 - System tray — show/hide, mute, quit
@@ -896,7 +912,7 @@ Edit the `whisper_*` fields in `src/core/config.py` to change them.
 
 ## Troubleshooting
 
-**`CEREBRAS_API_KEY not found`** — add your key to `.env`
+**`GEMINI_API_KEY not found`** — add your key to `.env`
 
 **`Voice failed`** — check `FISH_API_KEY` in `.env` and your internet connection
 
@@ -909,7 +925,7 @@ import sounddevice as sd; print(sd.query_devices())
 
 **Switching to local Ollama** — in `src/core/config.py`:
 ```python
-self.use_cerebras = False
+self.llm_provider = "ollama"
 self.local_model  = "your-model:latest"
 ```
 Then run `ollama serve` before launching.
@@ -1062,9 +1078,9 @@ indicator: true            # flash a status message + log per capture
 
 ### Model requirement
 Screen vision needs a **multimodal** model. The default backends
-(`cerebras_model` / `local_model` in `src/core/config.py`) are text-only, so set
+(`gemini_model` / `local_model` in `src/core/config.py`) may be text-only, so set
 `vision_model` to a model that accepts images (for example an Ollama vision
-model, or a Cerebras vision model) — otherwise the provider will reject the
+model, or a multimodal Gemini model) — otherwise the provider will reject the
 request and the turn falls back to Marin's usual error message.
 
 ### Notes
@@ -1765,9 +1781,9 @@ phrase in config/verbosity.yaml locks the regression (its absence
 from the loaded config fails a test).
 
 # Feature 26a: brain swap by .env + conversation temperature fix
-(core/config.py CEREBRAS_MODEL override; config/personality.json temperature 1.5 -> 1.0; tests/test_model_choice.py)
+(core/config.py GEMINI_MODEL override; config/personality.json temperature 1.5 -> 1.0; tests/test_model_choice.py)
 
-The A/B that mattered: Cerebras rotated its lineup to only two minds
+The A/B that mattered: the cloud provider rotated its lineup to only two minds
 - gpt-oss-120b (the old default) and qwen-3.8-27b.  Same persona, same
 prompts, same temperature, side by side: gpt-oss performed a REsume of
 Eve ('a carousel of viewings, a couple of high-stakes negotiations')
@@ -1775,7 +1791,7 @@ while qwen answered like a PERSON ('Did you check for whiplash? ... I
 sold nothing today ... you look like you need someone to be a little
 useless for once.').  Aliveness lives in the model, so:
 
-* CEREBRAS_MODEL=qwen-3.8-27b is now set in .env (her live brain).
+* The live `.env` model is qwen-3.8-27b (her brain at the time).
 * Flip that one line to gpt-oss-120b + restart to compare ears-on.
 * Temperature dropped from 1.5 to 1.0: 1.5 was cooking the 120B into
   wobble; 1.0 is the sweet spot for both.
@@ -2000,9 +2016,8 @@ are feature-owned and the persona file was not touched.
   noise).  `EVELYN_LOG_LEVEL=DEBUG` restores verbose logging;
   `EVELYN_LOG_MAX_MB` and `EVELYN_LOG_BACKUPS` override the bounds.
   Noisy client libraries go to WARNING in normal mode.
-- Cerebras: the card's five stop sequences are expected to exceed the
-  provider cap.  `core.model.cap_stop_sequences` trims/dedupes to four
-  once, logs the trim at INFO, and no longer warns every launch.
+- Stop sequences: `core.model.cap_stop_sequences` trims/dedupes to the
+  provider cap once and no longer warns every launch.
 - Whisper: `core.whisper_cache.load_cached` tries `local_files_only=True`
   first, so warm starts skip the HuggingFace revision check; a true
   cache miss falls back to the normal download.  Startup logs whether

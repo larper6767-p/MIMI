@@ -1,0 +1,33 @@
+{
+  "_comment": "Voice direction (non-verbal sound cues) prompt block + sentinel post-processing.  The model writes {{fish:<cue>}} sentinels; the post-processor converts known cues to Fish Audio [<cue>] tags for TTS only, strips them from the visible text, drops unknown cues, and caps cues per sentence.  Set enabled:false to turn the whole feature off.",
+
+  "enabled": true,
+  "voice_description": "a warm, clear, conversational young woman's voice; calm, friendly, and lightly expressive",
+  "preferred_tags": [
+    "chuckling",
+    "sighing",
+    "soft tone",
+    "whispering",
+    "happy",
+    "curious",
+    "relaxed",
+    "grateful",
+    "embarrassed",
+    "surprised",
+    "emphasis"
+  ],
+  "avoid_tags": [
+    "screaming",
+    "shouting",
+    "crying loudly",
+    "sobbing",
+    "hysterical",
+    "angry",
+    "disgusted",
+    "contemptuous",
+    "aroused"
+  ],
+  "expressiveness_percent": 15,
+  "default_mood": "relaxed",
+  "max_cues_per_sentence": 3
+}
