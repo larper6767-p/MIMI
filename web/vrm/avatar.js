@@ -88,6 +88,18 @@ let handPoseTarget = {};
 // Bones the hand-pose layer has ever driven: they must be reset to rest each
 // frame even after the target drops them (otherwise a cleared pose sticks).
 const handPoseManaged = new Set();
+
+// Step 17: pose timeline layer.  Keys arrive already expanded by Python's
+// body-spec engine into relative bone degrees plus expressions/gaze.  The
+// browser only interpolates, rate-limits and fades, so the Studio and the pet
+// share the same numeric pose definition.
+let poseLayer = null;
+let poseManaged = new Set();
+let poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+let poseWeight = 0;
+let poseLastDegrees = null;
+const POSE_GAZE_SCALE_RAD = THREE.MathUtils.degToRad(30);
+
 let activeClipName = '';
 let clipFadeTimer = 0;
 const clipAnimations = new Map();
@@ -1830,6 +1842,7 @@ function resetIntentBonesToRest() {
     ...Object.keys(restPose),
     ...Object.keys(intentPose.bones),
     ...handPoseManaged,
+    ...poseManaged,
   ]);
   for (const boneName of names) {
     const node = vrm.humanoid.getNormalizedBoneNode(boneName);
@@ -1890,12 +1903,286 @@ function applyHandPose() {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
       if (!node) continue;
       if (activeClipTrackNodes && activeClipTrackNodes.has(node.name)) continue;
-      intentEuler.set(offset.x || 0, offset.y || 0, offset.z || 0, 'XYZ');
+      let blend = 1;
+      if (poseManaged.has(boneName)) {
+        blend = Math.max(0, 1 - poseWeight);
+        if (blend <= 0) continue;
+      }
+      intentEuler.set(
+        (offset.x || 0) * blend,
+        (offset.y || 0) * blend,
+        (offset.z || 0) * blend,
+        'XYZ',
+      );
       intentQuat.setFromEuler(intentEuler);
       node.quaternion.multiply(intentQuat);
     } catch (err) {
       // silent; already warned on first apply
     }
+  }
+}
+
+function easePose(name, u) {
+  u = Math.max(0, Math.min(1, u));
+  if (name === 'step') return u < 1 ? 0 : 1;
+  if (name === 'ease_in') return u * u;
+  if (name === 'ease_out') return 1 - (1 - u) * (1 - u);
+  if (name === 'smooth') return u * u * (3 - 2 * u);
+  return u;
+}
+
+function normalizePoseKeys(keys) {
+  const out = [];
+  for (const key of Array.isArray(keys) ? keys : []) {
+    if (!key || typeof key !== 'object') continue;
+    const t = Number(key.t);
+    if (!Number.isFinite(t) || t < 0) continue;
+    const bones = {};
+    for (const [bone, axes] of Object.entries(key.bones || {})) {
+      if (!axes || typeof axes !== 'object') continue;
+      const copy = {};
+      for (const axis of ['x', 'y', 'z']) {
+        const value = Number(axes[axis]);
+        if (Number.isFinite(value)) copy[axis] = value;
+      }
+      bones[bone] = copy;
+    }
+    const expressions = {};
+    for (const [name, raw] of Object.entries(key.expressions || {})) {
+      const weight = Number(raw);
+      if (Number.isFinite(weight)) {
+        expressions[name] = Math.max(0, Math.min(1, weight));
+      }
+    }
+    const gaze = { yaw: 0, pitch: 0 };
+    for (const axis of ['yaw', 'pitch']) {
+      const value = Number((key.gaze || {})[axis]);
+      if (Number.isFinite(value)) gaze[axis] = Math.max(-1, Math.min(1, value));
+    }
+    out.push({
+      t,
+      ease: ['linear', 'smooth', 'ease_in', 'ease_out', 'step'].includes(key.ease)
+        ? key.ease
+        : 'smooth',
+      bones,
+      expressions,
+      gaze,
+    });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out;
+}
+
+function samplePoseKeys(keys, t) {
+  if (!keys.length) return { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+  if (t <= keys[0].t) {
+    return {
+      bones: keys[0].bones,
+      expressions: keys[0].expressions,
+      gaze: keys[0].gaze,
+    };
+  }
+  const last = keys[keys.length - 1];
+  if (t >= last.t) {
+    return { bones: last.bones, expressions: last.expressions, gaze: last.gaze };
+  }
+  let index = 0;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (keys[i].t <= t && t <= keys[i + 1].t) {
+      index = i;
+      break;
+    }
+  }
+  const a = keys[index];
+  const b = keys[index + 1];
+  const span = b.t - a.t || 1;
+  const u = easePose(b.ease, (t - a.t) / span);
+  const bones = {};
+  const boneNames = new Set([...Object.keys(a.bones), ...Object.keys(b.bones)]);
+  for (const bone of boneNames) {
+    const from = a.bones[bone] || { x: 0, y: 0, z: 0 };
+    const to = b.bones[bone] || { x: 0, y: 0, z: 0 };
+    const axes = {};
+    for (const axis of ['x', 'y', 'z']) {
+      const left = Number(from[axis] || 0);
+      const right = Number(to[axis] || 0);
+      axes[axis] = left + (right - left) * u;
+    }
+    bones[bone] = axes;
+  }
+  const expressions = {};
+  for (const name of new Set([
+    ...Object.keys(a.expressions),
+    ...Object.keys(b.expressions),
+  ])) {
+    const left = Number(a.expressions[name] || 0);
+    const right = Number(b.expressions[name] || 0);
+    expressions[name] = left + (right - left) * u;
+  }
+  return {
+    bones,
+    expressions,
+    gaze: {
+      yaw: a.gaze.yaw + (b.gaze.yaw - a.gaze.yaw) * u,
+      pitch: a.gaze.pitch + (b.gaze.pitch - a.gaze.pitch) * u,
+    },
+  };
+}
+
+function playPoseTimeline(command) {
+  const keys = normalizePoseKeys(command.keys);
+  if (!keys.length) {
+    stopPose(true);
+    return;
+  }
+  const loopsRaw = Number(command.loops ?? 1);
+  const loops = Number.isFinite(loopsRaw) && loopsRaw > 0 ? loopsRaw : 1;
+  const fadeInMs = Math.max(0, Number(command.fade_in_ms ?? 250));
+  const fadeOutMs = Math.max(0, Number(command.fade_out_ms ?? 250));
+  poseLayer = {
+    name: String(command.name || ''),
+    keys,
+    duration: keys[keys.length - 1].t,
+    elapsed: 0,
+    loops,
+    speed: Math.max(0.05, Number(command.speed ?? 1)),
+    maxSpeed: Math.max(1, Number(command.max_speed ?? 540)),
+    fadeInMs,
+    fadeOutMs,
+    target: 1,
+  };
+  poseManaged = new Set(poseManaged);
+  for (const key of keys) {
+    for (const bone of Object.keys(key.bones)) poseManaged.add(bone);
+  }
+  poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+  poseLastDegrees = null;
+  poseWeight = fadeInMs > 0 ? 0 : 1;
+  sendEvent('pose_started', { name: poseLayer.name, duration: poseLayer.duration });
+}
+
+function stopPose(immediate = false) {
+  if (!poseLayer) {
+    poseWeight = 0;
+    return;
+  }
+  if (immediate) {
+    poseLayer = null;
+    poseWeight = 0;
+    poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+    poseLastDegrees = null;
+    sendEvent('pose_stopped', {});
+    return;
+  }
+  poseLayer.target = 0;
+  if (!poseLayer.fadeOutMs) {
+    poseLayer = null;
+    poseWeight = 0;
+    poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+    poseLastDegrees = null;
+    sendEvent('pose_stopped', {});
+  }
+}
+
+function limitPoseStep(previous, next, dt, maxSpeedDegS) {
+  if (!previous || dt <= 0) return next;
+  const limit = maxSpeedDegS * dt;
+  let largest = 0;
+  for (const [bone, axes] of Object.entries(next)) {
+    const before = previous[bone] || {};
+    for (const axis of ['x', 'y', 'z']) {
+      largest = Math.max(
+        largest,
+        Math.abs(Number(axes[axis] || 0) - Number(before[axis] || 0)),
+      );
+    }
+  }
+  if (largest <= limit || largest === 0) return next;
+  const scale = limit / largest;
+  const out = {};
+  for (const [bone, axes] of Object.entries(next)) {
+    const before = previous[bone] || {};
+    out[bone] = {};
+    for (const axis of ['x', 'y', 'z']) {
+      const a = Number(before[axis] || 0);
+      out[bone][axis] = a + (Number(axes[axis] || 0) - a) * scale;
+    }
+  }
+  return out;
+}
+
+function updatePoseLayer(dt) {
+  if (!poseLayer) return;
+  const layer = poseLayer;
+  layer.elapsed += Math.max(0, dt) * layer.speed;
+  if (layer.duration > 0 && layer.elapsed > layer.duration) {
+    if (layer.loops === Infinity || layer.loops > 1) {
+      if (Number.isFinite(layer.loops)) layer.loops -= 1;
+      layer.elapsed %= layer.duration;
+    } else {
+      layer.elapsed = layer.duration;
+      layer.target = 0;
+    }
+  }
+  const sample = samplePoseKeys(layer.keys, layer.elapsed);
+  sample.bones = limitPoseStep(
+    poseLastDegrees, sample.bones, Math.max(0, dt), layer.maxSpeed,
+  );
+  poseLastDegrees = sample.bones;
+  poseCurrent = sample;
+
+  const tau = (layer.target > poseWeight ? layer.fadeInMs : layer.fadeOutMs) / 1000;
+  if (tau <= 0) {
+    poseWeight = layer.target;
+  } else {
+    const alpha = 1 - Math.exp(-Math.max(0, dt) / tau);
+    poseWeight += (layer.target - poseWeight) * alpha;
+  }
+  if (layer.target === 0 && poseWeight <= 0.002) {
+    poseLayer = null;
+    poseWeight = 0;
+    poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+    poseLastDegrees = null;
+    sendEvent('pose_stopped', {});
+  }
+}
+
+function applyPoseLayer(dt) {
+  if (!vrm || !vrm.humanoid || !poseLayer) return;
+  updatePoseLayer(dt);
+  if (!poseLayer || poseWeight <= 0) return;
+  for (const [boneName, degrees] of Object.entries(poseCurrent.bones)) {
+    try {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+      const scale = poseWeight * Math.PI / 180;
+      node.rotation.x += Number(degrees.x || 0) * scale;
+      node.rotation.y += Number(degrees.y || 0) * scale;
+      node.rotation.z += Number(degrees.z || 0) * scale;
+      node.rotation.order = 'XYZ';
+    } catch (err) {
+      // silent; a missing bone is already reported by the spec tests
+    }
+  }
+}
+
+function applyPoseOverrides() {
+  if (!poseLayer || poseWeight <= 0 || !vrm) return;
+  const manager = vrm.expressionManager;
+  if (manager) {
+    for (const [name, weight] of Object.entries(poseCurrent.expressions)) {
+      const current = Number(manager.getValue(name) || 0);
+      manager.setValue(name, Math.max(0, Math.min(1, current + weight * poseWeight)));
+    }
+  }
+  if (vrm.lookAt) {
+    const toRad = POSE_GAZE_SCALE_RAD * poseWeight;
+    const yaw = Number(vrm.lookAt.yaw || 0) * (1 - poseWeight)
+      + poseCurrent.gaze.yaw * toRad;
+    const pitch = Number(vrm.lookAt.pitch || 0) * (1 - poseWeight)
+      + poseCurrent.gaze.pitch * toRad;
+    vrm.lookAt.yaw = yaw;
+    vrm.lookAt.pitch = pitch;
   }
 }
 
@@ -1908,13 +2195,14 @@ function clipTrackNodeNames(clip) {
   return names;
 }
 
-function applyPoseFrame() {
+function applyPoseFrame(dt) {
   if (!vrm || !vrm.humanoid) return;
 
   const names = new Set([
     ...Object.keys(restPose),
     ...Object.keys(intentPose.bones),
     ...handPoseManaged,
+    ...poseManaged,
   ]);
   for (const boneName of names) {
     try {
@@ -1931,7 +2219,9 @@ function applyPoseFrame() {
     }
   }
   applyHandPose();
+  applyPoseLayer(dt);
   applyLookAtAndExpressions(true);
+  applyPoseOverrides();
 }
 
 function applyAnimatedFrame(dt) {
@@ -1942,6 +2232,8 @@ function applyAnimatedFrame(dt) {
   if (animationMixer) animationMixer.update(dt);
   applyIntentAdditive();
   applyHandPose();
+  applyPoseLayer(dt);
+  applyPoseOverrides();
 }
 
 function headAnglesRelativeToChest() {
@@ -2263,6 +2555,12 @@ function handleCommand(raw) {
     case 'stop_clip':
       stopClip();
       break;
+    case 'play_pose_timeline':
+      playPoseTimeline(command);
+      break;
+    case 'stop_pose':
+      stopPose(Boolean(command.immediate));
+      break;
     case 'set_perf':
       perfEnabled = Boolean(command.enabled);
       perfWindow = emptyPerfWindow();
@@ -2299,7 +2597,7 @@ function animate(now) {
   stepViewTween(now);
   const poseStart = perfEnabled ? performance.now() : 0;
   if (activeClipAction) applyAnimatedFrame(dt);
-  else applyPoseFrame();
+  else applyPoseFrame(dt);
   clampHeadRelativeToChest();
   clampArmJoints();
   const poseEnd = perfEnabled ? performance.now() : 0;
@@ -2348,6 +2646,15 @@ window.vrmModelBoundsCached = () => modelBoundsCache.clone();
 window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
 window.vrmSetView = setView;
 window.vrmViewState = viewState;
+window.vrmPlayPoseTimeline = playPoseTimeline;
+window.vrmStopPose = stopPose;
+window.vrmPoseState = () => ({
+  active: Boolean(poseLayer),
+  weight: poseWeight,
+  elapsed: poseLayer ? poseLayer.elapsed : 0,
+  name: poseLayer ? poseLayer.name : '',
+  bones: poseManaged.size,
+});
 window.vrmCapabilities = () => {
   if (!vrm) return null;
   const capabilities = modelCapabilities(vrm);

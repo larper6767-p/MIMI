@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "name": "Idle sway",
+  "tags": [
+    "idle",
+    "sway",
+    "rest"
+  ],
+  "description": "A slow, gentle weight shift and breathing motion.",
+  "when_to_use": "Use as a low-energy ambient loop when she is standing and waiting.",
+  "duration": 6.0,
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Sway left",
+        "tags": [
+          "idle"
+        ],
+        "description": "Weight on the left leg.",
+        "when_to_use": "Ambient loop.",
+        "joints": {
+          "hips.shift": 5.0,
+          "spine.bend": 3.0,
+          "chest.bend": -2.0,
+          "head.roll": 3.0,
+          "leftArm.raise": 2.0,
+          "rightArm.raise": 2.0,
+          "leftForearm.bend": 10.0,
+          "rightForearm.bend": 12.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Sway right",
+        "tags": [
+          "idle"
+        ],
+        "description": "Weight on the right leg.",
+        "when_to_use": "Ambient loop.",
+        "joints": {
+          "hips.shift": -5.0,
+          "spine.bend": -3.0,
+          "chest.bend": 2.0,
+          "head.roll": -3.0,
+          "leftArm.raise": 2.0,
+          "rightArm.raise": 2.0,
+          "leftForearm.bend": 12.0,
+          "rightForearm.bend": 10.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 6.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Sway left",
+        "tags": [
+          "idle"
+        ],
+        "description": "Weight on the left leg.",
+        "when_to_use": "Ambient loop.",
+        "joints": {
+          "hips.shift": 5.0,
+          "spine.bend": 3.0,
+          "chest.bend": -2.0,
+          "head.roll": 3.0,
+          "leftArm.raise": 2.0,
+          "rightArm.raise": 2.0,
+          "leftForearm.bend": 10.0,
+          "rightForearm.bend": 12.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

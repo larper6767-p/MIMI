@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Listen",
+  "tags": [
+    "listen",
+    "attentive",
+    "waiting"
+  ],
+  "description": "Head tilted toward the speaker, shoulders relaxed, hands quiet.",
+  "when_to_use": "Use when the user is talking and she is not about to interrupt.",
+  "joints": {
+    "head.yaw": -12.0,
+    "head.roll": 11.0,
+    "head.pitch": 3.0,
+    "neck.yaw": -5.0,
+    "chest.twist": -6.0,
+    "hips.shift": -4.0,
+    "leftArm.raise": 4.0,
+    "leftArm.forward": 6.0,
+    "leftForearm.bend": 18.0,
+    "rightArm.raise": 4.0,
+    "rightArm.forward": 6.0,
+    "rightForearm.bend": 18.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "relaxed"
+  },
+  "expressions": {
+    "relaxed": 0.35
+  },
+  "gaze": {
+    "yaw": -0.25,
+    "pitch": 0.05
+  }
+}

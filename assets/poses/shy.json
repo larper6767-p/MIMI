@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "Shy",
+  "tags": [
+    "shy",
+    "embarrassed",
+    "bashful"
+  ],
+  "description": "Chin down, shoulders slightly in, hands held in front of the chest.",
+  "when_to_use": "Use after a compliment, an awkward admission, or when she is flustered.",
+  "joints": {
+    "head.pitch": -13.0,
+    "head.roll": 9.0,
+    "head.yaw": 7.0,
+    "neck.pitch": -5.0,
+    "chest.lean": 7.0,
+    "chest.twist": 5.0,
+    "spine.lean": 4.0,
+    "leftArm.raise": 18.0,
+    "leftArm.forward": 52.0,
+    "leftForearm.bend": 92.0,
+    "leftWrist.bend": -8.0,
+    "rightArm.raise": 18.0,
+    "rightArm.forward": 52.0,
+    "rightForearm.bend": 92.0,
+    "rightWrist.bend": 8.0,
+    "leftShoulder.raise": 4.0,
+    "rightShoulder.raise": 4.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "relaxed"
+  },
+  "expressions": {
+    "happy": 0.35,
+    "relaxed": 0.3
+  },
+  "gaze": {
+    "yaw": 0.15,
+    "pitch": -0.35
+  }
+}
