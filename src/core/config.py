@@ -574,15 +574,25 @@ class Config:
         except (FileNotFoundError, json.JSONDecodeError):
             return []
 
-    def save_memory(self, facts: List[str]) -> None:
-        """Save memory facts to disk (dedup, cap at 100)."""
+    def save_memory(self, facts: List[str]) -> bool:
+        """Save memory facts atomically (dedup, cap at 100).
+
+        Returns False when the write failed so callers can retry or queue the
+        data instead of assuming it reached disk.
+        """
         unique = list(dict.fromkeys(facts))
         if len(unique) > 100:
             logger.warning(f"Memory has {len(unique)} facts, keeping most recent 100")
             unique = unique[-100:]
-        with open(self.memory_file, "w", encoding="utf-8") as f:
-            json.dump(unique, f, indent=2, ensure_ascii=False)
+        try:
+            from core.atomic import atomic_write_json
+            atomic_write_json(self.memory_file, unique)
+        except Exception as exc:                       # noqa: BLE001
+            logger.warning("Could not save memory facts: %s", exc,
+                           exc_info=True)
+            return False
         logger.info(f"Saved {len(unique)} memory facts")
+        return True
 
     # ── Private ───────────────────────────────────────────────────────────────
 

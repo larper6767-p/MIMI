@@ -390,7 +390,11 @@ class VoiceCompanion:
             cfg = _alive.load_config(getattr(
                 self.config, "aliveness_file", None))
             keep = int(cfg.get("restart_history") or 0)
-        except Exception:
+        except Exception as e:
+            self._report_persistence(
+                "restart_history_config",
+                f"Could not read restart-continuity settings: {e}",
+                exc_info=True)
             return 0
         if keep <= 0:
             return 0
@@ -409,8 +413,28 @@ class VoiceCompanion:
                     "(capped at %d)", len(replay), ceiling)
             return len(replay)
         except Exception as e:
-            logger.debug(f"Restart continuity skipped: {e}")
+            self._report_persistence(
+                "restart_history_replay",
+                f"Could not restore today's conversation after restart: {e}",
+                exc_info=True)
             return 0
+
+    def _persist_warner(self, key: str) -> RateLimitedWarner:
+        cache = getattr(self, "_persist_warners", None)
+        if cache is None:
+            cache = {}
+            self._persist_warners = cache
+        warner = cache.get(key)
+        if warner is None:
+            warner = RateLimitedWarner(f"she.persistence.{key}", logger)
+            cache[key] = warner
+        return warner
+
+    def _report_persistence(self, key: str, message: str, *,
+                            exc_info: bool = False) -> None:
+        """Warn once per cooldown and surface the failure to the user once."""
+        if self._persist_warner(key).warn(message, exc_info=exc_info):
+            self._notify_user(message)
 
     def _notify_user(self, message: str) -> None:
         """Show a degraded-feature warning in the terminal (CLI path)."""
@@ -470,10 +494,29 @@ class VoiceCompanion:
             added += 1
         if added:
             self._notes_count += added
-            self.config.save_memory(self.memory.get_facts())
+            saved = self.config.save_memory(self.memory.get_facts())
+            if saved is False:
+                self._pending_memory_save = list(self.memory.get_facts())
+                self._report_persistence(
+                    "self_notes_save",
+                    "Could not save her self-written memory notes; they are "
+                    "kept for this session and will be retried.")
+            else:
+                self._pending_memory_save = None
             logger.info("Self-note: stored %d fact(s) she chose to keep "
                         "(%d/%d today)", added, self._notes_count, cap)
         return added
+
+    def _flush_pending_memory_save(self) -> bool:
+        """Retry a queued memory save after a transient disk failure."""
+        pending = getattr(self, "_pending_memory_save", None)
+        if not pending:
+            return True
+        saved = self.config.save_memory(pending)
+        if saved is False:
+            return False
+        self._pending_memory_save = None
+        return True
 
     def _summarize_session(self) -> None:
         """Write a fresh Evelyn summary when the app closes.
@@ -489,7 +532,11 @@ class VoiceCompanion:
                 self.config, "aliveness_file", None))
             if not cfg.get("daily_summary"):
                 return
-        except Exception:
+        except Exception as e:
+            self._report_persistence(
+                "daily_summary_config",
+                f"Could not read daily-summary settings: {e}",
+                exc_info=True)
             return
         try:
             messages = list(getattr(self, "history", []) or [])
@@ -501,10 +548,18 @@ class VoiceCompanion:
                 messages[-40:], self.config.persona["name"])
             if summary:
                 today = datetime.date.today().isoformat()
-                self.memory.save_summary(today, summary)
-                logger.info("Session summary saved for %s", today)
+                if self.memory.save_summary(today, summary) is False:
+                    self._report_persistence(
+                        "daily_summary_save",
+                        "Could not save today's summary; it is queued and "
+                        "will be retried on the next write.")
+                else:
+                    logger.info("Session summary saved for %s", today)
         except Exception as e:
-            logger.debug("Session summary skipped: %s", e)
+            self._report_persistence(
+                "daily_summary",
+                f"Could not build or save today's summary: {e}",
+                exc_info=True)
 
     def shutdown(self, timeout: float = 10.0) -> None:
         try:
@@ -514,7 +569,12 @@ class VoiceCompanion:
         logger.info("Shutting down…")
         self._summarize_session()
         self.speaker.shutdown(timeout=budget)
-        self.config.save_memory(self.memory.get_facts())
+        if self._flush_pending_memory_save():
+            saved = self.config.save_memory(self.memory.get_facts())
+            if saved is False:
+                self._report_persistence(
+                    "shutdown_memory_save",
+                    "Could not save memory facts during shutdown.")
         logger.info("Shutdown complete")
 
     # ── Hot-reload config push (Part 3-B) ─────────────────────────────────────
@@ -1193,7 +1253,10 @@ class VoiceCompanion:
                 try:
                     self._harvest_memory_notes(reply_text)
                 except Exception as e:
-                    logger.debug(f"[self-notes] harvest skipped: {e}")
+                    self._report_persistence(
+                        "self_notes_harvest",
+                        f"Could not process her self-written memory notes: {e}",
+                        exc_info=True)
                 self._extract_facts(text, reply_text)
             except Exception as e:
                 self._finalize_prompt_report()
@@ -1223,7 +1286,8 @@ class VoiceCompanion:
                 return
             store = getattr(self, "_thread_store", None)
             if store is None:
-                store = _threads.ThreadStore()
+                store = _threads.ThreadStore(
+                    notice_callback=self._notify_user)
                 self._thread_store = store
             if not hasattr(self, "_turns_since_thread_scan"):
                 self._turns_since_thread_scan = 0
@@ -1252,7 +1316,10 @@ class VoiceCompanion:
                 if added:
                     logger.info(f"[threads] open: {topic!r}")
         except Exception as e:
-            logger.debug(f"[threads] extraction skipped: {e}")
+            self._report_persistence(
+                "threads_extraction",
+                f"Could not check for follow-up topics: {e}",
+                exc_info=True)
 
     def _web_context(self, user_text: str) -> Optional[str]:
         """Feature 20: fresh web knowledge for THIS turn, when it's wanted.
@@ -1296,12 +1363,16 @@ class VoiceCompanion:
             cache = getattr(self, "_web_cache", None)
             if cache is None:
                 cache = _web.SearchCache(state_dir=getattr(self.config, "state_dir", None))
+                cache.notice_callback = self._notify_user
                 self._web_cache = cache
             hits = _web.perform(query, cfg, cache=cache, now=now)
             logger.info(f"[websearch] {query!r}: {len(hits)} result(s)")
             return _web.format_results(query, hits, now=now, cfg=cfg)
         except Exception as e:
-            logger.debug(f"[websearch] skipped: {e}")
+            self._report_persistence(
+                "web_context",
+                f"Web search context failed and was skipped: {e}",
+                exc_info=True)
             return None
 
     def _extract_facts(self, user_text: str, reply_text: str) -> None:

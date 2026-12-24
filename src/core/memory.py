@@ -60,6 +60,8 @@ class EpisodeStore:
         self.episode_dir.mkdir(parents=True, exist_ok=True)
         self._summary_file = self.episode_dir / "summaries.json"
         self._lock = threading.Lock()
+        self._pending_summary: Optional[tuple[str, str]] = None
+        self._warn = RateLimitedWarner("memory.episodes", logger)
 
     # ── Write ─────────────────────────────────────────────────────────────────
 
@@ -80,15 +82,60 @@ class EpisodeStore:
             episodes.append(entry)
             self._write_file(path, episodes)
 
-    def save_summary(self, day: str, summary: str) -> None:
-        """Persist a generated summary for a given date string (YYYY-MM-DD)."""
+    def save_summary(self, day: str, summary: str) -> bool:
+        """Persist a summary, retrying once and queueing on final failure.
+
+        Returns False when the summary is only queued in memory; the next
+        summary write (or :meth:`flush_pending_summaries`) retries it.
+        """
         with self._lock:
+            if self._pending_summary is not None:
+                self._flush_pending_locked()
             summaries = self._read_file(self._summary_file)
             # Replace existing entry for the same date or append
             summaries = [s for s in summaries if s.get("date") != day]
             summaries.append({"date": day, "summary": summary})
-            self._write_file(self._summary_file, summaries)
-        logger.info(f"Saved summary for {day}")
+            if self._write_with_retry(summaries):
+                logger.info(f"Saved summary for {day}")
+                return True
+            self._pending_summary = (day, summary)
+            logger.warning(
+                "Could not save summary for %s; queued for the next write",
+                day)
+            return False
+
+    def flush_pending_summaries(self) -> bool:
+        """Retry a summary that could not be written earlier."""
+        with self._lock:
+            return self._flush_pending_locked()
+
+    def _flush_pending_locked(self) -> bool:
+        pending = self._pending_summary
+        if pending is None:
+            return True
+        day, summary = pending
+        summaries = self._read_file(self._summary_file)
+        summaries = [s for s in summaries if s.get("date") != day]
+        summaries.append({"date": day, "summary": summary})
+        if not self._write_with_retry(summaries):
+            return False
+        self._pending_summary = None
+        logger.info("Queued summary for %s saved on retry", day)
+        return True
+
+    def _write_with_retry(self, summaries: list) -> bool:
+        for attempt in range(2):
+            try:
+                self._write_file(self._summary_file, summaries)
+                return True
+            except Exception as exc:                   # noqa: BLE001
+                if attempt == 0:
+                    logger.debug("Retrying summary save after %s", exc)
+                else:
+                    self._warn.warn(
+                        "Could not write summaries file %s: %s",
+                        self._summary_file, exc, exc_info=True)
+        return False
 
     # ── Read ──────────────────────────────────────────────────────────────────
 
@@ -141,13 +188,20 @@ class EpisodeStore:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             return data if isinstance(data, list) else []
-        except (FileNotFoundError, json.JSONDecodeError):
+        except FileNotFoundError:
+            return []
+        except json.JSONDecodeError as exc:
+            from core.notices import quarantine_corrupt_file
+            backup = quarantine_corrupt_file(path, logger, reason=str(exc))
+            logger.warning(
+                "Episode file %s was corrupt%s; starting a fresh file",
+                path, f" (backup: {backup})" if backup else "")
             return []
 
     @staticmethod
     def _write_file(path: Path, data: list) -> None:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        from core.atomic import atomic_write_json
+        atomic_write_json(path, data)
 
 
 class RelationshipTracker:
@@ -656,8 +710,10 @@ class MemoryManager:
                  interrupted: bool = False) -> None:
         self.episode_store.record(role, text, mood, interrupted=interrupted)
 
-    def save_summary(self, day: str, summary: str) -> None:
-        self.episode_store.save_summary(day, summary)
+    def save_summary(self, day: str, summary: str) -> bool:
+        saved = self.episode_store.save_summary(day, summary)
+        if saved is False:
+            return False
         # Feature 2: summaries are recallable across old conversations.
         # The id is per-date, not per-text: re-summarising the same day must
         # replace the previous vector instead of stacking stale variants.
@@ -667,6 +723,7 @@ class MemoryManager:
                 metadata={"kind": "summary", "date": day},
                 mem_id=f"summary:{day}",
             )
+        return True
 
     def recent_context(self, n_summaries: int = 3) -> str:
         """A paragraph of recent memory to inject into the system prompt."""

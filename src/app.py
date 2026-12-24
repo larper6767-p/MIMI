@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 from she import VoiceCompanion
 from core.config import Config
 from core.model import parse_mood_tag, split_sentences
+from core.notices import RateLimitedWarner, read_json_state, write_json_state
 from core.recording import InterruptMonitor
 from body_tags import (
     StreamingTagParser,
@@ -552,12 +553,13 @@ def _resolve_body_actions(tags) -> list:
 def _resolve_initial_size() -> int:
     if args.size is not None:
         return max(200, min(900, args.size))
+    state, _ok = read_json_state(
+        STATE_FILE, logger, default={}, label="pet state")
     try:
-        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         s = int(state.get("face_size", 0))
         if s >= 200:
             return s
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         pass
     return int(_CFG_COMMON.get("size", 400))
 
@@ -600,7 +602,65 @@ placeholder = _ui_art.placeholder
 _REPLY_LOCK_INIT = threading.Lock()
 
 
-class PetCompanion(VoiceCompanion):
+class _PersistenceNoticeMixin:
+    """Rate-limited warning + one user notice for failed state persistence."""
+
+    def _persist_warner(self, key: str) -> RateLimitedWarner:
+        cache = getattr(self, "_persist_warners", None)
+        if cache is None:
+            cache = {}
+            self._persist_warners = cache
+        warner = cache.get(key)
+        if warner is None:
+            warner = RateLimitedWarner(f"app.persistence.{key}", logger)
+            cache[key] = warner
+        return warner
+
+    def _persist_notify(self, message: str) -> None:
+        """Route to the controller's notice hook or the Pet status pill."""
+        notify = getattr(self, "_notify_user", None)
+        if callable(notify):
+            notify(message)
+            return
+        status = getattr(self, "on_status", None)
+        if callable(status):
+            try:
+                status(message, False)
+                return
+            except Exception:
+                logger.debug("Could not show persistence notice",
+                             exc_info=True)
+        logger.warning("%s", message)
+
+    def _report_persistence(self, key: str, message: str, *,
+                            exc_info: bool = False) -> None:
+        """Warn once per cooldown and surface a persistence failure once."""
+        if self._persist_warner(key).warn(message, exc_info=exc_info):
+            self._persist_notify(message)
+
+    def _read_pet_state(self) -> dict:
+        data, _ok = read_json_state(
+            STATE_FILE,
+            logger,
+            default={},
+            warner=self._persist_warner("pet_state_load"),
+            notify=self._persist_notify,
+            label="pet state",
+        )
+        return data if isinstance(data, dict) else {}
+
+    def _write_pet_state(self, data: dict, label: str = "pet state") -> bool:
+        return write_json_state(
+            STATE_FILE,
+            data,
+            logger,
+            warner=self._persist_warner("pet_state_save"),
+            notify=self._persist_notify,
+            label=label,
+        )
+
+
+class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
     def __init__(self, config: Config, bus: Bus):
         # Set before super so startup warnings can reach the GUI bus.
         self.bus = bus
@@ -1026,7 +1086,10 @@ class PetCompanion(VoiceCompanion):
         try:
             web_block = self._web_context(text)
         except Exception as e:
-            logger.debug(f"[websearch] skip: {e}")
+            self._report_persistence(
+                "web_context",
+                f"Web search context failed and was skipped: {e}",
+                exc_info=True)
             web_block = None
 
         messages = self.build_messages(
@@ -1084,13 +1147,19 @@ class PetCompanion(VoiceCompanion):
         try:
             self._harvest_memory_notes(reply_text)
         except Exception as e:
-            logger.debug(f"[self-notes] harvest skipped: {e}")
+            self._report_persistence(
+                "self_notes_harvest",
+                f"Could not process her self-written memory notes: {e}",
+                exc_info=True)
         self._extract_facts(text, reply_text)
         # Feature 18: notice dangling topics worth a follow-up later.
         try:
             self._extract_threads(text)
-        except Exception:
-            pass
+        except Exception as e:
+            self._report_persistence(
+                "threads_extraction",
+                f"Could not check for follow-up topics: {e}",
+                exc_info=True)
 
     def start_text_turn(self, text: str):
         """Feature 5: send a typed message through the same path as a voice turn.
@@ -1550,7 +1619,8 @@ class PetCompanion(VoiceCompanion):
                 return ""
             store = getattr(self, "_thread_store", None)
             if store is None:
-                store = _ThreadStore(_THREADS_STATE_PATH)
+                store = _ThreadStore(
+                    _THREADS_STATE_PATH, notice_callback=self._notify_user)
                 self._thread_store = store
             now = datetime.datetime.now()
             day = now.strftime("%Y-%m-%d")
@@ -1566,7 +1636,11 @@ class PetCompanion(VoiceCompanion):
             self._thread_last_topic = t.topic
             import random as _rn
             return _threads_ask_line(t.topic, cfg, rng=_rn.Random())
-        except Exception:
+        except Exception as e:
+            self._report_persistence(
+                "thread_followup",
+                f"Could not check an open follow-up topic: {e}",
+                exc_info=True)
             return ""
 
     def _agenda_excuse(self) -> str:
@@ -1659,7 +1733,7 @@ class PetCompanion(VoiceCompanion):
         )
 
 
-class Pet(QWidget):
+class Pet(_PersistenceNoticeMixin, QWidget):
     def __init__(self, on_click):
         super().__init__()
         self.on_click = on_click
@@ -2428,13 +2502,15 @@ class Pet(QWidget):
         self.load_vrm_model(paths[0])
 
     def _load_vrm_view(self) -> VrmView:
-        try:
-            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            saved = state.get("vrm_view")
-            if isinstance(saved, dict):
+        state = self._read_pet_state()
+        saved = state.get("vrm_view")
+        if isinstance(saved, dict):
+            try:
                 return VrmView.from_dict(saved)
-        except Exception:
-            pass
+            except (TypeError, ValueError) as exc:
+                self._report_persistence(
+                    "vrm_view_load",
+                    f"Saved VRM view was invalid; using the default: {exc}")
         return _default_vrm_view()
 
     def set_vrm_view(
@@ -2658,11 +2734,8 @@ class Pet(QWidget):
 
         This is a user override that survives restarts and is NOT overwritten
         by config/avatar.json (with a legacy live2d.json fallback)."""
-        try:
-            s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            return bool(s.get("idle_enabled", default))
-        except Exception:
-            return default
+        s = self._read_pet_state()
+        return bool(s.get("idle_enabled", default))
 
     def set_idle_enabled(self, enabled: bool) -> None:
         """Toggle the Live2D idle loop and persist the override immediately."""
@@ -2674,21 +2747,18 @@ class Pet(QWidget):
     def _load_liveliness_override(self, default: float = 0.7) -> float:
         """Read the persisted liveliness (0..1) from pet_state.json.  A user
         override that survives restarts; when absent falls back to the config."""
+        s = self._read_pet_state()
         try:
-            s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             v = float(s["liveliness"])
             return max(0.0, min(1.0, v))
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             return default
 
     def _load_behavior_director_override(self, default: bool = True) -> bool:
         """Read the persisted behavior-director on/off from pet_state.json.  A
         user override that survives restarts; when absent falls back to the config."""
-        try:
-            s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            return bool(s["behavior_director"])
-        except Exception:
-            return default
+        s = self._read_pet_state()
+        return bool(s.get("behavior_director", default))
 
     def set_liveliness(self, value: float) -> None:
         """Set the liveliness scalar and persist it.  Also applies to the widget."""
@@ -2707,7 +2777,7 @@ class Pet(QWidget):
     def restore_position(self, screen):
         # Validate saved position against all screens before using it
         try:
-            s = json.loads(STATE_FILE.read_text())
+            s = self._read_pet_state()
             x, y = int(s["x"]), int(s["y"])
             # Saved coordinates describe the COMPACT (resting) frame, not the
             # real window - the window permanently reserves the side-panel
@@ -2740,8 +2810,7 @@ class Pet(QWidget):
         self.move(g.right() - self._win_width - 20,
                   g.bottom() - (self._face_top + self._face_height_px) - 20)
 
-    def save_position(self):
-        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    def save_position(self) -> bool:
         # Persist the COMPACT-FRAME position derived from where her face
         # actually is, so the saved x is valid for a resting window even when
         # the speech panel is open (that window sits further left than the
@@ -2763,7 +2832,7 @@ class Pet(QWidget):
             data["model_offset_y"] = self._model_offset_y
             data["liveliness"]          = round(self._liveliness, 2)
             data["behavior_director"]   = self._behavior_director_user
-        STATE_FILE.write_text(json.dumps(data))
+        return self._write_pet_state(data)
 
     def _save_state_debounced(self) -> None:
         """Debounce save — called after every resize/pan; persists after 500 ms idle."""
@@ -4398,12 +4467,12 @@ def main():
 
     # ── Restore persisted audio state (volume / mute) ─────────────────────────
     _restore_muted = False
+    _saved = pet._read_pet_state()
     try:
-        _saved = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
         if "volume" in _saved:
             companion.speaker.set_volume(float(_saved["volume"]))
         _restore_muted = bool(_saved.get("muted"))
-    except Exception as e:
+    except (TypeError, ValueError) as e:
         logging.getLogger(__name__).warning(f"Could not restore audio state: {e}")
 
     name = re.sub(r"\W+", "_", config.persona["name"].lower())
@@ -4412,6 +4481,18 @@ def main():
     _ui_art.configure(art_dir=ART_DIR)
 
     pet = Pet(on_click=companion.start_turn)
+    # Route degraded-feature notices from the conversation layer to the
+    # bubble/panel instead of a console that pythonw users never see.
+    companion._notify_user = pet._notify_user
+    try:
+        companion.memory.set_notice_callback(pet._notify_user)
+    except Exception:
+        logger.debug("Could not reroute memory notices", exc_info=True)
+    try:
+        if getattr(companion, "vector_store", None) is not None:
+            companion.vector_store.on_error = pet._notify_user
+    except Exception:
+        logger.debug("Could not reroute vector-store notices", exc_info=True)
     caps_getter = getattr(pet.face, "capabilities", None)
     if callable(caps_getter):
         companion._renderer_caps_getter = caps_getter
@@ -4880,14 +4961,15 @@ def main():
 
     # Restore the two Step 18a runtime flags that are not part of Pet's older
     # startup path.  They are state overrides, never tracked config.
+    _saved = pet._read_pet_state()
     try:
-        _saved = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
         if hasattr(pet.face, "set_blink_enabled"):
             pet.face.set_blink_enabled(bool(_saved.get("auto_blink", True)))
         if pet._is_vrm() and bool(_saved.get("turntable", False)):
             pet.set_vrm_turntable(True)
     except Exception as exc:  # noqa: BLE001 - a bad state file must not block startup
-        logging.getLogger(__name__).info("Step 18a state restore skipped: %s", exc)
+        logging.getLogger(__name__).warning(
+            "Step 18a state restore failed: %s", exc)
 
     # ── System tray ──────────────────────────────────────────────────────────
     tray = QSystemTrayIcon(QIcon(load_pixmap("idle", False, pet.face_size)), app)
@@ -5075,16 +5157,13 @@ def main():
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
     def _save_runtime_state() -> bool:
-        pet.save_position()
+        geometry_saved = pet.save_position()
         # Persist volume / mute alongside pet geometry
-        try:
-            state = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
-            state["volume"] = round(companion.speaker.volume, 2)
-            state["muted"] = not companion.speaker.enabled
-            STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
-        except Exception as e:
-            logger.debug("Could not persist audio state on shutdown: %s", e)
-        return True
+        state = pet._read_pet_state()
+        state["volume"] = round(companion.speaker.volume, 2)
+        state["muted"] = not companion.speaker.enabled
+        audio_saved = pet._write_pet_state(state, "audio settings")
+        return bool(geometry_saved) and bool(audio_saved)
 
     def _shutdown_face(timeout: float) -> bool:
         # Dispose Live2D/VRM before the Qt scene and WebEngine child go away.

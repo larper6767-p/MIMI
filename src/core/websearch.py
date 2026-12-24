@@ -24,10 +24,15 @@ default fetcher, so importing this module is dependency- and network-free
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from core.notices import RateLimitedWarner, read_json_state, write_json_state
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_PATH = ROOT / "config" / "websearch.yaml"
@@ -265,7 +270,11 @@ class SearchCache:
         config_dir: Optional[Path] = None,
         data_dir: Optional[Path] = None,
         runtime_dir: Optional[Path] = None,
+        notice_callback: Optional[Callable[[str], None]] = None,
     ) -> None:
+        self.notice_callback = notice_callback
+        self._warn = RateLimitedWarner("websearch.cache", logger)
+        self._pending_entries: Optional[Dict[str, Any]] = None
         if path is None:
             if state_dir is None:
                 state_dir = data_dir if data_dir is not None else runtime_dir
@@ -283,35 +292,42 @@ class SearchCache:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
                     import shutil
                     shutil.copy2(legacy, self.path)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.warning(
+                        "Could not migrate legacy websearch cache %s: %s",
+                        legacy, exc)
 
     def _load(self) -> Dict[str, Any]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-        except Exception:
-            pass
-        return {}
+        data, _ok = read_json_state(
+            self.path,
+            logger,
+            default={},
+            warner=self._warn,
+            notify=self.notice_callback,
+            label="web search cache",
+        )
+        return data if isinstance(data, dict) else {}
 
-    def _save(self, entries: Dict[str, Any], max_entries: int) -> None:
+    def _save(self, entries: Dict[str, Any], max_entries: int) -> bool:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                ordered = sorted(entries.items(),
-                                 key=lambda kv: _from_iso(kv[1].get("t", "")),
-                                 reverse=True)
-            except Exception:
-                ordered = list(entries.items())
-            if len(ordered) > max_entries:
-                ordered = ordered[:max_entries]
-            self.path.write_text(
-                json.dumps({"version": 1, "entries": dict(ordered)},
-                           ensure_ascii=False, indent=1),
-                encoding="utf-8")
+            ordered = sorted(entries.items(),
+                             key=lambda kv: _from_iso(kv[1].get("t", "")),
+                             reverse=True)
         except Exception:
-            pass                                  # a cache write must never bite
+            ordered = list(entries.items())
+        if len(ordered) > max_entries:
+            ordered = ordered[:max_entries]
+        ok = write_json_state(
+            self.path,
+            {"version": 1, "entries": dict(ordered)},
+            logger,
+            warner=self._warn,
+            notify=self.notice_callback,
+            label="web search cache",
+        )
+        # A failed cache write is not worth losing: the next put retries it.
+        self._pending_entries = None if ok else dict(entries)
+        return ok
 
     def get(self, key: str, now: datetime, ttl_hours: float
             ) -> Optional[List[Dict[str, str]]]:
@@ -334,6 +350,9 @@ class SearchCache:
         entries = self._load().get("entries", {})
         if not isinstance(entries, dict):
             entries = {}
+        pending = getattr(self, "_pending_entries", None)
+        if pending:
+            entries.update(pending)
         entries[key] = {"t": _iso(now), "hits": hits}
         self._save(entries, max_entries)
 
