@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import math
 import random
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -75,6 +76,7 @@ from avatar.vrm_widget import VrmWidget
 from behavior_director import BehaviorDirector, MotionBudget
 from behavior_state import BehaviorState
 from core.framing import Frame
+from core.notices import RateLimitedWarner
 from lipsync import LipSyncTracker, index_envelope
 
 __all__ = [
@@ -343,6 +345,11 @@ class VrmRenderer:
         self._humanoid_bones: set[str] = set()
         self._expressions: list[str] = []
         self._has_lookat: bool = False
+        # Step 19: model-sparse pose skips are surfaced, rate-limited.
+        self._pose_notice_warner = RateLimitedWarner(
+            "vrm.pose_notice", logger
+        )
+        self._pose_notices: list[dict[str, Any]] = []
 
         # Step 15: validated model profile / calibration + raycast hit cache.
         self._profiles_dir = (
@@ -583,6 +590,12 @@ class VrmRenderer:
                 pose_signal.connect(self._on_pose_stopped)
             except (AttributeError, TypeError):
                 pass
+        notice_signal = getattr(self._widget, "pose_notice", None)
+        if notice_signal is not None:
+            try:
+                notice_signal.connect(self._on_pose_notice)
+            except (AttributeError, TypeError):
+                pass
         view_signal = getattr(self._widget, "view_state", None)
         if view_signal is not None:
             try:
@@ -710,6 +723,70 @@ class VrmRenderer:
     def _on_pose_stopped(self) -> None:
         """The page finished fading out the active pose layer."""
         self._active_pose_name = ""
+
+    def _record_pose_notice(
+        self,
+        name: str,
+        message: str,
+        missing_bones: Sequence[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Store and surface a pose/gesture missing-bone skip notice."""
+        text = str(message or "").strip()
+        if not text:
+            return None
+        label = str(name or "").strip()
+        bones = [
+            str(bone)
+            for bone in (missing_bones or [])
+            if str(bone)
+        ]
+        if not bones:
+            bones = sorted(
+                set(re.findall(r"humanoid bone '([^']+)'", text))
+            )
+        else:
+            bones = list(dict.fromkeys(bones))
+        record: dict[str, Any] = {
+            "name": label,
+            "message": text,
+            "missing_bones": bones,
+        }
+        self._pose_notices.append(record)
+        if len(self._pose_notices) > 100:
+            del self._pose_notices[:-100]
+        self._pose_notice_warner.warn(
+            "[vrm] pose notice%s: %s",
+            f" ({label})" if label else "",
+            text,
+        )
+        return record
+
+    def _on_pose_notice(self, payload: Mapping[str, Any] | None) -> None:
+        """Adopt a missing-bone notice from the page (visible WARNING)."""
+        if not isinstance(payload, Mapping):
+            return
+        raw_bones = payload.get("missing_bones")
+        bones = (
+            [str(bone) for bone in raw_bones]
+            if isinstance(raw_bones, Sequence)
+            and not isinstance(raw_bones, (str, bytes))
+            else None
+        )
+        self._record_pose_notice(
+            str(payload.get("name", "") or ""),
+            str(payload.get("message", "") or ""),
+            bones,
+        )
+
+    def pose_notices(self) -> list[dict[str, Any]]:
+        """Recent missing-bone notices, oldest first (copies)."""
+        return [
+            {
+                **notice,
+                "missing_bones": list(notice.get("missing_bones", [])),
+            }
+            for notice in self._pose_notices
+        ]
 
     # ── idle clip scheduler (Step 16b) ───────────────────────────────────────
 
@@ -1182,10 +1259,28 @@ class VrmRenderer:
         self._humanoid_bones = set()
         self._expressions = []
         self._has_lookat = False
+        self._expression_conflicts = {}
         self._actions.clear()
         self._last_hit = None
         self._model_bounds = None
         self._last_intent_payload = None
+        self._active_motion = ""
+        self._motion_playing = False
+        self._idle_clip_active = False
+        self._idle_next_at = None
+        self._idle_last_clip = ""
+        self._talking_clip_active = False
+        self._talking_pose_name = ""
+        self._talking_pose_ends_at = None
+        self._talking_next_at = None
+        self._body_gesture_name = ""
+        self._body_gesture_ends_at = None
+        self._active_pose_name = ""
+        self._hand_pose_frame = {}
+        if self._hand_blender is not None:
+            self._hand_blender.reset()
+        self._pose_notices.clear()
+        self._pose_notice_warner.reset()
         self._sha1 = str(self._profile.get("sha1", "") or "")
         self._set_mood_target("idle", snap=True)
         try:
@@ -2254,7 +2349,9 @@ class VrmRenderer:
         )
         for warning in warnings:
             logger.debug("[vrm] pose timeline: %s", warning)
+        resolved_name = str(name or clean.get("name") or "")
         keys = []
+        notices: list[str] = []
         for key in clean.get("keys", []):
             pose = key.get("pose") or {}
             bones = pose_to_bone_degrees(
@@ -2262,6 +2359,7 @@ class VrmRenderer:
                 self._body_spec,
                 hand_library=self._hand_library,
                 available=self._humanoid_bones or None,
+                notices=notices,
             )
             keys.append(
                 {
@@ -2272,6 +2370,9 @@ class VrmRenderer:
                     "gaze": dict(pose.get("gaze") or {}),
                 }
             )
+        if notices:
+            unique = list(dict.fromkeys(notices))
+            self._record_pose_notice(resolved_name, "; ".join(unique))
         if not keys:
             return False
         try:
@@ -2282,12 +2383,12 @@ class VrmRenderer:
                 fade_in_ms=max(0.0, float(fade_in_ms)),
                 fade_out_ms=max(0.0, float(fade_out_ms)),
                 max_speed=float(self._body_spec.get("max_speed_deg_s", 540.0)),
-                name=str(name or clean.get("name") or ""),
+                name=resolved_name,
             )
         except (AttributeError, TypeError, ValueError) as exc:
             logger.warning("[vrm] play_pose_timeline failed: %s", exc)
             return False
-        self._active_pose_name = str(name or clean.get("name") or "")
+        self._active_pose_name = resolved_name
         return True
 
     def stop_pose(self, *, immediate: bool = False) -> None:
