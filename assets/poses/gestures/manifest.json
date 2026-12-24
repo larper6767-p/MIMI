@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "gestures": [
+    {
+      "name": "wave",
+      "file": "wave.json",
+      "kind": "gesture",
+      "aliases": [
+        "wave_big"
+      ],
+      "tags": [
+        "wave",
+        "hello",
+        "greeting"
+      ],
+      "raised_arms": [
+        "right"
+      ]
+    },
+    {
+      "name": "explain",
+      "file": "explain.json",
+      "kind": "gesture",
+      "aliases": [
+        "hands_open_explain"
+      ],
+      "tags": [
+        "explain",
+        "open_hands",
+        "offer",
+        "present",
+        "teach"
+      ],
+      "raised_arms": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "name": "shrug",
+      "file": "shrug.json",
+      "kind": "gesture",
+      "aliases": [],
+      "tags": [
+        "shrug",
+        "unsure",
+        "dunno",
+        "idk",
+        "maybe"
+      ],
+      "raised_arms": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "name": "point",
+      "file": "point.json",
+      "kind": "gesture",
+      "aliases": [
+        "point_forward"
+      ],
+      "tags": [
+        "point",
+        "there",
+        "direction"
+      ],
+      "raised_arms": [
+        "right"
+      ]
+    },
+    {
+      "name": "think",
+      "file": "think.json",
+      "kind": "gesture",
+      "aliases": [
+        "think_chin"
+      ],
+      "tags": [
+        "think",
+        "pensive",
+        "considering",
+        "hmm",
+        "ponder"
+      ],
+      "raised_arms": [
+        "right"
+      ]
+    },
+    {
+      "name": "cheer",
+      "file": "cheer.json",
+      "kind": "gesture",
+      "aliases": [
+        "excited"
+      ],
+      "tags": [
+        "cheer",
+        "excited",
+        "yay",
+        "celebrate",
+        "happy"
+      ],
+      "raised_arms": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "name": "hug",
+      "file": "hug.json",
+      "kind": "gesture",
+      "aliases": [
+        "hug_self"
+      ],
+      "tags": [
+        "hug",
+        "arms_crossed",
+        "self_soothe"
+      ],
+      "raised_arms": []
+    },
+    {
+      "name": "count",
+      "file": "count.json",
+      "kind": "gesture",
+      "aliases": [
+        "counting_fingers"
+      ],
+      "tags": [
+        "count",
+        "counting",
+        "numbers"
+      ],
+      "raised_arms": [
+        "right"
+      ]
+    },
+    {
+      "name": "heart",
+      "file": "heart.json",
+      "kind": "gesture",
+      "aliases": [
+        "heart_hands"
+      ],
+      "tags": [
+        "heart",
+        "love",
+        "affection"
+      ],
+      "raised_arms": [
+        "left",
+        "right"
+      ]
+    },
+    {
+      "name": "talking_1",
+      "file": "talking_1.json",
+      "kind": "talking",
+      "aliases": [
+        "talking"
+      ],
+      "tags": [
+        "talking",
+        "talk"
+      ],
+      "raised_arms": []
+    },
+    {
+      "name": "talking_2",
+      "file": "talking_2.json",
+      "kind": "talking",
+      "aliases": [
+        "talking"
+      ],
+      "tags": [
+        "talking",
+        "talk"
+      ],
+      "raised_arms": []
+    },
+    {
+      "name": "talking_3",
+      "file": "talking_3.json",
+      "kind": "talking",
+      "aliases": [
+        "talking"
+      ],
+      "tags": [
+        "talking",
+        "talk"
+      ],
+      "raised_arms": []
+    }
+  ]
+}

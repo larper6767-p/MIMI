@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "name": "Think",
+  "tags": [
+    "think",
+    "pensive",
+    "considering"
+  ],
+  "description": "Head tilted, eyes up, right hand raised toward the chin; arms rest at both ends.",
+  "when_to_use": "Use when she is considering a question, remembering something, or buying time before answering.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Think",
+        "tags": [],
+        "description": "Think",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 6.0,
+          "head.roll": -9.0,
+          "head.yaw": -6.0,
+          "neck.pitch": 3.0,
+          "chest.twist": -4.0,
+          "rightArm.raise": 55.0,
+          "rightArm.forward": 60.0,
+          "rightArm.twist": -8.0,
+          "rightForearm.bend": 130.0,
+          "rightWrist.bend": 12.0,
+          "rightWrist.twist": -8.0,
+          "hips.shift": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.25
+        },
+        "gaze": {
+          "yaw": -0.15,
+          "pitch": 0.25
+        }
+      }
+    },
+    {
+      "t": 1.55,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Consider",
+        "tags": [],
+        "description": "Consider",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 5.0,
+          "head.roll": -11.0,
+          "head.yaw": -6.0,
+          "neck.pitch": 3.0,
+          "chest.twist": -4.0,
+          "rightArm.raise": 55.0,
+          "rightArm.forward": 60.0,
+          "rightArm.twist": -8.0,
+          "rightForearm.bend": 130.0,
+          "rightWrist.bend": 16.0,
+          "rightWrist.twist": -8.0,
+          "hips.shift": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.3
+        },
+        "gaze": {
+          "yaw": -0.18,
+          "pitch": 0.28
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Think hold",
+        "tags": [],
+        "description": "Think hold",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 6.0,
+          "head.roll": -9.0,
+          "head.yaw": -6.0,
+          "neck.pitch": 3.0,
+          "chest.twist": -4.0,
+          "rightArm.raise": 55.0,
+          "rightArm.forward": 60.0,
+          "rightArm.twist": -8.0,
+          "rightForearm.bend": 130.0,
+          "rightWrist.bend": 12.0,
+          "rightWrist.twist": -8.0,
+          "hips.shift": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.25
+        },
+        "gaze": {
+          "yaw": -0.15,
+          "pitch": 0.25
+        }
+      }
+    },
+    {
+      "t": 3.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "name": "Count one-two-three",
+  "tags": [
+    "count",
+    "counting",
+    "numbers",
+    "explain"
+  ],
+  "description": "Right hand counts one, two, three with the fingers; arms rest at both ends.",
+  "when_to_use": "Use when enumerating points, counting items, or ticking off a list.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "One",
+        "tags": [],
+        "description": "One",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": 0.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "point"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.45,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Two",
+        "tags": [],
+        "description": "Two",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": 3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "peace"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.25,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Three",
+        "tags": [],
+        "description": "Three",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": -2.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "three"
+        },
+        "expressions": {
+          "happy": 0.3
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.05,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Three hold",
+        "tags": [],
+        "description": "Three hold",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.bend": 12.0,
+          "head.yaw": 6.0,
+          "chest.twist": 6.0,
+          "head.roll": 1.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "three"
+        },
+        "expressions": {
+          "happy": 0.3
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Count lower",
+        "tags": [],
+        "description": "Count lower",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 6.0,
+          "rightArm.forward": 8.0,
+          "rightForearm.bend": 16.0,
+          "head.yaw": 2.0,
+          "chest.twist": 2.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 4.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

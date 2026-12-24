@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "name": "Cheer",
+  "tags": [
+    "cheer",
+    "excited",
+    "yay",
+    "celebrate"
+  ],
+  "description": "Both arms raised overhead with open hands and a bright face; arms rest at both ends.",
+  "when_to_use": "Use for good news, a win, or celebrating something she loves.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Cheer",
+        "tags": [],
+        "description": "Cheer",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 8.0,
+          "chest.lean": -5.0,
+          "spine.lean": -3.0,
+          "leftArm.raise": 118.0,
+          "leftArm.forward": 16.0,
+          "leftForearm.bend": 28.0,
+          "leftWrist.bend": 10.0,
+          "rightArm.raise": 118.0,
+          "rightArm.forward": 16.0,
+          "rightForearm.bend": 28.0,
+          "rightWrist.bend": -10.0,
+          "leftShoulder.raise": 12.0,
+          "rightShoulder.raise": 12.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 1.0,
+          "surprised": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.25,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Cheer bounce",
+        "tags": [],
+        "description": "Cheer bounce",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 10.0,
+          "chest.lean": -5.0,
+          "spine.lean": -3.0,
+          "leftArm.raise": 108.0,
+          "leftArm.forward": 16.0,
+          "leftForearm.bend": 22.0,
+          "leftWrist.bend": 10.0,
+          "rightArm.raise": 108.0,
+          "rightArm.forward": 16.0,
+          "rightForearm.bend": 22.0,
+          "rightWrist.bend": -10.0,
+          "leftShoulder.raise": 10.0,
+          "rightShoulder.raise": 10.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 1.0,
+          "surprised": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.22
+        }
+      }
+    },
+    {
+      "t": 1.78,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Cheer high",
+        "tags": [],
+        "description": "Cheer high",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 8.0,
+          "chest.lean": -5.0,
+          "spine.lean": -3.0,
+          "leftArm.raise": 118.0,
+          "leftArm.forward": 16.0,
+          "leftForearm.bend": 28.0,
+          "leftWrist.bend": 10.0,
+          "rightArm.raise": 118.0,
+          "rightArm.forward": 16.0,
+          "rightForearm.bend": 28.0,
+          "rightWrist.bend": -10.0,
+          "leftShoulder.raise": 12.0,
+          "rightShoulder.raise": 12.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 1.0,
+          "surprised": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

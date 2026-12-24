@@ -1,16 +1,21 @@
-"""Step 16e numeric checks in real Chromium with MIMI2.
+"""Step 16f numeric checks in real Chromium.
 
-Covers the measured finger-curl sign, clip-over-hand-pose precedence, the
-documented arm-gesture extremes, hand/head/torso clearance, and the arm joint
-clamp.  Skipped when MIMI2, Playwright, or Chromium is unavailable.
+Replaces the broken Step 16e VRMA arm clips with rest-relative body-spec pose
+timelines and measures the real rendered bones on MIMI2 (plus an optional
+second local model).  For every gesture we sample t=0, the first frame, mid,
+the last frame and fade-in/fade-out, verify rest start/end within 1 degree,
+upper-arm T-pose safety, and hand/head/torso clearance.  Also checks finger
+curl sign, pose-layer finger precedence, and the arm joint clamp.
 """
 
 from __future__ import annotations
 
 import http.server
 import math
+import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -22,6 +27,13 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+from avatar.body_spec import (  # noqa: E402
+    load_body_spec,
+    pose_to_bone_degrees,
+    validate_timeline,
+)
+from avatar.vrm_gestures import load_gesture_manifest  # noqa: E402
+from avatar.vrm_hands import load_hand_poses  # noqa: E402
 from avatar.vrm_renderer import (  # noqa: E402
     build_rest_pose_args,
     load_vrm_map,
@@ -40,31 +52,50 @@ pytestmark = [
 ]
 
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
-
-# What each clip is documented to do (measured on MIMI2 at the clip hold).
-# Keys: min head/torso clearance per side, min fingertip clearance, minimum
-# hand height, maximum wrist distance for two-hand shapes.  Each value is
-# (comparison, threshold).
-EXPECTED = {
-    "wave_big": {"rightY": (">=", 1.95), "rightHead": (">=", 0.2)},
-    "point_forward": {"rightY": (">=", 1.45), "finger": (">=", 40.0)},
-    "shrug": {"leftY": (">=", 1.6), "rightY": (">=", 1.6),
-              "leftHead": (">=", 0.3)},
-    "hands_open_explain": {"leftHead": (">=", 0.4), "rightHead": (">=", 0.4)},
-    "think_chin": {"rightY": (">=", 1.25), "rightHead": ("<=", 0.30),
-                   "rightTorso": (">=", 0.05)},
-    "cheer": {"leftY": (">=", 1.9), "rightY": (">=", 1.9),
-              "tips": (">=", 0.02)},
-    "hug_self": {"leftHead": (">=", 0.2), "rightHead": (">=", 0.2)},
-    "counting_fingers": {"rightY": (">=", 1.5), "finger": (">=", 40.0)},
-    "heart_hands": {"hands": ("<=", 0.30), "leftHead": (">=", 0.08)},
-    "talking_1": {"rightHead": (">=", 0.2), "finger": (">=", 10.0)},
-    "talking_2": {"leftHead": (">=", 0.4), "finger": (">=", 10.0)},
-    "talking_3": {"rightHead": (">=", 0.4), "finger": (">=", 40.0)},
-}
-
+ARM_BONES = (
+    "leftUpperArm", "leftLowerArm", "leftHand",
+    "rightUpperArm", "rightLowerArm", "rightHand",
+)
 MIN_HEAD_CLEARANCE = 0.05
 MIN_TORSO_CLEARANCE = 0.04
+
+
+def _model_cases() -> list[tuple[str, Path, str]]:
+    """MIMI2 plus a second local model when one is available.
+
+    The committed Step 17 Studio screenshots are actually MIMI2 (the Studio
+    hard-codes /characters/MIMI2.vrm), but the next local red/white-outfit
+    model (MIMI, the long red dress variant) is included when present so the
+    same numeric checks also run on a distinct model.  STEP16F_SECOND_MODEL can
+    point at another repo-local VRM, e.g. MIMI4.
+    """
+    cases: list[tuple[str, Path, str]] = [
+        ("MIMI2", _MIMI2, "characters/MIMI2.vrm")
+    ]
+    candidates: list[Path] = []
+    override = os.environ.get("STEP16F_SECOND_MODEL", "").strip()
+    if override:
+        candidates.append(Path(override))
+    candidates.append(
+        ROOT / "characters" / "vrm"
+        / "96ac8db67bfd0ddf6a2ab60ac0801c7f413cb1b9.vrm"
+    )
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(ROOT.resolve())
+        except (OSError, ValueError):
+            continue
+        if resolved.is_file() and resolved != _MIMI2.resolve():
+            label = "MIMI" if candidate.name.startswith("96ac8") else candidate.stem
+            cases.append(
+                (label, candidate, resolved.relative_to(ROOT.resolve()).as_posix())
+            )
+            break
+    return cases
+
+
+_MODEL_CASES = _model_cases()
 
 
 def _serve_repo():
@@ -92,7 +123,7 @@ def _frames(page, count=3):
     )
 
 
-def _load(page, base):
+def _load(page, base, model_path: Path, model_rel: str, generation: int = 1):
     pose = build_rest_pose_args(load_vrm_map(_VRM_MAP))
     page.goto(f"{base}/web/vrm/index.html", wait_until="domcontentloaded")
     page.wait_for_function(
@@ -104,11 +135,12 @@ def _load(page, base):
           type: 'load_model', path, url, rest_pose: pose,
         }))
         """,
-        [str(_MIMI2), f"{base}/characters/MIMI2.vrm", pose],
+        [str(model_path), f"{base}/{model_rel}", pose],
     )
     page.wait_for_function(
-        "() => window.vrmLoadedGeneration === 1 && window.vrmSwapSnapshot",
-        timeout=40000,
+        "(g) => window.vrmLoadedGeneration === g && window.vrmSwapSnapshot",
+        arg=generation,
+        timeout=60000,
     )
     _frames(page, 4)
 
@@ -119,30 +151,457 @@ def _send(page, payload):
     )
 
 
-_ALL_FINGER_BONES = [
-    f"{side}{finger}{joint}"
-    for side in ("left", "right")
-    for finger, joints in (
-        ("Thumb", ("ThumbMetacarpal", "ThumbProximal", "ThumbDistal")),
-        ("Index", ("Proximal", "Intermediate", "Distal")),
-        ("Middle", ("Proximal", "Intermediate", "Distal")),
-        ("Ring", ("Proximal", "Intermediate", "Distal")),
-        ("Little", ("Proximal", "Intermediate", "Distal")),
+def _expand_timeline(gesture, spec, hand_library):
+    clean, _warnings = validate_timeline(
+        gesture.timeline, spec, hand_library=hand_library
     )
-    for joint in joints
-]
+    keys = []
+    for key in clean["keys"]:
+        pose = key["pose"]
+        keys.append(
+            {
+                "t": float(key["t"]),
+                "ease": str(key.get("ease", "smooth")),
+                "bones": pose_to_bone_degrees(
+                    pose, spec, hand_library=hand_library
+                ),
+                "expressions": dict(pose.get("expressions") or {}),
+                "gaze": dict(pose.get("gaze") or {}),
+            }
+        )
+    return keys
 
 
-def _reset_fingers(page):
-    """Clear a previous clip's finger pose before the next one is measured."""
-    _send(
-        page,
-        {
-            "type": "set_intents",
-            "hand_pose": {bone: {"z": 0.0} for bone in _ALL_FINGER_BONES},
-        },
-    )
-    _frames(page, 3)
+POSE_METRICS = r"""
+() => {
+  const vrm = window.vrm; const get = (n) => vrm.humanoid.getNormalizedBoneNode(n);
+  const pos = (o) => { const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
+  const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
+  const rad2deg = 180 / Math.PI;
+  vrm.scene.updateMatrixWorld(true);
+  const head = ['head','neck'].map(get).filter(Boolean).map(pos);
+  const torso = ['chest','upperChest','hips'].map(get).filter(Boolean).map(pos);
+  const out = { pose: window.vrmPoseState(), clear: {}, angles: {} };
+  for (const side of ['left','right']) {
+    const bones = ['Hand','IndexDistal','MiddleDistal','RingDistal','LittleDistal','ThumbDistal']
+      .map((b) => get(side + b)).filter(Boolean).map(pos);
+    const minTo = (targets) => {
+      let m = 1e9;
+      for (const a of bones) for (const b of targets) m = Math.min(m, dist(a, b));
+      return m;
+    };
+    out.clear[side] = { head: minTo(head), torso: minTo(torso) };
+    for (const joint of ['UpperArm','LowerArm','Hand']) {
+      const node = get(side + joint);
+      if (node) {
+        out.angles[side + joint] = [
+          node.rotation.x * rad2deg,
+          node.rotation.y * rad2deg,
+          node.rotation.z * rad2deg,
+        ];
+      }
+    }
+  }
+  return out;
+}
+"""
+
+
+POSE_SAMPLER = r"""
+(args) => new Promise((resolve) => {
+  const snapshot = () => {
+    const vrm = window.vrm; const get = (n) => vrm.humanoid.getNormalizedBoneNode(n);
+    const pos = (o) => { const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
+    const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
+    const rad2deg = 180 / Math.PI;
+    vrm.scene.updateMatrixWorld(true);
+    const head = ['head','neck'].map(get).filter(Boolean).map(pos);
+    const torso = ['chest','upperChest','hips'].map(get).filter(Boolean).map(pos);
+    const out = { pose: window.vrmPoseState(), clear: {}, angles: {} };
+    for (const side of ['left','right']) {
+      const bones = ['Hand','IndexDistal','MiddleDistal','RingDistal','LittleDistal','ThumbDistal']
+        .map((b) => get(side + b)).filter(Boolean).map(pos);
+      const minTo = (targets) => {
+        let m = 1e9;
+        for (const a of bones) for (const b of targets) m = Math.min(m, dist(a, b));
+        return m;
+      };
+      out.clear[side] = { head: minTo(head), torso: minTo(torso) };
+      for (const joint of ['UpperArm','LowerArm','Hand']) {
+        const node = get(side + joint);
+        if (node) {
+          out.angles[side + joint] = [
+            node.rotation.x * rad2deg,
+            node.rotation.y * rad2deg,
+            node.rotation.z * rad2deg,
+          ];
+        }
+      }
+    }
+    return out;
+  };
+  const duration = args.duration;
+  const samples = [];
+  window.handleCommand(JSON.stringify(args.payload));
+  // Explicit t=0 sample before the first rendered frame.
+  samples.push(snapshot());
+  const deadline = performance.now() + (duration + 3.0) * 1000;
+  const step = () => {
+    const sample = snapshot();
+    samples.push(sample);
+    const state = sample.pose;
+    if (
+      (state.elapsed >= duration && (state.weight <= 0.5 || !state.active)) ||
+      performance.now() > deadline
+    ) {
+      resolve(samples);
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})
+"""
+
+
+def _max_arm_delta(angles, rest) -> float:
+    largest = 0.0
+    for bone in ARM_BONES:
+        if bone not in angles or bone not in rest:
+            continue
+        for a, b in zip(angles[bone], rest[bone]):
+            diff = abs((a - b + 180.0) % 360.0 - 180.0)
+            largest = max(largest, diff)
+    return largest
+
+
+def _arm_change(angles, rest) -> float:
+    return _max_arm_delta(angles, rest)
+
+
+def _upper_arm_toward_t_pose(side: str, angles, rest) -> float:
+    """Positive means the upper arm moved closer to the T-pose (z=0)."""
+    bone = f"{side}UpperArm"
+    if bone not in angles or bone not in rest:
+        return 0.0
+    if side == "left":
+        # Left rest z is negative; increasing z moves toward 0 (T-pose).
+        return angles[bone][2] - rest[bone][2]
+    # Right rest z is positive; decreasing z moves toward 0 (T-pose).
+    return rest[bone][2] - angles[bone][2]
+
+
+def _open_browser():
+    server = _serve_repo()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    return server, base
+
+
+@pytest.fixture(scope="module")
+def pose_library():
+    spec = load_body_spec()
+    hand_library = load_hand_poses()
+    gestures = load_gesture_manifest(spec=spec, hand_library=hand_library)
+    return spec, hand_library, gestures
+
+
+@pytest.mark.parametrize(
+    "label, model_path, model_rel",
+    _MODEL_CASES,
+    ids=[case[0] for case in _MODEL_CASES],
+)
+def test_pose_gestures_are_rest_safe_and_clear_in_chromium(
+    label, model_path, model_rel, pose_library
+):
+    spec, hand_library, gestures = pose_library
+    server, base = _open_browser()
+    try:
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as exc:  # noqa: BLE001 - optional browser install
+                pytest.skip(f"Chromium unavailable: {exc}")
+            page = browser.new_context(
+                viewport={"width": 560, "height": 760}
+            ).new_page()
+            _load(page, base, model_path, model_rel)
+            for gesture in gestures:
+                keys = _expand_timeline(gesture, spec, hand_library)
+                duration = float(keys[-1]["t"])
+                assert duration == pytest.approx(gesture.duration)
+                _send(page, {"type": "stop_pose", "immediate": True})
+                _send(page, {"type": "set_intents", "hand_pose": {}})
+                _frames(page, 3)
+                rest = page.evaluate(POSE_METRICS)
+                assert rest["pose"]["active"] is False
+                rest_angles = rest["angles"]
+
+                payload = {
+                    "type": "play_pose_timeline",
+                    "keys": keys,
+                    "loops": 1,
+                    "speed": 1.0,
+                    "fade_in_ms": 250.0,
+                    "fade_out_ms": 250.0,
+                    "max_speed": float(
+                        spec.get("max_speed_deg_s", 540.0)
+                    ),
+                    "name": gesture.name,
+                }
+                samples = page.evaluate(
+                    POSE_SAMPLER,
+                    {"payload": payload, "duration": duration},
+                )
+                assert len(samples) >= 5, (label, gesture.name, len(samples))
+                t0 = samples[0]
+                first = samples[1]
+                fade_in = next(
+                    (
+                        s
+                        for s in samples
+                        if s["pose"]["elapsed"] > 0.0
+                        and 0.0 < s["pose"]["weight"] < 0.9
+                    ),
+                    first,
+                )
+                mid = min(
+                    samples,
+                    key=lambda s: abs(s["pose"]["elapsed"] - duration / 2.0),
+                )
+                last = min(
+                    samples,
+                    key=lambda s: abs(s["pose"]["elapsed"] - duration),
+                )
+                fade_out = next(
+                    (
+                        s
+                        for s in samples
+                        if s["pose"]["elapsed"] >= duration - 1e-6
+                        and s["pose"]["weight"] < 0.9
+                    ),
+                    last,
+                )
+
+                # Start/end rest-pose equality (within 1 degree).
+                assert t0["pose"]["elapsed"] == pytest.approx(0.0, abs=1e-6)
+                assert _max_arm_delta(t0["angles"], rest_angles) <= 1.0, (
+                    label, gesture.name, "t=0",
+                    _max_arm_delta(t0["angles"], rest_angles),
+                )
+                assert _max_arm_delta(first["angles"], rest_angles) <= 1.0, (
+                    label, gesture.name, "first frame",
+                    _max_arm_delta(first["angles"], rest_angles),
+                )
+                assert _max_arm_delta(fade_in["angles"], rest_angles) <= 1.0, (
+                    label, gesture.name, "fade-in",
+                    _max_arm_delta(fade_in["angles"], rest_angles),
+                )
+                assert _max_arm_delta(last["angles"], rest_angles) <= 1.0, (
+                    label, gesture.name, "last frame",
+                    _max_arm_delta(last["angles"], rest_angles),
+                )
+                assert _max_arm_delta(fade_out["angles"], rest_angles) <= 1.0, (
+                    label, gesture.name, "fade-out",
+                    _max_arm_delta(fade_out["angles"], rest_angles),
+                )
+                assert fade_in["pose"]["weight"] < 0.9
+                assert mid["pose"]["weight"] > 0.95
+                assert fade_out["pose"]["weight"] < 0.9
+                assert mid["pose"]["elapsed"] > duration * 0.35
+                assert last["pose"]["elapsed"] >= duration - 0.05
+
+                # The gesture actually moved during the middle.
+                moved = max(
+                    _arm_change(s["angles"], rest_angles) for s in samples
+                )
+                assert moved > 5.0, (label, gesture.name, moved)
+
+                max_toward = {"left": 0.0, "right": 0.0}
+                min_head = {"left": 9.9, "right": 9.9}
+                min_torso = {"left": 9.9, "right": 9.9}
+                for sample in samples + [rest]:
+                    angles = sample["angles"]
+                    for side in ("left", "right"):
+                        min_head[side] = min(
+                            min_head[side], sample["clear"][side]["head"]
+                        )
+                        min_torso[side] = min(
+                            min_torso[side], sample["clear"][side]["torso"]
+                        )
+                        toward = _upper_arm_toward_t_pose(
+                            side, angles, rest_angles
+                        )
+                        max_toward[side] = max(max_toward[side], toward)
+                        if side not in gesture.raised_arms:
+                            assert toward <= 0.5, (
+                                label, gesture.name, side,
+                                "moved toward T-pose", toward,
+                            )
+                        assert sample["clear"][side]["head"] >= (
+                            MIN_HEAD_CLEARANCE
+                        ), (label, gesture.name, side, "head clearance", sample)
+                        assert sample["clear"][side]["torso"] >= (
+                            MIN_TORSO_CLEARANCE
+                        ), (label, gesture.name, side, "torso clearance", sample)
+                for side in gesture.raised_arms:
+                    assert max_toward[side] > 1.0, (
+                        label, gesture.name, side,
+                        "documented raised arm never moved toward T-pose",
+                    )
+                print(
+                    f"[gesture] {label} {gesture.name}: "
+                    f"dur={duration:.2f}s "
+                    f"clear_head=({min_head['left']:.3f},"
+                    f"{min_head['right']:.3f})m "
+                    f"clear_torso=({min_torso['left']:.3f},"
+                    f"{min_torso['right']:.3f})m "
+                    f"rest_err=({_max_arm_delta(first['angles'], rest_angles):.2f},"
+                    f"{_max_arm_delta(last['angles'], rest_angles):.2f})deg "
+                    f"moved={moved:.1f}deg"
+                )
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_finger_sign_pose_precedence_and_arm_clamp():
+    server, base = _open_browser()
+    try:
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as exc:  # noqa: BLE001 - optional browser install
+                pytest.skip(f"Chromium unavailable: {exc}")
+            page = browser.new_context(
+                viewport={"width": 640, "height": 900}
+            ).new_page()
+            _load(page, base, _MIMI2, "characters/MIMI2.vrm")
+
+            # Finger sign: curling the main joint moves the tip palm-ward.
+            _send(page, {"type": "set_intents", "hand_pose": {}})
+            _frames(page, 3)
+            open_metric = page.evaluate(FINGER_METRIC)
+            _send(
+                page,
+                {
+                    "type": "set_intents",
+                    "hand_pose": {
+                        f"{side}{finger}Proximal": {"z": 0.6}
+                        for side in ("left", "right")
+                        for finger in FINGERS
+                    },
+                },
+            )
+            page.wait_for_timeout(200)
+            _frames(page, 3)
+            fist_metric = page.evaluate(FINGER_METRIC)
+            for side in ("left", "right"):
+                for finger in FINGERS:
+                    assert (
+                        fist_metric[side][finger]
+                        > open_metric[side][finger] + 0.002
+                    ), (
+                        side, finger, open_metric[side][finger],
+                        fist_metric[side][finger],
+                    )
+
+            # Pose-layer finger control wins over the hand-pose layer, while
+            # non-pose-managed fingers still receive hand-pose offsets.
+            _send(page, {"type": "set_intents", "hand_pose": {}})
+            _send(page, {"type": "stop_pose", "immediate": True})
+            _frames(page, 3)
+            rest_index = page.evaluate(
+                "() => window.vrm.humanoid.getNormalizedBoneNode"
+                "('rightIndexProximal').rotation.z"
+            )
+            rest_middle = page.evaluate(
+                "() => window.vrm.humanoid.getNormalizedBoneNode"
+                "('rightMiddleProximal').rotation.z"
+            )
+            _send(
+                page,
+                {
+                    "type": "play_pose_timeline",
+                    "keys": [
+                        {
+                            "t": 0.0,
+                            "ease": "smooth",
+                            "bones": {"rightIndexProximal": {"z": 30.0}},
+                            "expressions": {},
+                            "gaze": {"yaw": 0.0, "pitch": 0.0},
+                        },
+                        {
+                            "t": 4.0,
+                            "ease": "smooth",
+                            "bones": {"rightIndexProximal": {"z": 30.0}},
+                            "expressions": {},
+                            "gaze": {"yaw": 0.0, "pitch": 0.0},
+                        },
+                    ],
+                    "loops": 1,
+                    "speed": 1.0,
+                    "fade_in_ms": 0.0,
+                    "fade_out_ms": 0.0,
+                    "max_speed": 540.0,
+                    "name": "finger_precedence",
+                },
+            )
+            page.wait_for_function(
+                "() => window.vrmPoseState().active", timeout=5000
+            )
+            page.wait_for_timeout(120)
+            _frames(page, 2)
+            before = page.evaluate(
+                "() => window.vrm.humanoid.getNormalizedBoneNode"
+                "('rightIndexProximal').rotation.z"
+            )
+            assert before == pytest.approx(
+                rest_index + math.radians(30.0), abs=0.05
+            )
+            _send(
+                page,
+                {
+                    "type": "set_intents",
+                    "hand_pose": {
+                        "rightIndexProximal": {"z": 0.5},
+                        "rightMiddleProximal": {"z": 0.5},
+                    },
+                },
+            )
+            page.wait_for_timeout(200)
+            _frames(page, 2)
+            after_index = page.evaluate(
+                "() => window.vrm.humanoid.getNormalizedBoneNode"
+                "('rightIndexProximal').rotation.z"
+            )
+            after_middle = page.evaluate(
+                "() => window.vrm.humanoid.getNormalizedBoneNode"
+                "('rightMiddleProximal').rotation.z"
+            )
+            assert after_index == pytest.approx(before, abs=1e-3)
+            assert after_middle > rest_middle + 0.2
+            _send(page, {"type": "stop_pose", "immediate": True})
+            _send(page, {"type": "set_intents", "hand_pose": {}})
+            _frames(page, 3)
+
+            # Arm joint clamp.
+            page.evaluate(
+                """
+                () => window.handleCommand(JSON.stringify({
+                  type: 'play_gesture', name: 'rest_pose',
+                  args: {bones: {leftUpperArm: {z: 3.0}, rightLowerArm: {z: -3.0}}},
+                }))
+                """
+            )
+            _frames(page, 5)
+            angles = page.evaluate("() => window.vrmArmAngles()")
+            assert abs(angles["leftUpperArm"][2]) <= 170.0 + 1e-6
+            assert abs(angles["rightLowerArm"][2]) <= 160.0 + 1e-6
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 FINGER_METRIC = r"""
@@ -172,246 +631,3 @@ FINGER_METRIC = r"""
   return out;
 }
 """
-
-CLIP_METRICS = r"""
-() => {
-  const vrm = window.vrm; const get = (n) => vrm.humanoid.getNormalizedBoneNode(n);
-  const pos = (o) => { const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
-  const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
-  vrm.scene.updateMatrixWorld(true);
-  const head = ['head','neck'].map(get).filter(Boolean).map(pos);
-  const torso = ['chest','upperChest','hips'].map(get).filter(Boolean).map(pos);
-  const out = {};
-  for (const side of ['left','right']) {
-    const bones = ['Hand','IndexDistal','MiddleDistal','RingDistal','LittleDistal','ThumbDistal']
-      .map((b) => get(side + b)).filter(Boolean).map(pos);
-    const minTo = (targets) => {
-      let m = 1e9;
-      for (const a of bones) for (const b of targets) m = Math.min(m, dist(a, b));
-      return m;
-    };
-    out[side] = {head: minTo(head), torso: minTo(torso), y: Math.max(...bones.map((p) => p[1]))};
-  }
-  const lTips = ['IndexDistal','MiddleDistal','RingDistal','LittleDistal','ThumbDistal']
-    .map((b) => get('left' + b)).filter(Boolean).map(pos);
-  const rTips = ['IndexDistal','MiddleDistal','RingDistal','LittleDistal','ThumbDistal']
-    .map((b) => get('right' + b)).filter(Boolean).map(pos);
-  let tipD = 1e9;
-  for (const a of lTips) for (const b of rTips) tipD = Math.min(tipD, dist(a, b));
-  out.tips = tipD;
-  const lh = get('leftHand'), rh = get('rightHand');
-  out.hands = lh && rh ? dist(pos(lh), pos(rh)) : 1e9;
-  let finger = 0;
-  for (const side of ['left','right']) for (const f of ['Index','Middle','Ring','Little','Thumb'])
-    for (const j of ['Proximal','Intermediate','Distal','Metacarpal']) {
-      const n = get(side + f + j);
-      if (n) finger = Math.max(finger, Math.abs(n.rotation.z) * 180 / Math.PI);
-    }
-  out.finger = finger;
-  return out;
-}
-"""
-
-
-def test_finger_sign_clip_precedence_and_arm_clamp():
-    server = _serve_repo()
-    port = server.server_address[1]
-    base = f"http://127.0.0.1:{port}"
-    try:
-        with sync_playwright() as p:
-            try:
-                browser = p.chromium.launch()
-            except Exception as exc:  # noqa: BLE001 - optional browser install
-                pytest.skip(f"Chromium unavailable: {exc}")
-            page = browser.new_context(
-                viewport={"width": 640, "height": 900}
-            ).new_page()
-            _load(page, base)
-
-            # ── finger sign: curling the main joint moves the tip palm-ward ─
-            _send(page, {"type": "set_intents", "hand_pose": {}})
-            _frames(page, 3)
-            open_metric = page.evaluate(FINGER_METRIC)
-            _send(
-                page,
-                {
-                    "type": "set_intents",
-                    "hand_pose": {
-                        f"{side}{finger}Proximal": {"z": 0.6}
-                        for side in ("left", "right")
-                        for finger in FINGERS
-                    },
-                },
-            )
-            page.wait_for_timeout(300)
-            _frames(page, 3)
-            fist_metric = page.evaluate(FINGER_METRIC)
-            for side in ("left", "right"):
-                for finger in FINGERS:
-                    assert (
-                        fist_metric[side][finger]
-                        > open_metric[side][finger] + 0.002
-                    ), (side, finger, open_metric[side][finger],
-                        fist_metric[side][finger])
-
-            # ── clip wins on bones it animates; hand pose fills the rest ───
-            # wave_big's hands are fully open, so it has no finger tracks and
-            # the hand-pose layer must show through a playing clip.
-            _send(page, {"type": "set_intents", "hand_pose": {}})
-            _send(
-                page,
-                {
-                    "type": "play_clip",
-                    "name": "wave_big",
-                    "url": f"{base}/assets/animations/wave_big.vrma",
-                    "loops": 1,
-                },
-            )
-            page.wait_for_function(
-                "() => window.vrmClipState().active", timeout=10000
-            )
-            page.wait_for_timeout(400)
-            page.evaluate("() => window.vrmPauseClip(true)")
-            _frames(page, 3)
-            before = page.evaluate(
-                "() => window.vrm.humanoid.getNormalizedBoneNode"
-                "('rightIndexProximal').rotation.z"
-            )
-            _send(
-                page,
-                {
-                    "type": "set_intents",
-                    "hand_pose": {"rightIndexProximal": {"z": 0.5}},
-                },
-            )
-            page.wait_for_timeout(300)
-            _frames(page, 3)
-            after = page.evaluate(
-                "() => window.vrm.humanoid.getNormalizedBoneNode"
-                "('rightIndexProximal').rotation.z"
-            )
-            assert after > before + 0.1
-
-            # point_forward animates the middle finger, so the clip value wins
-            # over the hand pose there (no bone fighting).
-            page.evaluate("() => window.vrmPauseClip(false)")
-            _send(page, {"type": "stop_clip"})
-            page.wait_for_timeout(400)
-            _send(page, {"type": "set_intents", "hand_pose": {}})
-            _send(
-                page,
-                {
-                    "type": "play_clip",
-                    "name": "point_forward",
-                    "url": f"{base}/assets/animations/point_forward.vrma",
-                    "loops": 1,
-                },
-            )
-            page.wait_for_function(
-                "() => window.vrmClipState().active", timeout=10000
-            )
-            page.wait_for_timeout(500)
-            page.evaluate("() => window.vrmPauseClip(true)")
-            _frames(page, 3)
-            before = page.evaluate(
-                "() => window.vrm.humanoid.getNormalizedBoneNode"
-                "('rightMiddleProximal').rotation.z"
-            )
-            _send(
-                page,
-                {
-                    "type": "set_intents",
-                    "hand_pose": {"rightMiddleProximal": {"z": 0.5}},
-                },
-            )
-            page.wait_for_timeout(300)
-            _frames(page, 3)
-            after = page.evaluate(
-                "() => window.vrm.humanoid.getNormalizedBoneNode"
-                "('rightMiddleProximal').rotation.z"
-            )
-            assert after == pytest.approx(before, abs=1e-6)
-
-            # ── arm joint clamp ───────────────────────────────────────────
-            _send(page, {"type": "stop_clip"})
-            page.wait_for_timeout(400)
-            page.evaluate(
-                """
-                () => window.handleCommand(JSON.stringify({
-                  type: 'play_gesture', name: 'rest_pose',
-                  args: {bones: {leftUpperArm: {z: 3.0}, rightLowerArm: {z: -3.0}}},
-                }))
-                """
-            )
-            _frames(page, 5)
-            angles = page.evaluate("() => window.vrmArmAngles()")
-            assert abs(angles["leftUpperArm"][2]) <= 170.0 + 1e-6
-            assert abs(angles["rightLowerArm"][2]) <= 160.0 + 1e-6
-
-            browser.close()
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def test_arm_clips_reach_extremes_without_penetration():
-    server = _serve_repo()
-    port = server.server_address[1]
-    base = f"http://127.0.0.1:{port}"
-    try:
-        with sync_playwright() as p:
-            try:
-                browser = p.chromium.launch()
-            except Exception as exc:  # noqa: BLE001 - optional browser install
-                pytest.skip(f"Chromium unavailable: {exc}")
-            page = browser.new_context(
-                viewport={"width": 640, "height": 900}
-            ).new_page()
-            _load(page, base)
-            for name, expected in EXPECTED.items():
-                _reset_fingers(page)
-                _send(
-                    page,
-                    {
-                        "type": "play_clip",
-                        "name": name,
-                        "url": f"{base}/assets/animations/{name}.vrma",
-                        "loops": 1,
-                    },
-                )
-                page.wait_for_function(
-                    "() => window.vrmClipState().active", timeout=10000
-                )
-                acc = {
-                    "leftHead": 9.9, "rightHead": 9.9,
-                    "leftTorso": 9.9, "rightTorso": 9.9,
-                    "leftY": 0.0, "rightY": 0.0,
-                    "tips": 9.9, "hands": 9.9, "finger": 0.0,
-                }
-                while page.evaluate("() => window.vrmClipState().active"):
-                    page.wait_for_timeout(45)
-                    m = page.evaluate(CLIP_METRICS)
-                    for side in ("left", "right"):
-                        acc[f"{side}Head"] = min(acc[f"{side}Head"], m[side]["head"])
-                        acc[f"{side}Torso"] = min(acc[f"{side}Torso"], m[side]["torso"])
-                        acc[f"{side}Y"] = max(acc[f"{side}Y"], m[side]["y"])
-                    acc["tips"] = min(acc["tips"], m["tips"])
-                    acc["hands"] = min(acc["hands"], m["hands"])
-                    acc["finger"] = max(acc["finger"], m["finger"])
-
-                # Safety: no hand inside the head or torso.
-                assert acc["leftHead"] >= MIN_HEAD_CLEARANCE, (name, acc)
-                assert acc["rightHead"] >= MIN_HEAD_CLEARANCE, (name, acc)
-                assert acc["leftTorso"] >= MIN_TORSO_CLEARANCE, (name, acc)
-                assert acc["rightTorso"] >= MIN_TORSO_CLEARANCE, (name, acc)
-                # Documented reach / shape per clip.
-                for key, (op, value) in expected.items():
-                    actual = acc[key]
-                    if op == "<=":
-                        assert actual <= value + 1e-6, (name, key, acc)
-                    else:
-                        assert actual >= value - 1e-6, (name, key, acc)
-            browser.close()
-    finally:
-        server.shutdown()
-        server.server_close()

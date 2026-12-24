@@ -1,0 +1,170 @@
+{
+  "version": 1,
+  "name": "Point",
+  "tags": [
+    "point",
+    "there",
+    "direction"
+  ],
+  "description": "Right arm raised and extended forward with the index finger pointing; arms rest at both ends.",
+  "when_to_use": "Use when drawing attention to something nearby or indicating a direction.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Point",
+        "tags": [],
+        "description": "Point",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 35.0,
+          "rightArm.forward": 62.0,
+          "rightArm.twist": -5.0,
+          "rightForearm.bend": 18.0,
+          "rightWrist.bend": -5.0,
+          "rightWrist.twist": -8.0,
+          "head.yaw": -3.0,
+          "head.roll": 2.0,
+          "chest.twist": -4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "point"
+        },
+        "expressions": {
+          "happy": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.9,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Hold",
+        "tags": [],
+        "description": "Hold",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 33.0,
+          "rightArm.forward": 60.0,
+          "rightArm.twist": -5.0,
+          "rightForearm.bend": 20.0,
+          "rightWrist.bend": -3.0,
+          "rightWrist.twist": -8.0,
+          "head.yaw": -2.0,
+          "head.roll": 4.0,
+          "chest.twist": -4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "point"
+        },
+        "expressions": {
+          "happy": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.25,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Lower point",
+        "tags": [],
+        "description": "Lower point",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 10.0,
+          "rightArm.forward": 20.0,
+          "rightForearm.bend": 12.0,
+          "head.yaw": 0.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.1
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "name": "Hug",
+  "tags": [
+    "hug",
+    "arms_crossed",
+    "self_soothe"
+  ],
+  "description": "Arms fold across the chest in a warm self-hug; arms rest at both ends.",
+  "when_to_use": "Use for a comforting hug, self-soothing, or a warm thank-you.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Hug",
+        "tags": [],
+        "description": "Hug",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": -8.0,
+          "head.roll": 5.0,
+          "chest.lean": 4.0,
+          "spine.lean": 2.0,
+          "leftShoulder.raise": 8.0,
+          "rightShoulder.raise": 8.0,
+          "leftArm.raise": -14.0,
+          "leftArm.forward": 58.0,
+          "leftArm.twist": 28.0,
+          "leftForearm.bend": 102.0,
+          "leftWrist.bend": 10.0,
+          "leftWrist.twist": 25.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 52.0,
+          "rightArm.twist": 28.0,
+          "rightForearm.bend": 112.0,
+          "rightWrist.bend": 10.0,
+          "rightWrist.twist": -25.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.4,
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": -0.05
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Squeeze",
+        "tags": [],
+        "description": "Squeeze",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": -8.0,
+          "head.roll": 8.0,
+          "chest.lean": 5.0,
+          "spine.lean": 2.0,
+          "leftShoulder.raise": 8.0,
+          "rightShoulder.raise": 8.0,
+          "leftArm.raise": -14.0,
+          "leftArm.forward": 60.0,
+          "leftArm.twist": 28.0,
+          "leftForearm.bend": 108.0,
+          "leftWrist.bend": 10.0,
+          "leftWrist.twist": 25.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 54.0,
+          "rightArm.twist": 28.0,
+          "rightForearm.bend": 116.0,
+          "rightWrist.bend": 10.0,
+          "rightWrist.twist": -25.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.45,
+          "happy": 0.3
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": -0.05
+        }
+      }
+    },
+    {
+      "t": 2.5,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Hug hold",
+        "tags": [],
+        "description": "Hug hold",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": -8.0,
+          "head.roll": 5.0,
+          "chest.lean": 4.0,
+          "spine.lean": 2.0,
+          "leftShoulder.raise": 8.0,
+          "rightShoulder.raise": 8.0,
+          "leftArm.raise": -14.0,
+          "leftArm.forward": 58.0,
+          "leftArm.twist": 28.0,
+          "leftForearm.bend": 102.0,
+          "leftWrist.bend": 10.0,
+          "leftWrist.twist": 25.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 52.0,
+          "rightArm.twist": 28.0,
+          "rightForearm.bend": 112.0,
+          "rightWrist.bend": 10.0,
+          "rightWrist.twist": -25.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "relaxed": 0.4,
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": -0.05
+        }
+      }
+    },
+    {
+      "t": 3.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

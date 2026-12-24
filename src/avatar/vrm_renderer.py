@@ -25,6 +25,12 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from avatar.renderer import AvatarRenderer, Capabilities
 from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
+from avatar.vrm_gestures import (
+    DEFAULT_GESTURE_MANIFEST,
+    VrmGesture,
+    VrmGestureError,
+    load_gesture_manifest,
+)
 from avatar.body_spec import (
     BodySpecError,
     load_body_spec,
@@ -315,6 +321,7 @@ class VrmRenderer:
         hand_poses_path: str | Path | None = None,
         hand_pose: str = "relaxed",
         body_spec_path: str | Path | None = None,
+        gestures_manifest: str | Path | None = DEFAULT_GESTURE_MANIFEST,
     ) -> None:
         self._widget = widget
         self._model_path = Path(model_path) if model_path else _DEFAULT_MODEL
@@ -384,12 +391,15 @@ class VrmRenderer:
             self._talking_min_s, float(talking_gesture_max_s)
         )
         self._talking_gain = max(0.1, float(talking_gesture_gain))
-        self._talking_clip_names = [
-            clip.name for clip in self._clips if clip.matches("talking")
-        ]
+        self._talking_clip_names: list[str] = []
         self._talking_next_at: float | None = None
         self._talking_last_clip = ""
         self._talking_clip_active = False
+        self._talking_pose_name = ""
+        self._talking_pose_ends_at: float | None = None
+        # Step 16f: body-tag/touch pose gestures (distinct from talking layer).
+        self._body_gesture_name = ""
+        self._body_gesture_ends_at: float | None = None
         self._last_touch_at = -1e9
         self._hit_probe_interval = max(0.0, float(hit_probe_interval))
         self._last_hit: dict[str, Any] | None = None
@@ -482,6 +492,25 @@ class VrmRenderer:
             logger.warning("[vrm] body spec unavailable: %s", exc)
             self._body_spec = None
         self._active_pose_name: str = ""
+        # Step 16f: rest-relative pose gesture timelines replace the broken
+        # T-pose-based arm/hand VRMA clips.
+        try:
+            self._gestures = load_gesture_manifest(
+                gestures_manifest,
+                spec=self._body_spec,
+                hand_library=self._hand_library,
+            )
+        except VrmGestureError as exc:
+            logger.warning("[vrm] gesture timelines unavailable: %s", exc)
+            self._gestures = []
+        self._gestures_by_name = {
+            gesture.name: gesture for gesture in self._gestures
+        }
+        self._talking_clip_names = [
+            gesture.name
+            for gesture in self._gestures
+            if gesture.kind == "talking"
+        ]
 
         # Cursor gaze target/current, normalised -1..1, eased like Live2D.
         self._cursor_x: float = 0.0
@@ -546,6 +575,12 @@ class VrmRenderer:
         if clip_signal is not None:
             try:
                 clip_signal.connect(self._on_clip_finished)
+            except (AttributeError, TypeError):
+                pass
+        pose_signal = getattr(self._widget, "pose_stopped", None)
+        if pose_signal is not None:
+            try:
+                pose_signal.connect(self._on_pose_stopped)
             except (AttributeError, TypeError):
                 pass
         view_signal = getattr(self._widget, "view_state", None)
@@ -672,6 +707,10 @@ class VrmRenderer:
             self._motion_playing = False
             self._active_motion = ""
 
+    def _on_pose_stopped(self) -> None:
+        """The page finished fading out the active pose layer."""
+        self._active_pose_name = ""
+
     # ── idle clip scheduler (Step 16b) ───────────────────────────────────────
 
     def _idle_delay(self) -> float:
@@ -687,6 +726,8 @@ class VrmRenderer:
             and self._liveliness > 0.0
             and not self._speaking
             and not self._actions
+            and not self._body_gesture_name
+            and not self._talking_clip_active
             and bool(self._idle_clip_names)
         )
 
@@ -748,6 +789,7 @@ class VrmRenderer:
             and self._loaded_caps is not None
             and self._speaking
             and not self._actions
+            and not self._body_gesture_name
             and bool(self._talking_clip_names)
             and (now - self._last_touch_at) >= 1.5
         )
@@ -756,14 +798,27 @@ class VrmRenderer:
         if not self._talking_clip_active:
             return
         self._talking_clip_active = False
+        pose_name = self._talking_pose_name
+        self._talking_pose_name = ""
+        self._talking_pose_ends_at = None
+        if pose_name:
+            stop_pose = getattr(self._widget, "stop_pose", None)
+            if callable(stop_pose):
+                try:
+                    stop_pose(immediate=False)
+                except (AttributeError, TypeError):
+                    pass
+            if self._active_pose_name == pose_name:
+                self._active_pose_name = ""
+        else:
+            stop = getattr(self._widget, "stop_clip", None)
+            if callable(stop):
+                try:
+                    stop()
+                except (AttributeError, TypeError):
+                    pass
         self._motion_playing = False
         self._active_motion = ""
-        stop = getattr(self._widget, "stop_clip", None)
-        if callable(stop):
-            try:
-                stop()
-            except (AttributeError, TypeError):
-                pass
         self._talking_next_at = (
             now + self._talking_delay() if schedule and self._speaking else None
         )
@@ -771,16 +826,58 @@ class VrmRenderer:
     def _interrupt_talking_clip(self) -> None:
         self._stop_talking_clip(float(self._clock()), schedule=True)
 
+    def _play_talking_gesture(self, name: str, now: float) -> bool:
+        gesture = self._gestures_by_name.get(str(name))
+        if gesture is None or gesture.kind != "talking":
+            return False
+        if not self.play_pose_timeline(
+            gesture.timeline, loops=1, name=gesture.name
+        ):
+            return False
+        self._talking_clip_active = True
+        self._talking_pose_name = gesture.name
+        self._talking_pose_ends_at = now + gesture.duration
+        self._talking_last_clip = gesture.name
+        self._talking_next_at = None
+        return True
+
+    def _expire_body_gesture(self, now: float) -> None:
+        if not self._body_gesture_name:
+            return
+        ends = self._body_gesture_ends_at
+        if ends is not None and now < ends:
+            return
+        name = self._body_gesture_name
+        self._body_gesture_name = ""
+        self._body_gesture_ends_at = None
+        if self._active_pose_name == name:
+            self._active_pose_name = ""
+        if self._speaking and self._talking_gestures_enabled:
+            self._talking_next_at = now + self._talking_delay()
+
     def _service_talking_gestures(self, now: float) -> None:
+        self._expire_body_gesture(now)
         if not self._talking_base_allowed(now):
             if self._talking_clip_active:
                 self._stop_talking_clip(now, schedule=False)
             self._talking_next_at = None
             return
+        if self._talking_clip_active:
+            ends = self._talking_pose_ends_at
+            if ends is not None and now < ends:
+                return
+            name = self._talking_pose_name
+            self._talking_clip_active = False
+            self._talking_pose_name = ""
+            self._talking_pose_ends_at = None
+            if self._active_pose_name == name:
+                self._active_pose_name = ""
+            self._talking_next_at = now + self._talking_delay()
+            return
         if self._talking_next_at is None:
             self._talking_next_at = now + self._talking_delay()
             return
-        if self._talking_clip_active or self._motion_playing:
+        if self._motion_playing:
             return
         if self._idle_clip_active:
             return
@@ -795,11 +892,9 @@ class VrmRenderer:
             self._talking_next_at = now + self._talking_delay()
             return
         name = self._rng.choice(choices)
-        if not self.play_motion(name, 1):
+        if not self._play_talking_gesture(name, now):
             self._talking_next_at = now + self._talking_delay()
             return
-        self._talking_clip_active = True
-        self._talking_last_clip = name
         self._talking_next_at = None
 
     def _on_perf(self, payload: Mapping[str, Any]) -> None:
@@ -815,6 +910,13 @@ class VrmRenderer:
         self._motion_playing = False
         self._idle_clip_active = False
         self._idle_next_at = None
+        self._talking_clip_active = False
+        self._talking_pose_name = ""
+        self._talking_pose_ends_at = None
+        self._talking_next_at = None
+        self._body_gesture_name = ""
+        self._body_gesture_ends_at = None
+        self._active_pose_name = ""
         self._model_id = str(self._model_path)
         self._humanoid_bones = {
             str(name) for name in raw_caps.get("humanoidBones", [])
@@ -1275,13 +1377,17 @@ class VrmRenderer:
         caps = capabilities_from_loaded(
             raw, self._map, self._model_id, self._moods
         )
-        # Step 16e: advertises which gesture clips/tags this renderer can play,
-        # so motion-gated body tags are offered only where they exist.
-        if self._clips:
-            motions = set(caps.gestures)
-            for clip in self._clips:
-                motions.add(clip.name)
-                motions.update(clip.tags)
+        # Step 16e/16f: advertise which gesture clips and body-spec pose
+        # timelines this renderer can play, so motion-gated body tags are
+        # offered only where they exist.  Legacy clip names stay as aliases of
+        # their replacement pose timelines.
+        motions = set(caps.gestures)
+        for clip in self._clips:
+            motions.add(clip.name)
+            motions.update(clip.tags)
+        for gesture in self._gestures:
+            motions.update(gesture.capability_names())
+        if motions:
             caps.gestures = motions
         return caps
 
@@ -1890,6 +1996,10 @@ class VrmRenderer:
             if kind == "clear":
                 self._actions.clear()
                 self._director.touch_gesture("")
+                if self._body_gesture_name:
+                    self.stop_pose()
+                    self._body_gesture_name = ""
+                    self._body_gesture_ends_at = None
                 continue
             if kind == "hand":
                 self.set_hand_pose(str(action.get("name", "")))
@@ -1898,7 +2008,13 @@ class VrmRenderer:
                 self._apply_fx_action(action)
                 continue
             if kind == "gesture":
-                clip = self.clip_for_tag(str(action.get("name", "")))
+                gesture_name = str(action.get("name", ""))
+                gesture = self.gesture_for_tag(gesture_name)
+                if gesture is not None and self.play_body_gesture(
+                    gesture.name, now
+                ):
+                    continue
+                clip = self.clip_for_tag(gesture_name)
                 if clip is not None and self.play_motion(clip.name, 1):
                     continue
             if kind not in ("look", "gesture", "wink"):
@@ -2005,11 +2121,18 @@ class VrmRenderer:
         return self._hand_blender.set_pose(str(name))
 
     def play_touch_gesture(self, name: str) -> None:
-        # A manifest clip wins when the touch/gesture tag exists; otherwise
-        # keep the existing procedural content/startle envelopes.
+        # A body-spec pose timeline wins over a VRMA clip for gesture tags;
+        # otherwise a manifest clip wins when the tag exists, and the existing
+        # procedural content/startle envelopes remain the fallback.
         self._last_touch_at = float(self._clock())
         self._interrupt_idle_clip()
         self._interrupt_talking_clip()
+        gesture = self.gesture_for_tag(str(name))
+        if gesture is not None and self.play_body_gesture(
+            gesture.name, float(self._clock())
+        ):
+            self._talking_next_at = None
+            return
         self.stop_pose()
         clip = self.clip_for_tag(str(name))
         if clip is not None and self.play_motion(clip.name, 1):
@@ -2063,6 +2186,41 @@ class VrmRenderer:
 
     def motion_names(self) -> list[str]:
         return [clip.name for clip in self._clips]
+
+    def gesture_for_tag(self, tag: str) -> VrmGesture | None:
+        """Return the body-spec pose timeline matching a gesture tag."""
+        wanted = str(tag).strip().lower()
+        if not wanted:
+            return None
+        exact = self._gestures_by_name.get(str(tag).strip())
+        if exact is not None:
+            return exact
+        for gesture in self._gestures:
+            if gesture.matches(wanted):
+                return gesture
+        return None
+
+    def gesture_names(self) -> list[str]:
+        return [gesture.name for gesture in self._gestures]
+
+    def play_body_gesture(self, name: str, now: float | None = None) -> bool:
+        """Play a body-tag/touch gesture as a body-spec pose timeline."""
+        gesture = self.gesture_for_tag(str(name))
+        if gesture is None or gesture.kind != "gesture":
+            return False
+        if self._talking_clip_active:
+            self._interrupt_talking_clip()
+        if self._motion_playing or self._idle_clip_active:
+            self.stop_motion()
+        if not self.play_pose_timeline(
+            gesture.timeline, loops=1, name=gesture.name
+        ):
+            return False
+        started = float(self._clock()) if now is None else float(now)
+        self._body_gesture_name = gesture.name
+        self._body_gesture_ends_at = started + gesture.duration
+        self._talking_next_at = None
+        return True
 
     def play_pose_timeline(
         self,
