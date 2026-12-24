@@ -8,7 +8,7 @@ bridge, and translates the pure-Python protocol into signals.  ``VrmRenderer``
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +69,8 @@ class VrmWidget(QWebEngineView):
     load_progress = Signal(dict)
     perf = Signal(dict)
     clip_finished = Signal(str)
+    pose_started = Signal(str)
+    pose_stopped = Signal()
     view_state = Signal(dict)
     # Step 16h: a decoded SilhouetteMask, or None while the page has no model.
     silhouette_mask = Signal(object)
@@ -252,6 +254,34 @@ class VrmWidget(QWebEngineView):
         """Fade out the active VRMA clip."""
         self._send(Command.create("stop_clip"))
 
+    def play_pose_timeline(
+        self,
+        keys: Sequence[Mapping[str, Any]],
+        *,
+        loops: int = 1,
+        speed: float = 1.0,
+        fade_in_ms: float = 250.0,
+        fade_out_ms: float = 250.0,
+        max_speed: float = 540.0,
+        name: str = "",
+    ) -> None:
+        """Send expanded pose keys (relative bone degrees) to the page."""
+        payload: dict[str, Any] = {
+            "keys": [dict(key) for key in keys],
+            "loops": int(loops),
+            "speed": float(speed),
+            "fade_in_ms": float(fade_in_ms),
+            "fade_out_ms": float(fade_out_ms),
+            "max_speed": float(max_speed),
+        }
+        if name:
+            payload["name"] = str(name)
+        self._send(Command.create("play_pose_timeline", **payload))
+
+    def stop_pose(self, *, immediate: bool = False) -> None:
+        """Fade out (or immediately clear) the pose timeline layer."""
+        self._send(Command.create("stop_pose", immediate=bool(immediate)))
+
     def set_view(
         self,
         yaw: float,
@@ -376,6 +406,10 @@ class VrmWidget(QWebEngineView):
             self.perf.emit(dict(event.payload))
         elif event.kind == "clip_finished":
             self.clip_finished.emit(str(event.payload["name"]))
+        elif event.kind == "pose_started":
+            self.pose_started.emit(str(event.payload.get("name", "")))
+        elif event.kind == "pose_stopped":
+            self.pose_stopped.emit()
         elif event.kind == "view_state":
             self.view_state.emit(dict(event.payload))
         elif event.kind == "silhouette_mask":

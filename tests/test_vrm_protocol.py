@@ -79,6 +79,25 @@ def test_load_model_round_trips_as_json() -> None:
                 "rightThumbDistal": {"z": -0.2},
             },
         }),
+        ("play_pose_timeline", {
+            "keys": [
+                {
+                    "t": 0.0,
+                    "ease": "smooth",
+                    "bones": {"head": {"y": 0.2}, "rightUpperArm": {"z": -0.4}},
+                    "expressions": {"happy": 0.5},
+                    "gaze": {"yaw": 0.1, "pitch": -0.2},
+                },
+                {"t": 1.0, "ease": "linear", "bones": {"head": {"y": -0.2}}},
+            ],
+            "name": "wave",
+            "loops": 2,
+            "speed": 1.5,
+            "fade_in_ms": 250.0,
+            "fade_out_ms": 250.0,
+            "max_speed": 540.0,
+        }),
+        ("stop_pose", {"immediate": True}),
         ("zoom_at", {"x": 300.0, "y": 220.0, "steps": 1}),
         ("view_preset", {"name": "face"}),
         ("dispose", {}),
@@ -126,6 +145,8 @@ def test_all_command_types_validate(kind: str, payload: dict) -> None:
             "height": 820.0,
         }),
         ("clip_finished", {"name": "wave"}),
+        ("pose_started", {"name": "wave", "duration": 2.4}),
+        ("pose_stopped", {}),
         ("view_state", {
             "yaw": 11.0,
             "pitch": 3.0,
@@ -193,6 +214,21 @@ def test_wrong_field_types_are_rejected() -> None:
     with pytest.raises(ProtocolError, match="finite number"):
         Command.create(
             "set_intents", hand_pose={"leftIndexProximal": {"z": "x"}}
+        )
+
+
+def test_pose_timeline_rejects_unknown_ease_and_bad_keys() -> None:
+    with pytest.raises(ProtocolError, match="unknown ease"):
+        Command.create(
+            "play_pose_timeline",
+            keys=[{"t": 0, "ease": "bounce", "bones": {"head": {"y": 0.1}}}],
+        )
+    with pytest.raises(ProtocolError, match="field 'keys'"):
+        Command.create("play_pose_timeline", keys="not-a-list")
+    with pytest.raises(ProtocolError, match="unknown timeline key"):
+        Command.create(
+            "play_pose_timeline",
+            keys=[{"t": 0, "surprise": 1}],
         )
 
 

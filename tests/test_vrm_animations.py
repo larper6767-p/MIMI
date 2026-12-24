@@ -22,13 +22,13 @@ from avatar.vrm_animations import (  # noqa: E402
 def test_committed_manifest_clips_are_redistributable():
     clips = load_animation_manifest()
     names = {clip.name for clip in clips}
-    # Step 16e adds the arm gestures; the original six must stay.
-    assert {"idle_a", "idle_b", "wave", "nod", "shake", "tilt"} <= names
+    # Step 16f: only clips that work in VRMA remain (head/nod/shake/tilt/idles).
+    assert names == {"idle_a", "idle_b", "nod", "shake", "tilt"}
     assert {
-        "wave_big", "point_forward", "shrug", "hands_open_explain",
+        "wave", "wave_big", "point_forward", "shrug", "hands_open_explain",
         "think_chin", "cheer", "hug_self", "counting_fingers",
         "heart_hands", "talking_1", "talking_2", "talking_3",
-    } <= names
+    }.isdisjoint(names)
     for clip in clips:
         assert clip.license in REDISTRIBUTABLE_LICENSES
         assert clip.source
@@ -58,10 +58,11 @@ def test_committed_vrma_files_are_glb_with_vrm_animation_extension():
 
 def test_manifest_tags_map_to_clips():
     clips = load_animation_manifest()
-    wave = next(clip for clip in clips if clip.name == "wave")
-    assert wave.matches("wave")
-    assert wave.matches("greeting")
-    assert not wave.matches("nod")
+    nod = next(clip for clip in clips if clip.name == "nod")
+    assert nod.matches("nod")
+    assert nod.matches("yes")
+    assert not nod.matches("wave")
+    assert not nod.matches("talking")
 
 
 def _write_manifest(tmp_path: Path, clips: list[dict]) -> Path:

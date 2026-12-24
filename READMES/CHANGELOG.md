@@ -194,6 +194,100 @@ pill, and resize strips stay interactive.
   staging and each script's project-root calculation.  Live2D/VRM goldens are
   unchanged.
 
+## 2026-12 - VRM Phase 2, Step 17: semantic body spec and Web Studio
+
+A new body-relative vocabulary replaces hand-tuned per-bone numbers, and a local
+Studio lets poses and timelines be authored against the real rig.
+
+- `config/body_spec.json` defines 31 semantic controls (head, neck, chest/spine,
+  shoulders, arms, wrists, hips) with degree ranges, measured signs, bone
+  weights, plain-English descriptions, 16c head limits, 16e arm limits and the
+  16e hand-pose names.  `avatar/body_spec.py` validates poses/timelines, clamps
+  them, expands hands, composes the rest pose, rate-limits steps and exports a
+  compact prompt block.  `web/studio/pose_engine.js` is the numeric twin; a
+  Node/Python golden test compares bone degrees on MIMI2.
+- Pose JSON is `{version, joints, hands, expressions, gaze}` with `part.control`
+  keys.  Timelines are `[{t, ease, pose}, ...]` with `linear`, `smooth`,
+  `ease_in`, `ease_out` and `step`.  A shared speed limit (540 deg/s by default)
+  prevents teleporting between keys, and a collision guard compares hand/arm
+  bone positions with the head (50 mm) and torso (40 mm).
+- The pose layer runs on top of rest pose, VRMA clips, intents and the 16e hand
+  pose layer, fades in/out, interrupts cleanly, and is exposed through
+  `play_pose_timeline` / `stop_pose` in the Qt-to-page protocol.
+- `web/studio/` is a three.js/three-vrm Studio served by `tools/studio.py` or
+  the tray's **Open Studio** action.  It loads validated dropped `.vrm` files,
+  has orbit/pan/zoom, spec sliders, click-to-select bones, a clamped rotate
+  gizmo with L/R mirroring, hand presets, expression sliders, gaze, a keyframe
+  timeline, pose/timeline save and load, Body Spec export, PNG screenshot,
+  background colour and undo/redo.  All dependencies are vendored.
+- `assets/poses/` ships 12 starter documents: think, shy, excited, explain,
+  listen, tease, shrug, heart hands, bow, idle sway, wave and count 1-2-3.
+- Tests cover spec/player numbers, JSON validation, Python/JS parity, collision
+  cases, server APIs, every starter document on MIMI2, console errors and an
+  opt-in headed scrub benchmark (111 FPS at 1280x800 locally).  Live2D goldens
+  and the pet code paths are untouched.
+
+Step 17 originally branched from `step16e-vrm-arm-gestures` (`68047e1`).
+Step 16f carries the Step 17 body-spec, pose player, and Studio commit onto
+`main` so its replacement gestures can use that player; see Step 16f below.
+
+## 2026-12 - VRM Phase 2, Step 16f: pose-timeline gesture bugfix
+
+The Step 16e arm and talking VRMA clips were authored against a T-pose base, so
+playing them from the rest pose folded or lifted the arms wrongly.  The broken
+arm/hand/talking clips are now rest-relative body-spec pose timelines played
+through the Step 17 pose player.
+
+- `assets/poses/gestures/manifest.json` lists 12 validated timelines: nine
+  gestures (`wave`, `explain`, `shrug`, `point`, `think`, `cheer`, `hug`,
+  `count`, `heart`) and three talking gestures (`talking_1`, `talking_2`,
+  `talking_3`).  `avatar/vrm_gestures.py` is the trust boundary: it resolves
+  files inside the gesture directory, validates each timeline through the
+  Step 17 body spec, and records the manifest's `raised_arms` metadata.
+- Starter poses are reused where they match (`wave`, `shrug`,
+  `count_three` for `count`, `heart_hands` for `heart`, `explain`); the
+  remaining gestures and talking timelines are authored in the same semantic
+  vocabulary.  Every timeline starts and ends at rest, with an explicit 0.2 s
+  rest hold so the first rendered frame is still rest even at low frame rates.
+  `raised_arms` documents the raised sides: `explain` both (right 40°, left
+  14°), `shrug` both (16°), `count` right (30°), `heart` both (24°), plus the
+  raised `wave`, `point`, `think`, and `cheer` arms.
+- **Deletion rather than track stripping.**  The 13 old gesture/talking VRMA
+  files were deleted outright with their manifest entries; `idle_a`, `idle_b`,
+  `nod`, `shake`, and `tilt` remain VRMA.  The old arm clips were authored as
+  T-pose-relative data, so stripping only shoulder/arm/hand tracks would leave
+  empty or misleading files and stale names.  `tools/make_vrma_clips.py` now
+  emits only the five retained clips.  Legacy clip names remain aliases in the
+  gesture manifest and in `caps.gestures` (`wave_big`, `hands_open_explain`,
+  `point_forward`, `think_chin`, `hug_self`, `counting_fingers`,
+  `heart_hands`, `cheer`, `shrug`) so existing `body_actions.json`
+  `motion_any` gates still resolve.
+- Body tags (`wave`, `explain`, `shrug`, `point`, `think`, `cheer`, `hug`,
+  `count`, `heart`) and touch shortcuts resolve to pose timelines through
+  `VrmRenderer.play_body_gesture`; touching or a body tag interrupts a talking
+  gesture, and caps gating is unchanged, so Live2D and the `caps=None` prompt
+  stay untouched.  The talking scheduler plays `talking_1..3` through the same
+  pose player every 3–8 s while speaking, is config-gated by
+  `vrm.talking_gestures_enabled` / `_min_s` / `_max_s`, never repeats back to
+  back, and waits for the timeline duration before scheduling the next one.
+- **Numeric safety in real Chromium** (`tests/test_vrm_arm_numeric.py`, MIMI2
+  plus the local red/white MIMI variant, all 12 timelines): sampled at t=0,
+  first frame, mid, last frame, and fade-in/out, arm bones equal rest within
+  0.00° at both ends, non-raised upper arms never move closer to T-pose than
+  rest, every gesture visibly moves (minimum measured 60.6°, threshold 5°), and
+  the worst hand clearance is
+  0.172 m from the head (threshold 0.05 m) and 0.119 m from the torso
+  (threshold 0.04 m) on `hug`.  Finger sign, pose-layer finger precedence, and
+  the arm clamp are also checked.
+- **Performance** with the `wave` pose timeline looping in headed Chromium
+  (640×800, Intel D3D11): 48.0 fps average and 48.0 fps minimum across three
+  windows, 0 long tasks, 0 bounds recomputes (`tests/test_vrm_gesture_perf.py`,
+  opt-in via `EVELYN_STEP16F_HEADED=1`; headless SwiftShader runs ~8–10 fps).
+  Six 6-frame screenshot strips are in `READMES/step16f/` for `talking_1`,
+  `wave`, `shrug`, `think`, `cheer`, and `hug`; the full report, including the
+  model-identity finding for the Step 17 Studio screenshots, is in
+  `READMES/step16f/REPORT.md`.
+
 ## 2026-12 - VRM Phase 2, Step 16e: arm and hand gestures
 
 Evelyn now uses real arms and hands, with finger poses and gestures tied to what

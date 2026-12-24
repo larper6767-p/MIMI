@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "name": "Excited",
+  "tags": [
+    "excited",
+    "cheer",
+    "happy",
+    "celebrate"
+  ],
+  "description": "Both arms lifted overhead, open hands, bright face.",
+  "when_to_use": "Use for good news, a win, or greeting something she loves.",
+  "joints": {
+    "head.pitch": 8.0,
+    "chest.lean": -5.0,
+    "spine.lean": -3.0,
+    "leftArm.raise": 118.0,
+    "leftArm.forward": 16.0,
+    "leftForearm.bend": 28.0,
+    "leftWrist.bend": 10.0,
+    "rightArm.raise": 118.0,
+    "rightArm.forward": 16.0,
+    "rightForearm.bend": 28.0,
+    "rightWrist.bend": -10.0,
+    "leftShoulder.raise": 12.0,
+    "rightShoulder.raise": 12.0
+  },
+  "hands": {
+    "left": "open",
+    "right": "open"
+  },
+  "expressions": {
+    "happy": 1.0,
+    "surprised": 0.2
+  },
+  "gaze": {
+    "yaw": 0.0,
+    "pitch": 0.2
+  }
+}

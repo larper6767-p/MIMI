@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "name": "Explain",
+  "tags": [
+    "explain",
+    "present",
+    "teach"
+  ],
+  "description": "One palm forward, other hand relaxed, head turned to the listener; arms rest at both ends.",
+  "when_to_use": "Use while walking someone through an idea or pointing out a detail.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Present",
+        "tags": [],
+        "description": "Present",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 8.0,
+          "head.roll": 3.0,
+          "neck.yaw": 4.0,
+          "chest.twist": 9.0,
+          "spine.twist": 5.0,
+          "hips.shift": 5.0,
+          "rightArm.raise": 40.0,
+          "rightArm.forward": 62.0,
+          "rightForearm.bend": 68.0,
+          "rightWrist.bend": 18.0,
+          "rightWrist.twist": -12.0,
+          "leftArm.raise": 14.0,
+          "leftArm.forward": 24.0,
+          "leftForearm.bend": 48.0,
+          "leftWrist.bend": 8.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.1,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Offer",
+        "tags": [],
+        "description": "Offer",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 6.0,
+          "head.roll": 5.0,
+          "neck.yaw": 4.0,
+          "chest.twist": 9.0,
+          "spine.twist": 5.0,
+          "hips.shift": 5.0,
+          "rightArm.raise": 40.0,
+          "rightArm.forward": 56.0,
+          "rightForearm.bend": 62.0,
+          "rightWrist.bend": 22.0,
+          "rightWrist.twist": -12.0,
+          "leftArm.raise": 14.0,
+          "leftArm.forward": 28.0,
+          "leftForearm.bend": 54.0,
+          "leftWrist.bend": 8.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.3
+        },
+        "gaze": {
+          "yaw": 0.08,
+          "pitch": 0.02
+        }
+      }
+    },
+    {
+      "t": 2.55,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Present hold",
+        "tags": [],
+        "description": "Present hold",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 8.0,
+          "head.roll": 3.0,
+          "neck.yaw": 4.0,
+          "chest.twist": 9.0,
+          "spine.twist": 5.0,
+          "hips.shift": 5.0,
+          "rightArm.raise": 40.0,
+          "rightArm.forward": 62.0,
+          "rightForearm.bend": 68.0,
+          "rightWrist.bend": 18.0,
+          "rightWrist.twist": -12.0,
+          "leftArm.raise": 14.0,
+          "leftArm.forward": 24.0,
+          "leftForearm.bend": 48.0,
+          "leftWrist.bend": 8.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.25
+        },
+        "gaze": {
+          "yaw": 0.1,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

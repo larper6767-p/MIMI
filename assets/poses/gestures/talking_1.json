@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "name": "Talking gesture one",
+  "tags": [
+    "talking",
+    "talk"
+  ],
+  "description": "Small right-hand palm-up talking gesture; arms rest at both ends.",
+  "when_to_use": "Use as a subtle conversational beat while speaking.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.55,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Talk open",
+        "tags": [],
+        "description": "Talk open",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 3.0,
+          "head.roll": 2.0,
+          "chest.twist": 2.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 36.0,
+          "rightArm.twist": 8.0,
+          "rightForearm.bend": 68.0,
+          "rightWrist.bend": 16.0,
+          "rightWrist.twist": -12.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Talk turn",
+        "tags": [],
+        "description": "Talk turn",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 3.0,
+          "head.roll": -2.0,
+          "chest.twist": 2.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 36.0,
+          "rightArm.twist": 8.0,
+          "rightForearm.bend": 74.0,
+          "rightWrist.bend": 24.0,
+          "rightWrist.twist": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.75,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Talk beat",
+        "tags": [],
+        "description": "Talk beat",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 5.0,
+          "head.roll": 2.0,
+          "chest.twist": 2.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 40.0,
+          "rightArm.twist": 8.0,
+          "rightForearm.bend": 66.0,
+          "rightWrist.bend": 10.0,
+          "rightWrist.twist": -12.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.3,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Talk settle",
+        "tags": [],
+        "description": "Talk settle",
+        "when_to_use": "",
+        "joints": {
+          "head.yaw": 1.0,
+          "head.roll": 0.0,
+          "chest.twist": 2.0,
+          "rightArm.raise": -14.0,
+          "rightArm.forward": 22.0,
+          "rightArm.twist": 8.0,
+          "rightForearm.bend": 40.0,
+          "rightWrist.bend": 6.0,
+          "rightWrist.twist": -12.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.1
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.8,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

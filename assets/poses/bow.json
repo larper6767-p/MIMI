@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Small bow",
+  "tags": [
+    "bow",
+    "respect",
+    "thanks"
+  ],
+  "description": "A polite bow from the waist with the arms held close.",
+  "when_to_use": "Use for a formal thank-you, an apology, or a respectful greeting.",
+  "joints": {
+    "spine.lean": 16.0,
+    "chest.lean": 18.0,
+    "head.pitch": -18.0,
+    "neck.pitch": -8.0,
+    "leftArm.raise": 8.0,
+    "leftArm.forward": 24.0,
+    "leftForearm.bend": 38.0,
+    "rightArm.raise": 8.0,
+    "rightArm.forward": 24.0,
+    "rightForearm.bend": 38.0,
+    "hips.lean": 4.0
+  },
+  "hands": {
+    "left": "relaxed",
+    "right": "relaxed"
+  },
+  "expressions": {
+    "relaxed": 0.3
+  },
+  "gaze": {
+    "yaw": 0.0,
+    "pitch": -0.5
+  }
+}

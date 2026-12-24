@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "name": "Wave hello",
+  "tags": [
+    "wave",
+    "hello",
+    "greeting"
+  ],
+  "description": "Right arm raised and waving with an open hand; arms rest at both ends.",
+  "when_to_use": "Use when greeting the user or saying hello from across the room.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Raise",
+        "tags": [],
+        "description": "Raise",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 58.0,
+          "rightArm.forward": 18.0,
+          "rightForearm.bend": 26.0,
+          "rightWrist.twist": 10.0,
+          "head.yaw": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.7
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.05,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave out",
+        "tags": [],
+        "description": "Wave out",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "head.yaw": 4.0,
+          "rightArm.raise": 96.0,
+          "rightWrist.twist": 32.0,
+          "head.roll": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.45,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave in",
+        "tags": [],
+        "description": "Wave in",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "head.yaw": 4.0,
+          "rightArm.raise": 96.0,
+          "rightWrist.twist": -24.0,
+          "head.roll": -3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.85,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave out",
+        "tags": [],
+        "description": "Wave out",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "head.yaw": 4.0,
+          "rightArm.raise": 96.0,
+          "rightWrist.twist": 32.0,
+          "head.roll": 4.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.25,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Wave in",
+        "tags": [],
+        "description": "Wave in",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.forward": 14.0,
+          "rightForearm.bend": 32.0,
+          "head.yaw": 4.0,
+          "rightArm.raise": 96.0,
+          "rightWrist.twist": -24.0,
+          "head.roll": -3.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.8
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.55,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Lower",
+        "tags": [],
+        "description": "Lower",
+        "when_to_use": "",
+        "joints": {
+          "rightArm.raise": 30.0,
+          "rightArm.forward": 10.0,
+          "rightForearm.bend": 18.0,
+          "rightWrist.twist": 2.0,
+          "head.yaw": 2.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "open"
+        },
+        "expressions": {
+          "happy": 0.4
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

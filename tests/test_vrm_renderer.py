@@ -71,6 +71,8 @@ class FakeVrmWidget:
         self.hit = _Signal([])
         self.model_bounds = _Signal([])
         self.clip_finished = _Signal([])
+        self.pose_started = _Signal([])
+        self.pose_stopped = _Signal([])
         self.view_state = _Signal([])
 
     def _record(self, name, *args, **kwargs):
@@ -106,6 +108,23 @@ class FakeVrmWidget:
         self._record("play_clip", name, url, loops)
     def stop_clip(self):
         self._record("stop_clip")
+    def play_pose_timeline(self, keys, *, loops=1, speed=1.0,
+                           fade_in_ms=250.0, fade_out_ms=250.0,
+                           max_speed=540.0, name=""):
+        self.calls.append((
+            "play_pose_timeline",
+            (keys,),
+            {
+                "loops": loops,
+                "speed": speed,
+                "fade_in_ms": fade_in_ms,
+                "fade_out_ms": fade_out_ms,
+                "max_speed": max_speed,
+                "name": name,
+            },
+        ))
+    def stop_pose(self, immediate=False):
+        self._record("stop_pose", immediate=immediate)
     def dispose(self): self._record("dispose")
 
     def fire_ready(self):
@@ -372,26 +391,31 @@ def test_motion_is_playing_returns_false():
 def test_motion_names_lists_manifest_clips():
     renderer, _ = _make_renderer()
     names = set(renderer.motion_names())
-    assert {"idle_a", "idle_b", "wave", "nod", "shake", "tilt"} <= names
-    # Step 16e arm gestures ride the same manifest.
+    assert {"idle_a", "idle_b", "nod", "shake", "tilt"} == names
+    # Step 16f: the broken arm/talking VRMA clips were replaced by pose timelines.
     assert {
         "wave_big", "point_forward", "shrug", "hands_open_explain",
         "think_chin", "cheer", "hug_self", "counting_fingers",
         "heart_hands", "talking_1", "talking_2", "talking_3",
-    } <= names
+    }.isdisjoint(names)
+    assert {
+        "wave", "explain", "shrug", "point", "think", "cheer", "hug",
+        "count", "heart", "talking_1", "talking_2", "talking_3",
+    } <= set(renderer.gesture_names())
 
 
 def test_play_motion_contract_for_vrma_clip():
     renderer, widget = _make_renderer()
-    assert renderer.play_motion("wave", loops=2) is True
+    assert renderer.play_motion("nod", loops=2) is True
     assert renderer.motion_is_playing() is True
     calls = [c for c in widget.calls if c[0] == "play_clip"]
-    assert calls[-1][1][0] == "wave"
-    assert calls[-1][1][1].endswith("wave.vrma")
+    assert calls[-1][1][0] == "nod"
+    assert calls[-1][1][1].endswith("nod.vrma")
     assert calls[-1][1][2] == 2
-    widget.clip_finished.emit("wave")
+    widget.clip_finished.emit("nod")
     assert renderer.motion_is_playing() is False
     assert renderer.play_motion("no-such-clip") is False
+    assert renderer.play_motion("wave") is False
 
 
 def test_stop_motion_stops_the_page_clip():
@@ -671,6 +695,43 @@ def test_gesture_tag_with_a_clip_uses_the_clip():
     assert renderer._actions == []
 
 
+def test_body_tag_gesture_uses_pose_timeline():
+    renderer, widget = _make_renderer()
+    renderer.apply_body_actions([{"kind": "gesture", "name": "wave"}])
+    pose_calls = [c for c in widget.calls if c[0] == "play_pose_timeline"]
+    assert pose_calls
+    assert pose_calls[-1][2]["name"] == "wave"
+    assert not [c for c in widget.calls if c[0] == "play_clip"]
+    assert renderer._body_gesture_name == "wave"
+    # Compatibility aliases from Step 16e resolve to the same pose timeline.
+    assert renderer.play_body_gesture("wave_big") is True
+    assert [c for c in widget.calls
+            if c[0] == "play_pose_timeline"][-1][2]["name"] == "wave"
+
+
+def test_capabilities_advertise_pose_gesture_names_and_legacy_aliases():
+    renderer, widget = _make_renderer()
+    widget.fire_ready()
+    widget.fire_loaded(_SAMPLE_LOADED_CAPS)
+    gestures = renderer.capabilities().gestures
+    for name in (
+        "wave", "wave_big", "explain", "hands_open_explain", "shrug",
+        "point", "point_forward", "think", "think_chin", "cheer", "hug",
+        "hug_self", "count", "counting_fingers", "heart", "heart_hands",
+        "talking_1", "talking_2", "talking_3",
+    ):
+        assert name in gestures
+
+
+def test_touch_gesture_uses_pose_timeline_before_clip():
+    renderer, widget = _make_renderer()
+    renderer.play_touch_gesture("think")
+    pose_calls = [c for c in widget.calls if c[0] == "play_pose_timeline"]
+    assert pose_calls and pose_calls[-1][2]["name"] == "think"
+    assert not [c for c in widget.calls if c[0] == "play_clip"]
+    assert renderer._body_gesture_name == "think"
+
+
 def test_set_view_clamps_and_forwards_to_widget():
     renderer, widget = _make_renderer()
     renderer.set_view(400.0, -100.0, 99.0, 0.5, -0.25, 0.1, 120.0)
@@ -888,7 +949,10 @@ def _talking_renderer(**kwargs):
 
 def _talking_clips(widget: FakeVrmWidget) -> list[str]:
     return [
-        name for name in _played_clips(widget) if name.startswith("talking")
+        call[2].get("name", "")
+        for call in widget.calls
+        if call[0] == "play_pose_timeline"
+        and str(call[2].get("name", "")).startswith("talking")
     ]
 
 
@@ -901,6 +965,8 @@ def test_talking_gesture_fires_after_the_interval():
     clock.advance(0.2)
     renderer._tick()
     assert len(_talking_clips(widget)) == 1
+    assert renderer._talking_clip_active is True
+    assert renderer._talking_pose_name == _talking_clips(widget)[-1]
 
 
 def test_talking_gesture_does_not_play_when_not_speaking():
@@ -916,19 +982,33 @@ def test_talking_gesture_is_not_repeated_back_to_back():
     renderer, widget, clock = _talking_renderer(
         talking_gesture_min_s=1.0, talking_gesture_max_s=1.0
     )
-    names: list[str] = []
-    for _ in range(6):
+    renderer._tick()
+    for _ in range(9):
+        clock.advance(3.5)
         renderer._tick()
-        clock.advance(1.1)
-        renderer._tick()
-        played = _talking_clips(widget)
-        if not played:
-            continue
-        name = played[-1]
-        names.append(name)
-        widget.clip_finished.emit(name)
+    names = _talking_clips(widget)
     assert len(names) >= 3
     assert all(a != b for a, b in zip(names, names[1:]))
+
+
+def test_talking_pose_finishes_then_waits_for_the_next_interval():
+    renderer, widget, clock = _talking_renderer()
+    renderer._tick()
+    clock.advance(5.2)
+    renderer._tick()
+    assert renderer._talking_clip_active is True
+    duration = renderer._gestures_by_name[renderer._talking_pose_name].duration
+    clock.advance(duration + 0.05)
+    renderer._tick()
+    assert renderer._talking_clip_active is False
+    assert renderer._talking_pose_name == ""
+    assert renderer._talking_next_at == pytest.approx(clock() + 5.0)
+    clock.advance(4.9)
+    renderer._tick()
+    assert len(_talking_clips(widget)) == 1
+    clock.advance(0.2)
+    renderer._tick()
+    assert len(_talking_clips(widget)) == 2
 
 
 def test_talking_gestures_disabled_by_config():
@@ -982,6 +1062,40 @@ def test_talking_gesture_is_interrupted_by_touch():
     assert renderer._talking_clip_active
     renderer.play_touch_gesture("nod")
     assert renderer._talking_clip_active is False
+    assert [c for c in widget.calls if c[0] == "stop_pose"]
+
+
+def test_body_tag_gesture_interrupts_talking_and_blocks_until_it_ends():
+    renderer, widget, clock = _talking_renderer()
+    renderer._tick()
+    clock.advance(5.1)
+    renderer._tick()
+    assert renderer._talking_clip_active
+    renderer.apply_body_actions([{"kind": "gesture", "name": "wave"}])
+    assert renderer._talking_clip_active is False
+    assert renderer._body_gesture_name == "wave"
+    pose_names = [
+        c[2]["name"] for c in widget.calls if c[0] == "play_pose_timeline"
+    ]
+    assert pose_names[-1] == "wave"
+    # While the body gesture runs, the talking scheduler stays quiet.
+    before = list(_talking_clips(widget))
+    clock.advance(1.0)
+    renderer._tick()
+    assert _talking_clips(widget) == before
+    assert [
+        c[2]["name"] for c in widget.calls if c[0] == "play_pose_timeline"
+    ][-1] == "wave"
+    # After it ends, the next talking gesture waits a fresh interval.
+    clock.advance(2.0)
+    renderer._tick()
+    assert renderer._body_gesture_name == ""
+    clock.advance(4.5)
+    renderer._tick()
+    clock.advance(1.0)
+    renderer._tick()
+    assert len(_talking_clips(widget)) >= 2
+    assert _talking_clips(widget)[-1] != "wave"
 
 
 # ── snapshot publisher / body log ─────────────────────────────────────────────

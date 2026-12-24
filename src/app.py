@@ -5042,6 +5042,16 @@ def main():
             lambda menu=recent_menu: pet.populate_recent_vrm_menu(menu)
         )
         pet._recent_vrm_menu = recent_menu
+
+    def _open_studio() -> None:
+        try:
+            from avatar.studio_server import open_studio
+
+            open_studio()
+        except Exception as exc:  # noqa: BLE001 - tray action must not crash
+            logger.warning("could not open the Web Studio: %s", exc)
+
+    tray_menu.addAction("Open Studio", _open_studio)
     mute_act = QAction("Mute voice", checkable=True)
     mute_act.toggled.connect(lambda on: setattr(companion.speaker, "enabled", not on))
     mute_act.setChecked(_restore_muted)

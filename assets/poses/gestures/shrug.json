@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "name": "Shrug",
+  "tags": [
+    "shrug",
+    "unsure",
+    "dunno"
+  ],
+  "description": "Shoulders up, elbows bent, palms turned up; arms rest at both ends.",
+  "when_to_use": "Use for uncertainty, a good-natured 'I don't know', or deflecting a question.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Shrug up",
+        "tags": [],
+        "description": "Shrug up",
+        "when_to_use": "",
+        "joints": {
+          "leftShoulder.raise": 20.0,
+          "rightShoulder.raise": 20.0,
+          "leftArm.raise": 16.0,
+          "leftArm.forward": 28.0,
+          "leftForearm.bend": 76.0,
+          "leftWrist.twist": 43.0,
+          "rightArm.raise": 16.0,
+          "rightArm.forward": 28.0,
+          "rightForearm.bend": 76.0,
+          "rightWrist.twist": -43.0,
+          "head.roll": 5.0,
+          "chest.lean": -3.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "relaxed": 0.3,
+          "surprised": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.1
+        }
+      }
+    },
+    {
+      "t": 1.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Shrug settle",
+        "tags": [],
+        "description": "Shrug settle",
+        "when_to_use": "",
+        "joints": {
+          "leftShoulder.raise": 24.0,
+          "rightShoulder.raise": 24.0,
+          "leftArm.raise": 16.0,
+          "leftArm.forward": 26.0,
+          "leftForearm.bend": 82.0,
+          "leftWrist.twist": 43.0,
+          "rightArm.raise": 16.0,
+          "rightArm.forward": 26.0,
+          "rightForearm.bend": 82.0,
+          "rightWrist.twist": -43.0,
+          "head.roll": 7.0,
+          "chest.lean": -3.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "relaxed": 0.3,
+          "surprised": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.12
+        }
+      }
+    },
+    {
+      "t": 1.8,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Shrug hold",
+        "tags": [],
+        "description": "Shrug hold",
+        "when_to_use": "",
+        "joints": {
+          "leftShoulder.raise": 20.0,
+          "rightShoulder.raise": 20.0,
+          "leftArm.raise": 16.0,
+          "leftArm.forward": 28.0,
+          "leftForearm.bend": 76.0,
+          "leftWrist.twist": 43.0,
+          "rightArm.raise": 16.0,
+          "rightArm.forward": 28.0,
+          "rightForearm.bend": 76.0,
+          "rightWrist.twist": -43.0,
+          "head.roll": 5.0,
+          "chest.lean": -3.0
+        },
+        "hands": {
+          "left": "open",
+          "right": "open"
+        },
+        "expressions": {
+          "relaxed": 0.3,
+          "surprised": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.1
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}

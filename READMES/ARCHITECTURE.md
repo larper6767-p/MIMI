@@ -523,7 +523,7 @@ Step 16d VRM lip sync:
   audio played; a failed TTS, a cue part, or lip sync disabled keeps the mouth
   closed.
 
-Step 16e VRM arm, hand, and talking gestures:
+Step 16f VRM pose gestures (replacing Step 16e arm/talking VRMA):
 
 - **Measured finger signs.**  Rotating each finger joint about its local `+Z`
   moves the fingertip toward the palm (palm-normal projection measured on
@@ -534,39 +534,52 @@ Step 16e VRM arm, hand, and talking gestures:
   `left*/right*` bones, skipping any bone the loaded model lacks, and
   `HandPoseBlender` eases between poses with dt-scaled attack (40 ms) and
   release (120 ms) so 30 and 60 fps settle identically.
-- **Layering.**  Finger poses are a separate additive layer sent as
-  `set_intents.hand_pose`; `avatar.js` merges it with `rest_pose` and skips any
-  bone the active clip animates, so clips and pose data never fight.  Bones the
-  pose layer has ever driven are reset to rest every frame, so a cleared pose
-  does not stick.
-- **Authored clips.**  `tools/make_vrma_clips.py` writes the new CC0-1.0
-  procedural clips (`wave_big`, `point_forward`, `shrug`,
-  `hands_open_explain`, `think_chin`, `cheer`, `hug_self`,
-  `counting_fingers`, `heart_hands`, `talking_1..3`) with real shoulder/elbow
-  range (30-96°) and finger keyframes where they fit.  The manifest records
-  source, author, and licence for every clip.
-- **Safety.**  Hand/head/torso clearance and reach are measured numerically in
-  real Chromium (`tests/test_vrm_arm_numeric.py`): no hand bone comes within
-  50 mm of the head or 40 mm of the chest, and each clip reaches its documented
-  pose.  A per-arm-joint clamp (UpperArm 170°, LowerArm 160°, Hand 85° per Euler
-  component) runs every frame after clips/intents; the ±50° head clamp from
-  Step 16c is unchanged.
+- **Layering.**  Arm/hand/talking gestures now use the Step 17 body-spec pose
+  layer (`play_pose_timeline` / `stop_pose`); finger poses remain a separate
+  additive layer sent as `set_intents.hand_pose`.  `avatar.js` resets every
+  pose-managed bone to rest each frame and applies the pose layer on top, so a
+  stopped pose does not stick and fingers do not fight a timeline.
+- **Authored gesture timelines.**  `assets/poses/gestures/manifest.json` lists
+  nine gesture timelines (`wave`, `explain`, `shrug`, `point`, `think`,
+  `cheer`, `hug`, `count`, `heart`) and three talking timelines
+  (`talking_1..3`).  `avatar/vrm_gestures.py` resolves files inside the
+  gesture directory, validates every timeline through `body_spec.py`, and
+  records `raised_arms`.  Starter poses are reused for `wave`, `shrug`,
+  `count_three`, `heart_hands`, and `explain`; the others are authored in the
+  same semantic control vocabulary.  Every timeline begins/ends at an explicit
+  rest hold.  The 13 broken arm/talking `.vrma` files and their manifest entries
+  were deleted outright (track-stripping would leave T-pose-relative shells and
+  stale names); `tools/make_vrma_clips.py` now emits only `idle_a`, `idle_b`,
+  `nod`, `shake`, and `tilt`.  Legacy clip names stay as gesture aliases so
+  `caps.gestures` and `config/body_actions.json` `motion_any` continue to work.
+- **Safety.**  `tests/test_vrm_arm_numeric.py` measures the real rig in Chromium
+  for all 12 timelines on MIMI2 and the local red/white MIMI variant at t=0,
+  first frame, mid, last frame, and fade-in/out.  Arms match rest within 1° at
+  both ends (measured 0.00°), non-raised upper arms never approach T-pose more
+  than rest, each gesture moves at least 5°, hand/head clearance stays >= 50 mm
+  and hand/torso >= 40 mm (measured minima 0.172 m and 0.119 m on `hug`), and
+  finger sign, pose-layer precedence, and the per-arm-joint clamp are checked.
+  `tests/test_vrm_gestures.py` validates the manifest, aliases, raised-arm
+  metadata, and strips.
 - **Body tags.**  `config/body_actions.json` maps `wave`, `explain`, `shrug`,
-  `point`, `think`, `cheer`, `hug`, `count`, and `heart` to the clips through
-  `requires.motion_any`.  `action_available()` hides a motion-gated action when
-  the renderer does not advertise the clip, so Live2D and `caps=None` prompts
-  are unchanged.  `[count:3]` is accepted as shorthand for the counting
-  gesture.
-- **Talking gestures.**  While speaking, with no body action and no clip
-  playing, `VrmRenderer` may play one `talking` clip every 3-8 s
-  (`vrm.talking_gestures_enabled`, `vrm.talking_gesture_min_s`/`_max_s`,
-  `vrm.talking_gesture_gain`).  The same clip never repeats back to back,
-  touch suppresses gestures for 1.5 s, and speech start/stop, body tags, or a
-  touch interrupt the active one.
-- **Performance** with a gesture clip playing and orbit/pan/zoom/preset commands
-  at ~18/s (800×900 CSS, Intel D3D11): 48 FPS (this display's baseline),
-  0 long tasks, 0 bounds recomputes, apply ~0.1 ms, `vrm.update` ~0.5 ms,
-  render ~0.8 ms per frame.
+  `point`, `think`, `cheer`, `hug`, `count`, and `heart` through
+  `requires.motion_any`; `VrmRenderer` resolves matching tags and touch
+  shortcuts to pose timelines before falling back to retained VRMA clips.
+  `action_available()` hides a motion-gated action when the renderer does not
+  advertise it, so Live2D and the `caps=None` prompt stay byte-identical.
+  `[count:3]` remains shorthand for the counting gesture.
+- **Talking gestures.**  While speaking, with no body action and no gesture
+  playing, `VrmRenderer` plays one `talking_1..3` pose timeline every 3–8 s
+  (`vrm.talking_gestures_enabled`, `_min_s`/`_max_s`, `_gain`), waits for its
+  duration to complete, never repeats back to back, suppresses gestures for
+  1.5 s after touch, and interrupts on speech stop, body tags, or touch.
+- **Performance** with the `wave` pose timeline looping in headed Chromium
+  (640×800, Intel D3D11): 48.0 fps average and 48.0 fps minimum across three
+  perf windows, 0 long tasks, 0 bounds recomputes
+  (`tests/test_vrm_gesture_perf.py`, gated by `EVELYN_STEP16F_HEADED=1`).
+  Headless Chromium uses SwiftShader here and renders ~8–10 fps, so the numeric
+  pose tests stay functional while the fps gate follows the Step 17 opt-in
+  headed convention.  Screenshot strips and the report are in `READMES/step16f/`.
 
 Step 16i face-safe moods:
 

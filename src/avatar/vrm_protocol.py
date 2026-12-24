@@ -6,12 +6,12 @@ it can be tested without Qt, a browser, or a VRM model.
 
 Python -> JS commands:
     load_model, hit_test, set_intents, set_mood, set_expression,
-    play_gesture, play_clip, stop_clip, set_frame, set_fps, set_view,
-    zoom_at, view_preset, set_perf, dispose
+    play_gesture, play_clip, stop_clip, play_pose_timeline, stop_pose,
+    set_frame, set_fps, set_view, zoom_at, view_preset, set_perf, dispose
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
-    clip_finished, view_state, silhouette_mask
+    clip_finished, pose_started, pose_stopped, view_state, silhouette_mask
 """
 
 from __future__ import annotations
@@ -186,6 +186,37 @@ def _pose(value: Any) -> dict[str, Any]:
     return out
 
 
+def _pose_key(value: Any) -> dict[str, Any]:
+    data = _mapping(value)
+    unknown = set(data) - {"t", "ease", "bones", "expressions", "gaze"}
+    if unknown:
+        raise ValueError(
+            f"unknown timeline key field(s): {', '.join(sorted(unknown))}"
+        )
+    out: dict[str, Any] = {"t": _nonnegative_number(data.get("t", 0.0))}
+    if "ease" in data:
+        ease = _string(data["ease"])
+        if ease not in ("linear", "smooth", "ease_in", "ease_out", "step"):
+            raise ValueError(f"unknown ease {ease!r}")
+        out["ease"] = ease
+    if "bones" in data:
+        out["bones"] = _bone_offsets(data["bones"])
+    if "expressions" in data:
+        out["expressions"] = {
+            name: _ratio(weight)
+            for name, weight in _mapping(data["expressions"]).items()
+        }
+    if "gaze" in data:
+        out["gaze"] = _look_at(data["gaze"])
+    return out
+
+
+def _pose_keys(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise ValueError("must be an array of timeline keys")
+    return [_pose_key(item) for item in value]
+
+
 def _number_list(value: Any) -> list[float]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
         raise ValueError("must be an array of numbers")
@@ -262,6 +293,21 @@ _COMMAND_SCHEMA: dict[
     "stop_clip": (
         {},
         {},
+    ),
+    "play_pose_timeline": (
+        {"keys": _pose_keys},
+        {
+            "name": _string,
+            "loops": _int_in_range(0, 100000),
+            "speed": _positive_number,
+            "fade_in_ms": _nonnegative_number,
+            "fade_out_ms": _nonnegative_number,
+            "max_speed": _positive_number,
+        },
+    ),
+    "stop_pose": (
+        {},
+        {"immediate": _bool},
     ),
     "set_frame": (
         {"width": _positive_number, "height": _positive_number},
@@ -352,6 +398,14 @@ _EVENT_SCHEMA: dict[
     ),
     "clip_finished": (
         {"name": _string},
+        {},
+    ),
+    "pose_started": (
+        {},
+        {"name": _string, "duration": _nonnegative_number},
+    ),
+    "pose_stopped": (
+        {},
         {},
     ),
     "view_state": (

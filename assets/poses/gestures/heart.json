@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "name": "Heart hands",
+  "tags": [
+    "heart",
+    "love",
+    "affection"
+  ],
+  "description": "Both hands brought together in front of the chest; arms rest at both ends.",
+  "when_to_use": "Use for affection, gratitude, or a warm reaction.",
+  "keys": [
+    {
+      "t": 0.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 0.65,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Heart",
+        "tags": [],
+        "description": "Heart",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 4.0,
+          "head.roll": 4.0,
+          "chest.lean": 3.0,
+          "leftArm.raise": 24.0,
+          "leftArm.forward": 56.0,
+          "leftForearm.bend": 104.0,
+          "leftWrist.bend": 18.0,
+          "leftWrist.twist": 12.0,
+          "rightArm.raise": 24.0,
+          "rightArm.forward": 56.0,
+          "rightForearm.bend": 104.0,
+          "rightWrist.bend": 18.0,
+          "rightWrist.twist": -12.0,
+          "leftShoulder.raise": 6.0,
+          "rightShoulder.raise": 6.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.85,
+          "relaxed": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Heart pulse",
+        "tags": [],
+        "description": "Heart pulse",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 4.0,
+          "head.roll": 6.0,
+          "chest.lean": 3.0,
+          "leftArm.raise": 24.0,
+          "leftArm.forward": 58.0,
+          "leftForearm.bend": 108.0,
+          "leftWrist.bend": 18.0,
+          "leftWrist.twist": 12.0,
+          "rightArm.raise": 24.0,
+          "rightArm.forward": 58.0,
+          "rightForearm.bend": 108.0,
+          "rightWrist.bend": 18.0,
+          "rightWrist.twist": -12.0,
+          "leftShoulder.raise": 6.0,
+          "rightShoulder.raise": 6.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.95,
+          "relaxed": 0.15
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 2.45,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Heart hold",
+        "tags": [],
+        "description": "Heart hold",
+        "when_to_use": "",
+        "joints": {
+          "head.pitch": 4.0,
+          "head.roll": 4.0,
+          "chest.lean": 3.0,
+          "leftArm.raise": 24.0,
+          "leftArm.forward": 56.0,
+          "leftForearm.bend": 104.0,
+          "leftWrist.bend": 18.0,
+          "leftWrist.twist": 12.0,
+          "rightArm.raise": 24.0,
+          "rightArm.forward": 56.0,
+          "rightForearm.bend": 104.0,
+          "rightWrist.bend": 18.0,
+          "rightWrist.twist": -12.0,
+          "leftShoulder.raise": 6.0,
+          "rightShoulder.raise": 6.0
+        },
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {
+          "happy": 0.85,
+          "relaxed": 0.2
+        },
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    },
+    {
+      "t": 3.0,
+      "ease": "smooth",
+      "pose": {
+        "version": 1,
+        "name": "Rest",
+        "tags": [],
+        "description": "Rest",
+        "when_to_use": "",
+        "joints": {},
+        "hands": {
+          "left": "relaxed",
+          "right": "relaxed"
+        },
+        "expressions": {},
+        "gaze": {
+          "yaw": 0.0,
+          "pitch": 0.0
+        }
+      }
+    }
+  ]
+}
