@@ -2,7 +2,7 @@
 
 Date: 2026-12-24  
 Branch: `step19-model-agnostic` (from `origin/main` at `f28d996`)  
-Status: implementation complete; PR opened, **not merged**.
+Status: implementation complete; [PR #42](https://github.com/larper6767-p/MIMI/pull/42) open, **not merged**.
 
 ## Summary
 
