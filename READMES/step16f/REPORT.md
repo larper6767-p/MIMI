@@ -2,7 +2,7 @@
 
 Date: 2026-12-24  
 Branch: `step16f-pose-gestures` (from `origin/main` at `df4df6a`; includes cherry-picked Step 17 commit `88ee877`)  
-Status: implementation complete; PR open, **not merged**.
+Status: implementation complete; [PR #41](https://github.com/larper6767-p/MIMI/pull/41) open, **not merged**.
 
 ## Summary
 
