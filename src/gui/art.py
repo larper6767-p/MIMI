@@ -1,8 +1,8 @@
 """Sprite artwork loading and placeholder rendering.
 
-The Live2D renderer is optional; this module is the fallback that always works.
-It deliberately owns only art concerns: no window geometry, no state, no I/O
-beyond reading an image path.
+This module is the sprite fallback that always works when no VRM model or
+renderer is available.  It deliberately owns only art concerns: no window
+geometry, no state, no I/O beyond reading an image path.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from PySide6.QtGui import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-ART_DIR = PROJECT_ROOT / "characters" / "marin"
+ART_DIR = PROJECT_ROOT / "characters" / "sprites"
 SIZE = 400
 
 MOOD_COLORS = {

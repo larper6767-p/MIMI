@@ -1,4 +1,4 @@
-"""Phase 2b tests: pure BehaviorDirector + BlinkController (no GL/Qt/live2d).
+"""Phase 2b tests: pure BehaviorDirector + BlinkController (no GL/Qt/renderer runtime).
 
 Covers the approved phase-2b rules:
   * per-parameter ownership/priority (additive vs override vs blink),
@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from behavior_state import BehaviorState                      # noqa: E402
 from behavior_director import (                                # noqa: E402
     BehaviorDirector, BlinkController, MotionBudget,
-    DIRECTOR_INTENTS, DIRECTOR_PARAMS, PHYSICS_PARAMS,
+    DIRECTOR_INTENTS,
 )
 
 
@@ -138,18 +138,20 @@ def test_director_blink_allows_single_eye_closure_without_wink():
 
 # ── 3. No physics params, everything within the allowed set ──────────────────
 
-def test_never_emits_physics_params():
+def test_never_emits_renderer_parameter_names():
     dr = make_director()
     s = state()
     for _ in range(500):
         f = dr.update(1 / 30, s)
         for p in list(f.additive) + list(f.override):
-            assert p not in PHYSICS_PARAMS, f"physics param leaked: {p}"
+            assert not p.startswith("Param"), f"native parameter leaked: {p}"
             assert p in DIRECTOR_INTENTS, f"unknown intent emitted: {p}"
 
 
-def test_director_params_have_no_physics_overlap():
-    assert not (DIRECTOR_PARAMS & PHYSICS_PARAMS)
+def test_director_intents_are_semantic_only():
+    assert DIRECTOR_INTENTS
+    assert all("." in k or k == "breath" for k in DIRECTOR_INTENTS)
+    assert not any(k.startswith("Param") or k.startswith("raw.") for k in DIRECTOR_INTENTS)
 
 
 def test_frame_keys_within_director_intents():
@@ -317,8 +319,7 @@ def test_listening_autonomous_nod_and_lean():
     """While listening: a small nod occurs every few seconds AND the configured
     lean param is eased toward the lean.  Uses liveliness 1.0 + an excited mood
     so the lean is clearly visible above the noise floor."""
-    dr = make_director(rng=random.Random(14), liveliness=1.0,
-                       lean_param="ParamBodyAngleY0")
+    dr = make_director(rng=random.Random(14), liveliness=1.0)
     s = state(rng=random.Random(14))
     s.mood_impulse("excited")
     s.set_listening(True)
@@ -333,21 +334,18 @@ def test_listening_autonomous_nod_and_lean():
     assert lean_seen > 0.1, "listening lean was not visibly applied"
 
 
-def test_lean_uses_configured_param_only():
-    """The lean writes ONLY the configured lean param, never a physics param."""
-    dr = make_director(rng=random.Random(15), liveliness=1.0, lean_param="ParamChestAngleY")
+def test_lean_uses_semantic_body_pitch_only():
+    """Listening lean writes the semantic body.pitch intent only."""
+    dr = make_director(rng=random.Random(15), liveliness=1.0)
     s = state(rng=random.Random(15))
     s.mood_impulse("excited")
     s.set_listening(True)
+    ls = []
     for _ in range(120):
         f = dr.update(1 / 30, s)
         for p in f.additive:
             assert p in DIRECTOR_INTENTS
-    # switching the lean param live (preview tool) is honoured on the next frame
-    dr._lean_param = "ParamBodyAngleY0"
-    s.set_listening(True)
-    ls = [f.additive.get("body.pitch", 0.0) for _ in range(120)
-          for f in [dr.update(1 / 30, s)]]
+        ls.append(f.additive.get("body.pitch", 0.0))
     assert max(abs(v) for v in ls) > 0.1
 
 

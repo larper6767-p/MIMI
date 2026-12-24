@@ -1,41 +1,35 @@
-"""Pure behaviour director for the Live2D pet (Phase 2b).
+"""Pure behaviour director for the pet (Phase 2b).
 
 This is the "body" half of the brain/body split.  It is deliberately PURE and
-testable — no GL, no Qt, no live2d, no clock.  All time is passed in as ``dt``,
-and it uses a seeded ``random.Random`` so behaviour is deterministic in tests.
+testable - no GL, no Qt, no renderer runtime, no clock.  All time is passed in
+as ``dt``, and it uses a seeded ``random.Random`` so behaviour is deterministic
+in tests.
 
 It consumes the outputs of :class:`behavior_state.BehaviorState` (blink_rate,
 sway_amplitude, sway_speed, breathing_depth, fidget_rate, gaze, state_factor,
 valence_motion) plus a ``liveliness`` scalar and produces a
-:class:`DirectorFrame` of per-parameter write intents the Live2D widget applies
-to the model.
+:class:`DirectorFrame` of semantic renderer-neutral write intents.
 
-Design rules (from the approved Phase 2 plan):
+Design rules:
 
-* **Per-parameter priority / ownership.**  For any safe param, at most one
-  owner writes it per frame, and that is decided by the documented priority:
-  ``mood baseline < idle drift (additive) < cursor/attention (additive)
-  < gesture overrides (faded)``; blink is a short reflex that a wink can
-  suppress for its eye; fx switches are independent.  The director resolves the
-  additive (head/eye/body drift + cursor/attention) and the override (breath)
-  values; gestures/fx follow the existing body-tags ownership in the widget.
-* **Never write physics parameters** (hair/ear/tail/cloth).  ``Ear_smile`` is
-  the only direct ear parameter; ear/tail life comes from head motion.  This is
-  enforced structurally: the director only ever emits params that are in its
-  allowed set, and a test asserts no physics param ever appears.
+* **Intent ownership.**  For any semantic intent, at most one owner writes it
+  per frame, decided by priority: mood baseline < idle drift (additive) <
+  cursor/attention (additive) < gesture overrides (faded); blink is a short
+  reflex that a wink can suppress for its eye.
 * **Closed blink reaches exactly 0.0** and a **wink suppresses blink only for
   its eye**.
-* **Liveliness scaling:** ``final_motion = liveliness x state_factor``, capped by
-  the motion budget (max combined head angle in degrees, max eye offset, max
-  body drift — config numbers, subtle by default).
+* **Liveliness scaling:** ``final_motion = liveliness x state_factor``, capped
+  by the motion budget (max combined head angle in degrees, max eye offset, max
+  body drift).
 * **Organic motion:** smoothed noise instead of plain sine sums; blink can be
   correlated with larger gaze shifts and there can be an occasional double
   blink.
 * **Engagement mostly changes the KIND of behaviour** (gaze toward viewer vs
-  wandering), not just the amount — the director enacts the `gaze` it is given.
+  wandering), not just the amount - the director enacts the ``gaze`` it is
+  given.
 
-Physics params are the ones NEVER written.  This is the authoritative (and only)
-list the director may touch:
+Every emitted key belongs to :data:`DIRECTOR_INTENTS`; native renderer
+parameter names never leave the director.
 """
 from __future__ import annotations
 
@@ -45,8 +39,6 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 __all__ = [
-    "PHYSICS_PARAMS",
-    "DIRECTOR_PARAMS",
     "DIRECTOR_INTENTS",
     "MotionBudget",
     "DirectorFrame",
@@ -55,115 +47,21 @@ __all__ = [
 ]
 
 
-# ── Physics params the director must NEVER write ──────────────────────────────
-# These are the hair / ear / tail / cloth / accessory parameters the physics
-# engine (简.physics3.json) produces.  The director is structurally forbidden
-# from emitting them: DIRECTOR_PARAMS is disjoint from this set and a test
-# asserts no physics param ever leaks into a frame.  Ear_smile is the only
-# direct ear parameter on this model, but even it is NOT written by the director
-# — ear life comes from head motion (physics runs on top of our head writes).
-PHYSICS_PARAMS: frozenset[str] = frozenset({
-    # hair (front / back / nailed / ponytail) + cloth / skirt / sleeves
-    "HairFront_BS", "HairFront_BS2", "HairFront_BS3", "HairFront_BS4",
-    "HairFront_BSY", "HairFront_BSY2", "HairFront_BSY3",
-    "HairFront_IS1", "HairFront_IS2", "HairFront_IS3", "HairFront_IS4",
-    "HairFront_ISY", "HairFront_ISY2",
-    "HairFront_LS", "HairFront_LS2", "HairFront_LS3", "HairFront_LS4",
-    "HairFront_LSY", "HairFront_LSY2",
-    "HairFront2_LS1", "HairFront2_LS2", "HairFront2_LS3", "HairFront2_LS4",
-    "HairFront2_LSY1", "HairFront2_LSY2",
-    "HairPinytail_S1", "HairPinytail_S2", "HairPinytail_S3", "HairPinytail_S4",
-    "HairPinytail_S5", "HairPinytail_S6",
-    "HairPinytail_SY1", "HairPinytail_SY2", "HairPinytail_SY3", "HairPinytail_SY4",
-    "HanfFront_LS1", "HanfFront_LS2", "HanfFront_LS3", "HanfFront_LS4", "HanfFront_LS5",
-    "HanfFront_RS1", "HanfFront_RS2", "HanfFront_RS3", "HanfFront_RS4", "HanfFront_RS5",
-    "HanfFront_RS6", "SillyHair_S1", "SillyHair_S2", "SillyHair_S3",
-    "SillyHair_SY1", "SillyHair_SY2",
-    # ears (incl. Ear_smile — the only direct ear param; still physics-owned)
-    "Ear_SL1", "Ear_SL2", "Ear_SL3", "Ear_SR1", "Ear_SR2", "Ear_SR3",
-    "Ear_eyeL", "Ear_eyeR", "Ear_smile",
-    # eyes / lashes / orbit (art-mesh driven by physics, not the director)
-    "EyeBall_X", "EyeBall_Y", "EyeCry_SL1", "EyeCry_SL2", "EyeCry_SR1", "EyeCry_SR2",
-    "EyeLash_SL", "EyeLash_SR", "EyeLight_SL1", "EyeLight_SL2", "EyeLight_SR1", "EyeLight_SR2",
-    "Eye_SL1", "Eye_SL2", "Eye_SL3", "Eye_SR1", "Eye_SR2", "Eye_SR3",
-    "Orbit_SL1", "Orbit_SL2", "Orbit_SR1", "Orbit_SR2",
-    # chest / clothes / hands / legs / tongue / skirt bows
-    "ChestDecorate_S1", "ChestDecorate_S2", "ChestDecorate_SY1", "ChestDecorate_SY2",
-    "Chest_S1", "Chest_S2", "Chest_S3", "Chest_SY", "Chest_SY2", "Chest_SY3",
-    "ClothesHand_LS1", "ClothesHand_LS2", "ClothesHand_LS3", "ClothesHand_LSY1", "ClothesHand_LSY2",
-    "ClothesHand_RS1", "ClothesHand_RS2", "ClothesHand_RS3", "ClothesHand_RSY1", "ClothesHand_RSY2",
-    "Close2_S1", "Close2_SY1", "Close_S1", "Close_S2", "Close_SY1", "Close_SY2",
-    "Leg_S1", "Leg_S5", "Leg_S6",
-    "BowSkirtBack_S1", "BowSkirtBack_S2", "BowSkirtBack_S3", "BowSkirtBack_SY1",
-    "ParamTongue_S1", "ParamTongue_S2",
-    # per-art-mesh rotation params produced by physics
-    "AnimeAngry", "AnimeAngry2",
-    "ParamMouthAngleX", "ParamMouthX2", "ParamMouthX_EYE",
-}) | frozenset(
-    f"Param_Angle_Rotation_{i}_ArtMesh{mesh}"
-    for mesh in (219, 220) for i in range(1, 22)
-)
-
-# The only params the director is allowed to emit.  Everything else — including
-# all physics/hair/ear/tail/cloth params — is off limits.  Note there is NO
-# ParamEar_smile here because it is not part of the motion-budget behaviour.
-DIRECTOR_PARAMS: frozenset[str] = frozenset({
-    # head (additive on mood base)
-    "ParamAngleX", "ParamAngleY", "ParamAngleZ",
-    # eyes (gaze additive; openness override via blink)
-    "ParamEyeBallX", "ParamEyeBallY",
-    "ParamEyeLOpen", "ParamEyeROpen",
-    # breathing override
-    "ParamBreath",
-    # body drift (additive, not physics — gentle upper-body sway)
-    "ParamBodyAngleX0", "ParamBodyAngleZ0",
-    # forward-lean candidates (configurable ``lean_param``; body rotations, not
-    # physics — the user picks which one actually looks like leaning in).
-    "ParamBodyAngleY0", "ParamChestAngleY",
+# The only semantic intents the director may emit.  Renderer-specific maps
+# translate these into native parameters/expressions inside the renderer.
+DIRECTOR_INTENTS: frozenset[str] = frozenset({
+    "head.yaw", "head.pitch", "head.roll",
+    "body.yaw", "body.pitch", "body.roll",
+    "chest.pitch",
+    "eyes.x", "eyes.y",
+    "eye.left.open", "eye.right.open",
+    "breath",
 })
-
-# Native director params -> (semantic intent, value factor).  The factor is the
-# map sign: param = sign * intent, so intent = param * sign for these unit-scale
-# entries.  Eye openness is an ADDITIVE delta here, which can be negative; the
-# absolute eye-open intents clamp at 0, so keep the delta lossless as raw.
-_PARAM_TO_INTENT: dict[str, tuple[str, float]] = {
-    "ParamAngleX": ("head.yaw", 1.0),
-    "ParamAngleY": ("head.pitch", 1.0),
-    "ParamAngleZ": ("head.roll", -1.0),
-    "ParamBodyAngleX0": ("body.yaw", 1.0),
-    "ParamBodyAngleY0": ("body.pitch", -1.0),
-    "ParamBodyAngleZ0": ("body.roll", 1.0),
-    "ParamChestAngleY": ("chest.pitch", -1.0),
-    "ParamEyeBallX": ("eyes.x", 1.0),
-    "ParamEyeBallY": ("eyes.y", 1.0),
-    "ParamEyeLOpen": ("raw.ParamEyeLOpen", 1.0),
-    "ParamEyeROpen": ("raw.ParamEyeROpen", 1.0),
-    "ParamBreath": ("breath", 1.0),
-}
-
-DIRECTOR_INTENTS: frozenset[str] = frozenset(
-    intent for intent, _factor in _PARAM_TO_INTENT.values()
-)
-
-
-def _to_intents(values: Dict[str, float]) -> Dict[str, float]:
-    """Translate native director params to semantic intents.
-
-    Unknown params become ``raw.<Param>`` so an escape hatch can never silently
-    drop a value.  Values are aggregated if two params share an intent.
-    """
-    out: Dict[str, float] = {}
-    for param, value in values.items():
-        intent, factor = _PARAM_TO_INTENT.get(
-            param, (f"raw.{param}", 1.0)
-        )
-        out[intent] = out.get(intent, 0.0) + value * factor
-    return out
 
 
 @dataclass(frozen=True)
 class MotionBudget:
-    """Motion caps, subtle by default.  Numbers come from config/live2d.json."""
+    """Motion caps, subtle by default.  Numbers come from config/avatar.json."""
 
     max_head_angle: float = 8.0     # max combined head offset, degrees
     max_eye_offset: float = 0.5     # max eye-ball offset, units
@@ -316,8 +214,6 @@ class BehaviorDirector:
         rng: Optional[random.Random] = None,
         budget: Optional[MotionBudget] = None,
         liveliness: float = 0.7,
-        lean_param: str = "ParamBodyAngleY0",
-        lean_sign: float = 1.0,
         breath_pause_enabled: bool = True,
         breath_pause_every: tuple = (40.0, 90.0),
         breath_pause_hold: tuple = (1.0, 1.5),
@@ -333,9 +229,7 @@ class BehaviorDirector:
         self._t = 0.0
         self._active_wink_side: Optional[str] = None
 
-        # ── lean (2c) — which body param looks like leaning in is configurable ──
-        self._lean_param = lean_param if lean_param in DIRECTOR_PARAMS else "ParamBodyAngleY0"
-        self._lean_sign = 1.0 if lean_sign >= 0 else -1.0
+        # lean (2c): semantic body-pitch drift while listening
         self._lean_current = 0.0
 
         # ── nod events (2c) — triggered, not a continuous walker ───────────────
@@ -358,10 +252,9 @@ class BehaviorDirector:
         self._was_speaking = False
 
         # ── Feature 13: procedural touch gestures (content / startle) ────────
-        # EVENT envelopes like the nod: timed param intents, never continuous
-        # walkers.  While active the gesture OWNS eye openness (the blink
-        # returns None for both eyes — same ownership rule as the wink), and
-        # only DIRECTOR_PARAMS may ever be written.
+        # EVENT envelopes like the nod: timed semantic intents, never
+        # continuous walkers.  While active the gesture OWNS eye openness (the
+        # blink returns None for both eyes - same ownership rule as the wink).
         self._tg_name: Optional[str] = None
         self._tg_t = 0.0
 
@@ -401,7 +294,7 @@ class BehaviorDirector:
         self._walk(dt)
 
         # 2c ── lean toward the viewer while listening (eases in/out) ──────────
-        lean_target = (self._lean_sign * self._budget.max_body_drift * 0.5 * motion
+        lean_target = (-self._budget.max_body_drift * 0.5 * motion
                        if state.listening else 0.0)
         self._lean_current += (lean_target - self._lean_current) * (1.0 - math.exp(-2.0 * dt))
 
@@ -411,9 +304,9 @@ class BehaviorDirector:
             if self._listen_nod_timer >= self._next_listen_nod:
                 self._listen_nod_timer = 0.0
                 self._next_listen_nod = self._rng.uniform(3.0, 7.0)
-                self.nod(self._lean_sign * 2.5 * motion)   # small slow listening nod
+                self.nod(2.5 * motion)   # small slow listening nod
 
-        # Advance any active nod trajectory (a timed down-and-up on ParamAngleY).
+        # Advance any active nod trajectory (a timed down-and-up on head.pitch).
         nod_val = 0.0
         if self._nod_t < self.NOD_DUR:
             self._nod_t += dt
@@ -494,19 +387,19 @@ class BehaviorDirector:
         self._active_wink_side = None   # consumed this frame
 
         additive = {
-            "ParamAngleX": _clamp(head_x, -self._budget.max_head_angle, self._budget.max_head_angle),
-            "ParamAngleY": _clamp(head_y + nod_val, -self._budget.max_head_angle, self._budget.max_head_angle),
-            "ParamAngleZ": head_z,
-            "ParamBodyAngleX0": body_x,
-            "ParamBodyAngleZ0": body_z,
-            "ParamEyeBallX": _clamp(ex, -eye_amp, eye_amp),
-            "ParamEyeBallY": _clamp(ey, -eye_amp, eye_amp),
+            "head.yaw": _clamp(head_x, -self._budget.max_head_angle, self._budget.max_head_angle),
+            "head.pitch": _clamp(head_y + nod_val, -self._budget.max_head_angle, self._budget.max_head_angle),
+            "head.roll": head_z,
+            "body.yaw": body_x,
+            "body.roll": body_z,
+            "eyes.x": _clamp(ex, -eye_amp, eye_amp),
+            "eyes.y": _clamp(ey, -eye_amp, eye_amp),
         }
         if abs(self._lean_current) > 1e-4:
-            additive[self._lean_param] = additive.get(self._lean_param, 0.0) + self._lean_current
+            additive["body.pitch"] = additive.get("body.pitch", 0.0) + self._lean_current
 
         # ── Feature 13: procedural touch gesture (folded LAST so it wins over
-        #    drift/lean for its params; still inside DIRECTOR_PARAMS) ─────────
+        #    drift/lean for its intents; still inside DIRECTOR_INTENTS) ─────────
         tg_spec = self._TOUCH_GESTURES.get(self._tg_name) \
             if self._tg_name is not None else None
         tg_env = 0.0
@@ -522,23 +415,20 @@ class BehaviorDirector:
         tg_owns_eyes = False
         if tg_spec is not None and tg_env > 0.0:
             tg_owns_eyes = tg_spec["eye"] != 0.0
-            additive["ParamEyeLOpen"] = (additive.get("ParamEyeLOpen", 0.0)
-                                         + tg_spec["eye"] * tg_env)
-            additive["ParamEyeROpen"] = (additive.get("ParamEyeROpen", 0.0)
-                                         + tg_spec["eye"] * tg_env)
+            # Eye openness is an absolute intent (1.0 = neutral open); the
+            # touch envelope adds its delta to that baseline.
+            additive["eye.left.open"] = 1.0 + tg_spec["eye"] * tg_env
+            additive["eye.right.open"] = 1.0 + tg_spec["eye"] * tg_env
             akey, a_amt = tg_spec["angle"]
             additive[akey] = additive.get(akey, 0.0) + a_amt * tg_env
             if tg_spec["lean"]:
-                lgl = tg_spec["lean"] * tg_env * self._lean_sign
-                additive[self._lean_param] = (additive.get(self._lean_param, 0.0)
-                                              + lgl)
+                additive["body.pitch"] = (additive.get("body.pitch", 0.0)
+                                          + tg_spec["lean"] * tg_env)
         if tg_owns_eyes:
             l, r = None, None     # the touch gesture owns eye openness now
         frame = DirectorFrame(
-            additive=_to_intents(additive),
-            override=_to_intents(
-                {"ParamBreath": _clamp(breath_val, 0.0, 1.0)}
-            ),
+            additive=additive,
+            override={"breath": _clamp(breath_val, 0.0, 1.0)},
             blink=(l, r),
             gaze=g.mode,
             state_log={
@@ -550,7 +440,7 @@ class BehaviorDirector:
         return frame
 
     def nod(self, amplitude: float) -> None:
-        """Trigger a nod event: a brief head down-and-up on ParamAngleY.
+        """Trigger a nod event: a brief head down-and-up on the head.pitch intent.
 
         Nods are E V E N T S, not a continuous walker.  Fired by the GUI at the
         start of each spoken sentence (scaled by arousal + liveliness) and
@@ -576,13 +466,13 @@ class BehaviorDirector:
         # content: eyes soften toward closed + small head lean into it.
         "content": dict(t_in=0.18, hold=1.00, t_out=0.35,
                         eye=-0.45,                    # additive eye openness
-                        angle=("ParamAngleZ", 2.5),   # small lean
-                        lean=1.2),
+                        angle=("head.roll", -2.5),   # small lean
+                        lean=-1.2),
         # startle: quick eye widen + head pull-back.
         "startle": dict(t_in=0.05, hold=0.12, t_out=0.45,
                         eye=0.80,
-                        angle=("ParamAngleY", -5.0),
-                        lean=-2.0),
+                        angle=("head.pitch", -5.0),
+                        lean=2.0),
     }
 
     def touch_gesture(self, name: str) -> None:

@@ -1,6 +1,6 @@
 """Feature 8: mood-driven delivery.
 
-The reply mood already reaches the face (``live2d_moods.json``) and the
+The reply mood already reaches the face (``vrm_moods.json``) and the
 expression layer (Feature 3), but until now it never reached the voice or the
 body.  This module turns the parsed mood into three things:
 
@@ -41,7 +41,7 @@ DEFAULT_COOLDOWN_TURNS = 3
 DEFAULT_CHANCE = 1.0
 SPEED_MIN, SPEED_MAX = 0.5, 2.0
 
-# The canonical moods (config/body_actions.json + config/emotions.yaml).  Not
+# The canonical moods (config/body_actions.json + config/vrm_moods.json).  Not
 # enforced: extra keys are kept so a custom mood works, these are just the ones
 # the shipped table defines.
 CANONICAL_MOODS: Tuple[str, ...] = (

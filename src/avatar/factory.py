@@ -1,19 +1,18 @@
-"""Renderer factory for the avatar layer (Phase 1/2).
+"""Renderer factory for the avatar layer.
 
-The app asks for a renderer by config name.  Fallback order:
-  vrm → live2d → sprite (None).
+The app asks for a renderer by config name.  Supported renderers are VRM and
+sprite (``None``).  When VRM is requested but its model file, runtime, or UI
+fails to initialise, ``create_renderer`` returns ``None`` so the app uses the
+sprite fallback.
 
-A failed build logs a reason and continues to the next option.  Any caller
-that gets ``None`` back must use the sprite path.
-
-This module stays importable without Qt, OpenGL, or the Live2D runtime:
-renderer-specific imports happen inside the functions.
+This module stays importable without Qt or a browser runtime: renderer-specific
+imports happen inside the builder functions.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -29,45 +28,10 @@ from behavior_director import MotionBudget
 
 logger = logging.getLogger(__name__)
 
-__all__ = [
-    "configure_opengl_format",
-    "create_renderer",
-    "live2d_available",
-]
+__all__ = ["create_renderer"]
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_MODEL = Path("characters") / "marin" / "live2d" / "简.model3.json"
 _DEFAULT_VRM_MODEL = Path("characters") / "MIMI2.vrm"
-
-
-def _load_live2d() -> type[Any] | None:
-    """Import and return the Live2D widget class, or ``None`` if unavailable."""
-    try:
-        import live2d  # noqa: F401  # probe the native runtime
-        from live2d_face import Live2DWidget
-    except Exception as exc:
-        logger.warning("live2d-py unavailable - sprite fallback active: %s", exc)
-        return None
-    return Live2DWidget
-
-
-def live2d_available() -> bool:
-    """Return whether the Live2D runtime and widget can be imported."""
-    return _load_live2d() is not None
-
-
-def configure_opengl_format() -> None:
-    """Configure the Qt OpenGL surface format before ``QApplication``.
-
-    The real implementation lives in ``live2d_face``; this wrapper keeps the
-    app from importing that module directly.
-    """
-    try:
-        from live2d_face import configure_opengl_format as _configure
-    except Exception as exc:
-        logger.debug("OpenGL format not configured: %s", exc)
-        return
-    _configure()
 
 
 def _optional_call(target: Any, name: str, *args: Any) -> None:
@@ -81,101 +45,28 @@ def _optional_call(target: Any, name: str, *args: Any) -> None:
         logger.warning("Renderer %s failed: %s", name, exc)
 
 
-def _build_live2d(
-    cfg: Mapping[str, Any], parent: Any
-) -> AvatarRenderer | None:
-    """Construct and configure the Live2D renderer, or return ``None``."""
-    widget_cls = _load_live2d()
-    if widget_cls is None:
-        return None
-
+def _resolve_vrm_model_path(cfg: Mapping[str, Any]) -> Path:
+    """Resolve the configured VRM model path (or the bundled default)."""
     root = Path(cfg.get("root", _PROJECT_ROOT))
-    common = cfg.get("common") or {}
-    live2d = cfg.get("live2d") or {}
     model = cfg.get("model")
     if model:
-        model_json = Path(model)
-        if not model_json.is_absolute():
-            model_json = root / model_json
-    else:
-        model_json = root / _DEFAULT_MODEL
-    moods_json = Path(
-        cfg.get("moods_json", root / "config" / "live2d_moods.json")
-    )
-    emotions_json = Path(
-        cfg.get("emotions_json", root / "config" / "emotions.yaml")
-    )
-    budget_cfg = common.get("motion_budget") or {}
-    offset = cfg.get("model_offset") or (0.0, 0.0)
-
-    try:
-        renderer = widget_cls(
-            model_json,
-            moods_json,
-            parent=parent,
-            invert_eye_x=bool(live2d.get("invert_eye_x", False)),
-            invert_head_x=bool(live2d.get("invert_head_x", False)),
-            invert_head_y=bool(live2d.get("invert_head_y", False)),
-            idle_enabled=bool(cfg.get("idle_enabled", True)),
-            body_enabled=bool(common.get("body_control", True)),
-            wink_swap=bool(live2d.get("wink_swap", False)),
-            look_invert_x=bool(live2d.get("look_invert_x", False)),
-            max_simultaneous_fx=int(cfg.get("max_simultaneous_fx", 3)),
-            behavior_director_enabled=bool(
-                cfg.get("behavior_director_enabled", True)
-            ),
-            behavior_state=cfg.get("behavior_state"),
-            motion_budget=MotionBudget(
-                max_head_angle=float(budget_cfg.get("max_head_angle", 8.0)),
-                max_eye_offset=float(budget_cfg.get("max_eye_offset", 0.5)),
-                max_body_drift=float(budget_cfg.get("max_body_drift", 2.0)),
-            ),
-            liveliness=float(common.get("liveliness", 0.7)),
-            lean_param=str(live2d.get("lean_param", "ParamBodyAngleY0")),
-            lean_sign=float(live2d.get("lean_sign", 1.0)),
-            breath_pause_enabled=bool(common.get("breath_pause_enabled", True)),
-            breath_pause_every=tuple(
-                common.get("breath_pause_every", (40.0, 90.0))
-            ),
-            breath_pause_hold=tuple(
-                common.get("breath_pause_hold", (1.0, 1.5))
-            ),
-            lip_sync_enabled=bool(common.get("lip_sync_enabled", True)),
-            lip_sync_offset_ms=float(common.get("lip_sync_offset_ms", 0.0)),
-            emotions_json=emotions_json,
-        )
-    except Exception:
-        logger.exception("Live2D widget init failed; falling back to sprites")
-        return None
-
-    _optional_call(
-        renderer, "set_body_log_enabled", bool(common.get("body_log", False))
-    )
-    publisher = cfg.get("snapshot_publisher")
-    if publisher is not None:
-        _optional_call(renderer, "set_snapshot_publisher", publisher)
-    _optional_call(
-        renderer, "set_model_scale", float(cfg.get("model_scale", 1.0))
-    )
-    _optional_call(
-        renderer,
-        "set_model_offset",
-        float(offset[0]),
-        float(offset[1]),
-    )
-    _optional_call(renderer, "set_fps", int(common.get("fps", 30)))
-    return renderer
-
-
-_LIVE2D_BUILDER: Callable[
-    [Mapping[str, Any], Any], AvatarRenderer | None
-] = _build_live2d
+        model_path = Path(model)
+        if not model_path.is_absolute():
+            model_path = root / model_path
+        return model_path
+    return root / _DEFAULT_VRM_MODEL
 
 
 def _build_vrm(
     cfg: Mapping[str, Any], parent: Any
 ) -> AvatarRenderer | None:
     """Construct and return the VRM renderer, or ``None`` on failure."""
+    model_path = _resolve_vrm_model_path(cfg)
+    if not model_path.is_file():
+        logger.warning("VRM model not found at %s; falling back to sprites",
+                       model_path)
+        return None
+
     try:
         from avatar.vrm_renderer import VrmRenderer
         from avatar.vrm_widget import VrmWidget
@@ -185,14 +76,6 @@ def _build_vrm(
 
     root = Path(cfg.get("root", _PROJECT_ROOT))
     common = cfg.get("common") or {}
-    model = cfg.get("model")
-    if model:
-        model_path = Path(model)
-        if not model_path.is_absolute():
-            model_path = root / model_path
-    else:
-        model_path = root / _DEFAULT_VRM_MODEL
-
     map_path = cfg.get("vrm_map_path", None)
     fps = int(common.get("fps", 30))
     body_enabled = bool(common.get("body_control", True))
@@ -293,7 +176,7 @@ def _build_vrm(
             hand_poses_path=vrm_cfg.get("hand_poses_path"),
         )
     except Exception:
-        logger.exception("VRM renderer init failed; falling back to Live2D")
+        logger.exception("VRM renderer init failed; falling back to sprites")
         return None
 
     publisher = cfg.get("snapshot_publisher")
@@ -309,11 +192,8 @@ def create_renderer(
 ) -> AvatarRenderer | None:
     """Create the configured avatar renderer, or ``None`` for sprites.
 
-    Fallback order: vrm → live2d → sprite (None).
-
-    ``cfg`` is the loaded avatar config mapping (``config/avatar.json``, or the
-    in-memory legacy ``live2d.json`` fallback) plus the runtime values the
-    renderer needs (behaviour state, scale, callbacks, and so on).
+    Fallback order: ``vrm`` -> sprite (``None``).  ``cfg`` is the loaded avatar
+    config mapping plus runtime values the renderer needs.
     """
     cfg = cfg or {}
     requested = str(cfg.get("renderer", "sprite")).strip().lower()
@@ -322,19 +202,11 @@ def create_renderer(
 
     if requested == "sprite":
         return None
-
     if requested == "vrm":
         result = _build_vrm(cfg, parent)
         if result is not None:
             return result
-        logger.info("VRM renderer failed; falling back to Live2D")
-        requested = "live2d"
-
-    if requested == "live2d":
-        result = _LIVE2D_BUILDER(cfg, parent)
-        if result is not None:
-            return result
-        logger.info("Live2D renderer failed; falling back to sprites")
+        logger.info("VRM renderer unavailable; falling back to sprites")
         return None
 
     logger.warning("Unknown renderer %r; falling back to sprites", requested)

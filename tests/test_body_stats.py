@@ -25,6 +25,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from body_stats import BodyStats  # noqa: E402
+from avatar.renderer import Capabilities
 from body_tags import (  # noqa: E402
     BodyActions, StreamingTagParser, _DEFAULT_ACTIONS,
 )
@@ -148,7 +149,12 @@ class TestParserStats:
         assert "thing" not in frames[0].text
 
     def test_counts_cap_dropped(self, ba):
-        p = StreamingTagParser(ba)
+        caps = Capabilities(
+            expressions=["blush", "tears"],
+            intents={"head.yaw", "eyes.x", "head.pitch", "head.roll",
+                     "eye.left.open", "eye.right.open"},
+        )
+        p = StreamingTagParser(ba, caps=caps)
         # 5 capped (non-mood) tags but cap is 4 -> 1 dropped, 4 honoured.
         text = ("[fx:blush] [fx:tears] [look:left] [look:right] [gesture:nod] "
                 "Go! ")

@@ -8,7 +8,7 @@ Evelyn is a single-process Python application with two entry points:
 
 Both entry points build the same core services: `Config`, `ModelInterface`,
 `Speaker`, `MemoryManager`, and the optional vector store. The GUI adds the Qt
-window, signal bus, timers, and Live2D/sprite renderer.
+window, signal bus, timers, and the VRM/sprite renderer.
 
 ---
 
@@ -62,9 +62,10 @@ Owns process startup:
 1. Redirects `stdout`/`stderr` when running under `pythonw`.
 2. Installs `sys.excepthook` / `threading.excepthook` crash handlers.
 3. Parses CLI arguments (`--config-dir`, `--hotkey`, `--art`, `--size`).
-4. Loads `config/avatar.json` (template: `avatar.example.json`; legacy
-   `live2d.json` fallback), `vision.yaml`, and `text_input.yaml`.
-5. Probes for the Live2D runtime and falls back to sprites if unavailable.
+4. Loads `config/avatar.json` (template: `avatar.example.json`; renderer is
+   `vrm` or `sprite`), `vision.yaml`, and `text_input.yaml`.
+5. Builds the requested VRM renderer; a missing model, unavailable runtime, or
+   initialisation failure falls back cleanly to sprites (no Live2D path).
 6. Builds the `PetCompanion` controller and the `Pet` widget.
 7. Wires the Qt signal bus, tray menu, global hotkeys, timers, and wake word.
 8. Provides small compatibility re-exports (`Bus`, `FaceLabel`, `Pet`, etc.) for
@@ -94,7 +95,7 @@ reusable window code:
 `VoiceCompanion` is the shared conversation controller. It owns the model loop,
 speech queue, memory harvesting, summaries, commands, and shutdown behavior.
 The GUI subclass `PetCompanion` overrides delivery points to emit bus signals
-and to drive the Live2D viewer.
+and to drive the avatar renderer through the semantic intent protocol.
 
 ---
 
@@ -112,9 +113,9 @@ and to drive the Live2D viewer.
 | Vector memory | `memory/vector_store.py` | ChromaDB adapter, stable IDs, startup sync |
 | Prompt layer | `core/aliveness.py`, `core/verbosity.py`, `core/circadian.py`, `core/agenda.py`, `core/threads.py`, `core/interruption.py`, `core/prompt_budget.py` | Feature-owned prompt text, contextual lines, and prompt-size accounting |
 | Senses | `core/websearch.py`, `vision/screen_capture.py` | Optional web lookup, on-demand in-memory screenshot |
-| Emotion | `emotion/controller.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Expressions, delivery, sound scripts |
-| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/live2d_map.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/vrm_models.py`, `avatar/vrm_animations.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, Live2D and VRM translation, Evelyn mood map, validated user-model profiles, VRMA clip manifest, factory, nested config, VRM web protocol, Qt host and renderer |
-| Body / animation | `behavior_state.py`, `behavior_director.py`, `live2d_face.py`, `motion3_player.py`, `lipsync.py`, `core/drag_physics.py`, `core/framing.py` | Pure state model, motion budget, Live2D integration, framing |
+| Emotion | `emotion/__init__.py`, `emotion/mood_delivery.py`, `emotion/sound_script.py`, `emotion/style_detector.py` | Mood delivery and sound scripts |
+| Avatar layer | `avatar/renderer.py`, `avatar/intents.py`, `avatar/vrm_map.py`, `avatar/vrm_moods.py`, `avatar/vrm_models.py`, `avatar/vrm_animations.py`, `avatar/factory.py`, `avatar/config.py`, `avatar/vrm_protocol.py`, `avatar/vrm_widget.py`, `avatar/vrm_renderer.py` | Renderer protocol, semantic intents, VRM translation, Evelyn mood map, validated user-model profiles, VRMA clip manifest, factory, nested config, VRM web protocol, Qt host and renderer |
+| Body / animation | `behavior_state.py`, `behavior_director.py`, `lipsync.py`, `core/framing.py` | Pure state model, motion budget, semantic director, framing |
 | Touch | `core/touch.py`, `touch_reactions.py` | Zone classification, escalation, spoken reactions |
 
 ---
@@ -122,23 +123,22 @@ and to drive the Live2D viewer.
 ## Avatar layer (`src/avatar/`)
 
 The avatar layer is the boundary between the conversation/behaviour code and
-the concrete renderer.  Its pure-Python modules (`renderer`, `intents`,
-`live2d_map`, `vrm_map`, `factory`, `config`, and `vrm_protocol`) do not import
-Qt, OpenGL, or the live2d runtime.  `vrm_widget` and `vrm_renderer` are the
-Qt/Web adapters; only GUI code imports them.  The factory performs
-renderer-specific imports only when a renderer is requested.
+the concrete renderer. Its pure-Python modules (`renderer`, `intents`,
+`vrm_map`, `factory`, `config`, and `vrm_protocol`) do not import Qt or a web
+runtime. `vrm_widget` and `vrm_renderer` are the Qt/Web adapters; only GUI code
+imports them. The factory performs renderer-specific imports only when a VRM
+model is requested and exists. Sprite is the only fallback; Live2D is removed.
 
 | Module | Responsibility |
 |---|---|
-| `avatar/renderer.py` | `AvatarRenderer` protocol (rendering, interaction, speech, body actions, motion) and the `Capabilities` dataclass |
-| `avatar/intents.py` | Semantic intent vocabulary, units, ranges, anatomical signs, and the `raw.<Param>` escape hatch |
-| `avatar/live2d_map.py` | Loads `config/avatar_maps/live2d.json` and translates intents to native Live2D parameter names, offsets, scales, and signs |
+| `avatar/renderer.py` | `AvatarRenderer` protocol (rendering, interaction, speech, body actions, motion) and the simplified `Capabilities` dataclass |
+| `avatar/intents.py` | Semantic intent vocabulary, units, ranges, and anatomical signs (no native parameter or `raw.*` namespace) |
 | `avatar/vrm_map.py` | Loads `config/avatar_maps/vrm.json` and translates intents to normalized-bone offsets, lookAt yaw/pitch, expression weights, and the auto-blink flag |
-| `avatar/vrm_moods.py` | Loads `config/vrm_moods.json` (Evelyn's mood vocabulary -> VRM presets plus non-eye intents), filters moods by loaded expressions, composes `clamp(mood + intent, 0, 1)`, and eases mood layers with Live2D's `1 - exp(-k*dt)` crossfade |
+| `avatar/vrm_moods.py` | Loads `config/vrm_moods.json` (Evelyn's mood vocabulary -> VRM presets plus non-eye intents), filters moods by loaded expressions, composes `clamp(mood + intent, 0, 1)`, and eases mood layers with `1 - exp(-k*dt)` crossfade |
 | `avatar/vrm_models.py` | Trust boundary for user models: GLB magic/container and VRM extension validation, 200 MB limit, SHA-1 library import, calibration/licence profile JSON, recent-model state, and licence formatting.  Standard library only |
 | `avatar/vrm_animations.py` | Loads `assets/animations/manifest.json`, rejects non-redistributable licences, missing/escaping files, and duplicate clip names, and maps gesture/touch tags to clips.  Standard library only |
-| `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, `live2d` builds `Live2DWidget`, unknown names fall back to sprites, and failures fall back in the order VRM -> Live2D -> sprite |
-| `avatar/config.py` | Loads the nested avatar config, converts the flat legacy `live2d.json` in memory, and writes the nested shape |
+| `avatar/factory.py` | Selects the renderer from `renderer`; `vrm` builds `VrmRenderer`, unknown/legacy values fall back to sprites (`None`), and a missing model/runtime/initialisation failure returns `None` (sprite fallback) |
+| `avatar/config.py` | Loads the nested avatar config (`vrm`/`sprite` only), drops removed stale sections, ignores legacy `live2d.json`, and writes the nested shape |
 | `avatar/vrm_protocol.py` | Pure-Python JSON command/event schema for the VRM web renderer, with strict field validation for semantic intents and mapped poses |
 | `avatar/vrm_widget.py` | Transparent `QWebEngineView` plus `QWebChannel` bridge for `web/vrm`; emits ready/loaded/error/hit/frame_info/model_bounds signals |
 | `avatar/vrm_renderer.py` | `AvatarRenderer` implementation over `VrmWidget`; loads the model, applies the `vrm.json` rest pose, runs the animated intent loop, maps intents, exposes `widget` for Qt geometry, and provides capabilities plus safe no-ops for unsupported motion methods |
@@ -146,38 +146,32 @@ renderer-specific imports only when a renderer is requested.
 ### Intent layer
 
 The brain and behaviour director speak semantic intent names such as
-`head.yaw`, `eyes.y`, `eye.left.open`, `mouth.smile`, and `breath`.  The intent
-module owns their units and inclusive ranges; the renderer map owns the native
-parameter names and signs.  This is why left/right stays anatomical: Live2D and
-VRM can map the same `eye.left.*` intent to different native sides without the
-caller changing.
+`head.yaw`, `eyes.y`, `eye.left.open`, `mouth.smile`, and `breath`. The intent
+module owns their units and inclusive ranges; the VRM map owns normalized bone
+names, signs, and clamping. Left/right stays anatomical so the caller does not
+change when the renderer maps it.
 
-Every renderer also accepts `raw.<Param>` for a native parameter that has no
-semantic intent.  Unknown intents are dropped by the map, and intent values are
-clamped to the documented range before translation.  The Live2D map also
-provides reverse translation so tests and calibration tools can explain a
-native value in intent terms.
+Unknown intents are dropped by the map, and intent values are clamped to the
+documented range before translation. There is no `raw.<Param>` escape hatch;
+the director may emit only `DIRECTOR_INTENTS`.
 
 ### Capabilities and action filtering
 
-`Capabilities` reports what the loaded renderer/model can actually do:
-moods, registered expressions, writable model parameters, mapped intents,
-gestures, fx, look-at support, motion-file support, and renderer-specific
-metadata.  `Live2DWidget.capabilities()` derives it from the loaded model's
-parameter IDs, the configured mood map, the registered expression files, and
-the intent map.  A parameter appears in `intents` only when the map entry's
-native parameter exists in the model and is not physics-owned.
+`Capabilities` reports what the loaded renderer/model can actually do: moods,
+registered expressions, mapped semantic intents, gestures, look-at support,
+and renderer-specific metadata. It no longer carries Live2D-era raw parameter,
+fx, or motion-file fields.
 
 `VrmRenderer.capabilities()` is built from the page's `loaded` payload by the
-pure `capabilities_from_loaded()` helper.  The payload reports the VRM version,
+pure `capabilities_from_loaded()` helper. The payload reports the VRM version,
 humanoid bones, expression names (presets plus custom names such as
 `Fcl_ALL_Blush`), lookAt support, spring-bone count, model height, materials,
 and the VRM licence block (author, commercial usage, redistribution,
-modification, credit notation, and violent/sexual flags).  The renderer logs
-that licence block on load and keeps it in `caps.meta["license"]`.  VRM has no
-writable raw-parameter namespace and no motion-file path, so `raw_params` is
-empty and `supports_motion_files` is false.  The app refreshes capabilities from
-the live renderer each turn, because the model finishes loading after startup.
+modification, credit notation, and violent/sexual flags). The renderer logs
+that licence block on load and keeps it in `caps.meta["license"]`. The app
+refreshes capabilities from the live renderer each turn, because the model
+finishes loading after startup. A sprite fallback has no capabilities
+(`caps=None`).
 
 `build_body_prompt(ba, caps)` filters the BODY vocabulary through those
 capabilities:
@@ -186,48 +180,37 @@ capabilities:
 - disabled fx/look/gesture actions are omitted;
 - fx/look/gesture actions must satisfy `action_available()`;
 - `action_requires()` uses an explicit `requires` block when present, otherwise
-  derives requirements from the action's intents, native params, or expression;
-- `requires.intents` and `requires.expression_any` are alternatives, so the
-  same fx action is available through a Live2D `raw.ParamSwitch*` or a
-  registered expression and through a VRM expression such as `Fcl_ALL_Blush`;
+  derives requirements from the action's semantic intents or expression;
+- `requires.intents` and `requires.expression_any` are alternatives, so an fx
+  action is available through a registered/mapped VRM expression such as
+  `Fcl_ALL_Blush`;
 - `extract_tags(..., caps=...)` is the parser backstop, so a tag the renderer
   cannot perform is dropped even if it reaches the parser.
 
-Passing `caps=None` keeps the historical prompt byte-for-byte for an unchanged
-table.  The parser backstop is deliberately not circular: it checks the
-action's declared requirements against the renderer's reported
-intents/params/expressions.
+Passing `caps=None` means no renderer capabilities are known (sprite fallback,
+pre-load, or no model): `action_available()` is false for every action
+(including requirement-free entries), `build_body_prompt()` returns an empty
+string, and `extract_tags()` drops non-mood action tags. Mood tags remain
+independent. There is no legacy prompt branch. The parser backstop is
+deliberately not circular: it checks the action's declared requirements against
+the renderer's reported semantic intents/expressions.
 
 ### Reloading body actions
 
 `body_tags.reload_body_actions()` drops the cached `BodyActions` and reloads
-`config/body_actions.json`; `BodyActions.__init__` re-expands exp3 expression
-references.  `PetCompanion.reload_body_actions(caps)` is the app-facing entry
-point: it stores the current or new renderer capabilities, rebuilds the BODY
-prompt, and the next per-reply `StreamingTagParser` uses the new action table
-and capabilities.  "Reload personality" calls it now; the Phase 2 model
-hot-swap will call the same function after loading a renderer.
+`config/body_actions.json`. `PetCompanion.reload_body_actions(caps)` is the
+app-facing entry point: it stores the current or new renderer capabilities,
+rebuilds the BODY prompt, and the next per-reply `StreamingTagParser` uses the
+new action table and capabilities. "Reload personality" calls it now; model
+hot-swap calls the same function after loading a renderer.
 
-### Physics-owned rule
+### Physics and native-parameter rules
 
-A parameter is **physics-owned** only when both conditions hold:
-
-1. it is an output of the model's physics rig (`FileReferences.Physics` in
-   `model3.json` -> `physics3.json` outputs), and
-2. it is **not** one of the legacy-written parameters in `_SAFE_PARAMS`.
-
-The legacy parameters (body sway/lean and mood eye-smiles, for example) remain
-writable even when the rig also outputs them, because the old code already
-wrote them and removing that would be a visible regression.  Physics-owned
-parameters are excluded from `Capabilities.intents` and
-`Capabilities.raw_params`; the rig owns them.  For the real marin model this is
-184 physics outputs, 179 after excluding the legacy-written set.
-
-### Drag overlay
-
-The Phase 1 drag-physics inertia overlay is Live2D-only.  The app calls
-`set_drag_physics_enabled()` only while `_use_live2d` is true.  VRM will own its
-spring-bone/VRM physics behaviour in Phase 2 instead of reusing this overlay.
+Live2D physics/parameter ownership rules and the drag-physics overlay were
+removed with Live2D in Step 20. VRM owns its spring-bone physics in the web
+runtime, and `VrmMap` only emits mapped normalized-bone, lookAt, and
+expression intents. No `raw.*` parameter escape hatch remains, and the body
+action config uses only semantic `intents` and `expression_any` requirements.
 
 ### Nested avatar config
 
@@ -237,20 +220,22 @@ write.  The committed template is `config/avatar.example.json`.  The shape is:
 ```json
 {
   "version": 1,
-  "renderer": "live2d",
+  "renderer": "vrm",
   "model": null,
   "common": { "size": 400, "fps": 30, "body_control": true, "...": "..." },
-  "live2d": { "scale": 2.2, "offset_x": 0.0, "offset_y": 0.35, "...": "..." },
   "vrm": {}
 }
 ```
 
-`avatar.config.load_avatar_config()` always returns this normalized shape.  A
-flat legacy `config/live2d.json` is converted in memory and never rewritten;
-only `avatar/config.py` knows the legacy key names.  `write_avatar_config()`
-always writes the nested shape.  The running pet watches both files, tolerates
-neither existing yet, and adopts the first `avatar.json` write.  Release
-staging excludes a user `avatar.json` and ships the example instead.
+`avatar.config.load_avatar_config()` always returns this normalized shape and
+accepts only `vrm` or `sprite`; `sprites`, unknown values, and legacy `live2d`
+values map to `sprite`, and the stale top-level `live2d` section is dropped.
+A flat legacy `config/live2d.json` is ignored, not read or rewritten;
+`write_avatar_config()` always writes the nested shape. The running pet watches
+`avatar.json`, tolerates it not existing yet, and adopts the first write.
+Release staging excludes a user `avatar.json` and ships an example with
+`renderer: "sprite"` by default (the model tree is excluded unless
+`--with-model` is passed).
 
 ### VRM web renderer (Phase 2, Step 11)
 
@@ -288,16 +273,16 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   `capabilities_from_loaded()` normalises it and logs the licence fields.
   `Pet` uses the renderer's `widget` property for Qt geometry and mouse
   tracking; those calls are not part of the `AvatarRenderer` protocol.  The
-  factory selects `vrm -> live2d -> sprite`.
+  factory selects `vrm`, and returns `None` for sprites on any failure.
 - After `loaded`, `VrmRenderer` starts a `QTimer` at the configured FPS.  Each
   tick composes one frame in this order: behavior director + blink, timed
   body-action/gesture offsets, lip sync, then eased cursor gaze.  The result
   is clamped by `VrmMap` and sent as exactly one `set_intents` command.  The
   director reuses `BehaviorDirector`/`BehaviorState`, blink reuses
   `BlinkController`, and lip sync reuses `LipSyncTracker`; nothing is
-  duplicated in the VRM path.  Cursor gaze uses Live2D's 12°/10° head scales
-  and half-scale eyes.  When speaking without an envelope, the mouth falls back
-  to Live2D's 75 ms random flap with the same attack/release alphas.
+  duplicated in the VRM path. Cursor gaze uses the configured 12/10 degree
+  head scales and half-scale eyes. When speaking without an envelope, the
+  mouth falls back to the configured 75 ms random flap with attack/release alphas.
 - `hit_test()` and touch zones use the page's asynchronous hit cache.  Hover
   probes are debounced ~120 ms after the cursor stops and use the cached
   projected bounds plus nearest projected humanoid bone; only a click/press
@@ -314,10 +299,10 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   intent-owned expressions are absolute for that frame.  Auto-blink is
   disabled only while `eye.*.open` intents are present.
 - `VrmWidget` and its focus proxy/child widgets are transparent for mouse
-  events.  `Pet` therefore owns hover, drag, touch zones, and the resize margin
-  over the model, just as it does for Live2D.  The VRM renderer can also follow
-  the global cursor itself (`common.cursor_follow`), so gaze works even when no
-  mouse event reaches the widget.
+  events. `Pet` therefore owns hover, drag, touch zones, and the resize margin
+  over the model. The VRM renderer can also follow the global cursor itself
+  (`common.cursor_follow`), so gaze works even when no mouse event reaches the
+  widget.
 - The orbit camera is described by the pure `avatar/view.py` `VrmView`
   (`yaw`, `pitch`, `zoom`, and Step 16c `pan_x`/`pan_y`/`pan_z`).  `set_view`
   updates it in the page; Alt/Ctrl-drag orbits, Shift-drag pans, the wheel
@@ -347,8 +332,8 @@ Step 14 mood mapping:
   `excited`, `embarrassed`, `sad`, `angry`, `surprised`, `curious`, `relaxed`,
   `love`, `aroused`) to VRM preset weights and optional head/body/chest intents.
   It never invents a mood name and never uses a custom `Fcl_*` expression.
-- Mood expression and intent layers crossfade independently with Live2D's
-  `alpha = 1 - exp(-4.9*dt)` smoothing.  Each frame composes
+- Mood expression and intent layers crossfade independently with the
+  configured `alpha = 1 - exp(-4.9*dt)` smoothing.  Each frame composes
   `final[name] = clamp(mood_weight[name] + intent_weight[name], 0, 1)`, so a
   mood is not overwritten by lip sync, blink, gestures, or cursor gaze.
 - `Capabilities.moods` is Evelyn's filtered vocabulary, and the VRM BODY prompt
@@ -428,8 +413,8 @@ Step 16 VRMA animations:
   back to the rest pose.  Bones missing from a dropped model are skipped by
   three-vrm and logged by `avatar.js`.
 - Gesture tags that match a clip name or manifest tag play the clip; otherwise
-  the existing procedural intent path runs.  The Live2D `scene1` hotkey and
-  menu remain Live2D-only.
+  the existing procedural intent path runs. The old Live2D `scene1` hotkey and
+  menu were removed with Live2D in Step 20.
 - Mixamo FBX retargeting is not implemented: the vendored library only imports
   VRMA.  It remains a follow-up.
 
@@ -504,13 +489,13 @@ Step 16h VRM click-through:
 
 Step 16d VRM lip sync:
 
-- `avatar/vrm_lipsync.py` is the VRM-only mouth shaper; the shared Live2D
-  `lipsync.py` path and its goldens are untouched.  It applies a hard cap
+- `avatar/vrm_lipsync.py` is the VRM-only mouth shaper; the shared
+  `lipsync.py` path remains renderer-neutral. It applies a hard cap
   (`vrm.mouth_max`, default 0.55), a noise gate (`vrm.mouth_floor`, default 0),
   a gain (`vrm.mouth_gain`, default 1) and dt-scaled attack/release time
   constants, so 30 and 60 fps produce the same series within half a tick.
-- Silence closes to exactly 0 (a 0.004 snap) instead of resting at Live2D's
-  `min_open` 0.12.  The documented worst-case single-tick change is 0.25.
+- Silence closes to exactly 0 (a 0.004 snap) rather than a nonzero floor. The
+  documented worst-case single-tick change is 0.25.
 - A deterministic viseme is blended on top of `aa`: the gated loudness band
   picks `oh`, `ou`, `ih` or `ee` from a fixed cycle, skipping shapes the model
   does not have.  `aa + viseme <= mouth_max`.
@@ -564,10 +549,14 @@ Step 16f VRM pose gestures (replacing Step 16e arm/talking VRMA):
 - **Body tags.**  `config/body_actions.json` maps `wave`, `explain`, `shrug`,
   `point`, `think`, `cheer`, `hug`, `count`, and `heart` through
   `requires.motion_any`; `VrmRenderer` resolves matching tags and touch
+- **Body tags.**  `config/body_actions.json` maps `wave`, `explain`, `shrug`,
+  `point`, `think`, `cheer`, `hug`, `count`, and `heart` through
+  `requires.motion_any`; `VrmRenderer` resolves matching tags and touch
   shortcuts to pose timelines before falling back to retained VRMA clips.
   `action_available()` hides a motion-gated action when the renderer does not
-  advertise it, so Live2D and the `caps=None` prompt stay byte-identical.
-  `[count:3]` remains shorthand for the counting gesture.
+  advertise it; `caps=None` means no capabilities are known, so every action
+  is unavailable and the BODY prompt is empty. `[count:3]` remains shorthand
+  for the counting gesture.
 - **Talking gestures.**  While speaking, with no body action and no gesture
   playing, `VrmRenderer` plays one `talking_1..3` pose timeline every 3–8 s
   (`vrm.talking_gestures_enabled`, `_min_s`/`_max_s`, `_gain`), waits for its
@@ -598,7 +587,8 @@ Step 16i face-safe moods:
   after the optional per-mood `speaking_max_weight`.  `config/vrm_moods.json`
   holds those numbers under `face_safe`.  Blink and lip sync are never scaled.
 - `VrmRenderer` re-derives the target every tick (speaking changes the mouth
-  budget) and logs one line when a mood is capped.  Live2D is untouched.
+  budget) and logs one line when a mood is capped. The sprite fallback is
+  unaffected.
 
 ---
 
@@ -748,7 +738,7 @@ Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
 | TTS timeout | 30 s cap, one retry, then visible display-only note |
 | Prompt over budget | Oldest outgoing history is trimmed; system/persona text is never cut |
 | Vector store unavailable | Degrade to JSON memory, log once |
-| Live2D runtime missing | Sprite fallback; no crash |
+| VRM model/runtime missing or init failure | Sprite fallback; no crash |
 | Missing optional config | Safe defaults; malformed config logs a warning |
 
 ---
@@ -764,5 +754,5 @@ Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
 - Prefer small modules with one responsibility; `src/gui/` is the preferred home
   for new Qt-only widgets and background helpers.
 
-For the behavior-state math, gaze rules, motion budget, and Live2D integration
-details, see [BEHAVIOR_DIRECTOR.md](BEHAVIOR_DIRECTOR.md).
+For the behavior-state math, gaze rules, motion budget, and semantic VRM intent
+integration details, see [BEHAVIOR_DIRECTOR.md](BEHAVIOR_DIRECTOR.md).

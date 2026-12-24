@@ -1,9 +1,10 @@
-"""Renderer abstraction for the avatar layer (Phase 1).
+"""Renderer abstraction for the avatar layer.
 
-The app talks to a renderer through this protocol.  ``Live2DWidget`` is the
-first structural implementation; the Phase 2 VRM renderer will implement the
-same surface.  The protocol is deliberately pure Python: it imports only
-``core.framing`` and typing, never Qt, OpenGL, or the Live2D runtime.
+The app talks to a renderer through this protocol.  VRM is the primary
+implementation; when it is unavailable or no model exists, Pet uses the
+sprite fallback and no renderer object.  The protocol is deliberately pure
+Python: it imports only ``core.framing`` and typing, never Qt or a browser
+runtime.
 
 Qt geometry (``setGeometry``, ``x``, ``y``, ``setMouseTracking``) is **not**
 part of this protocol.  The app still owns the widget for layout; the protocol
@@ -37,11 +38,8 @@ class Capabilities:
     moods: list[str] = field(default_factory=list)
     expressions: list[str] = field(default_factory=list)
     intents: set[str] = field(default_factory=set)
-    raw_params: set[str] = field(default_factory=set)
     gestures: set[str] = field(default_factory=set)
-    fx: set[str] = field(default_factory=set)
     has_lookat: bool = False
-    supports_motion_files: bool = False
     meta: dict[str, Any] = field(default_factory=dict)
 
 
@@ -52,8 +50,8 @@ class AvatarRenderer(Protocol):
     The methods mirror the contract in
     ``READMES/VRM_PHASE1_INVENTORY.md`` section 4.1.  They are intentionally
     structural: a class does not need to inherit from this protocol, it only
-    needs to provide the methods.  That keeps the Live2D and VRM renderers
-    independent of this module at runtime.
+    needs to provide the methods.  That keeps the VRM renderer independent of
+    this module at runtime.
     """
 
     def update_art(
@@ -169,9 +167,6 @@ class AvatarRenderer(Protocol):
         self, callback: Callable[[], None] | None
     ) -> None:
         """Install the callback fired after each behaviour-state tick."""
-
-    def set_drag_physics_enabled(self, on: bool) -> None:
-        """Enable or disable the renderer's drag-physics overlay."""
 
     def dispose(self) -> None:
         """Release renderer resources before shutdown."""

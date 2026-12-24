@@ -1,18 +1,6 @@
-"""Config-driven emotion/expression mapping (Feature 3)."""
-from emotion.controller import (          # noqa: F401
-    EmotionsConfig,
-    load_config,
-    DEFAULT_CONFIG_PATH,
-    DEFAULT_ENABLED,
-    DEFAULT_EXPRESSIONS,
-    DEFAULT_MOOD_EXPRESSIONS,
-)
+"""Emotion helpers for Evelyn.
 
-__all__ = [
-    "EmotionsConfig",
-    "load_config",
-    "DEFAULT_CONFIG_PATH",
-    "DEFAULT_ENABLED",
-    "DEFAULT_EXPRESSIONS",
-    "DEFAULT_MOOD_EXPRESSIONS",
-]
+Voice direction, mood delivery, sound scripts and style detection live in sibling
+modules and are imported lazily by callers.  Mood expressions are owned by the
+VRM renderer (``avatar.vrm_moods``).
+"""

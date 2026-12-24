@@ -1,51 +1,56 @@
-# ADR 0001 — Renderer support policy
+# ADR 0001 - Renderer support policy
 
 - **Status:** Accepted
-- **Date:** 2026-12-13
-- **Step:** 16g
+- **Date:** 2026-12-24
+- **Step:** 20 (supersedes the Step 16g frozen-Live2D policy)
 
 ## Context
 
-Evelyn can draw her body with three different backends:
-
-1. **VRM** — a glTF/VRM model rendered by three.js + three-vrm in an embedded
-   web view (`web/vrm/`), driven by a JSON protocol. It is the newest backend
-   (Steps 10–17) and the only one with semantic body controls, hand poses,
-   pose timelines, collision guards and the Web Studio.
-2. **Live2D** — the original backend (`live2d-py` + PySide6 OpenGL). It works
-   and has a large feature surface (motions, physics, face tracking, touch
-   zones, moods), but it is built on a native runtime with fragile
-   platform-specific behaviour.
-3. **Sprite** — a static image sequence fallback that needs no 3D runtime and
-   no model files.
-
-Maintaining feature parity across three renderers is what caused most of the
-recent animation regressions: each new gesture, pose or gaze feature had to be
-implemented, tested and goldened twice or three times, and Live2D-only state
-(canvas format, native copies, golden pixel buffers) broke on machines without
-the native runtime.
+Evelyn originally had three renderer backends: VRM (three.js/three-vrm in an
+embedded web view), Live2D (native `live2d-py` + PySide6 OpenGL), and a static
+sprite fallback. Keeping Live2D alongside VRM duplicated animation, body,
+gesture, expression, touch, and testing work, and left a native runtime and
+large model assets in the dependency and release surface. Step 20 audited and
+removed that implementation completely rather than freezing it.
 
 ## Decision
 
-- **VRM is the primary renderer.** New animation, body, gaze, expression and
-  studio work targets VRM first. Features may ship on VRM before Live2D.
-- **Live2D is supported, but frozen.** It keeps working and receives **bug
-  fixes only** — no new animation features, no new poses/gestures, no schema
-  changes. Its goldens and behaviour are regression tests, not a roadmap.
-- **Sprite is the fallback.** It must keep rendering when neither 3D backend
-  is available (no GPU, no model files, unsupported platform). It is not a
-  target for animation features beyond what already exists.
-
-The renderer protocol (`src/avatar/renderer.py`) stays renderer-agnostic so
-this policy can change without touching callers.
+- **VRM is the sole 3D renderer.** New animation, body, gaze, expression, touch,
+  and Studio work targets VRM only.
+- **Sprite is the sole fallback.** It is independent of Live2D and VRM gets to
+  it explicitly: a missing or invalid VRM model, unavailable VRM runtime, or
+  renderer initialisation failure returns `None` from the factory and the app
+  draws sprites. Unknown or legacy renderer config values also map to sprite
+  (the default config value is `vrm`).
+- **Live2D is removed.** Its Python modules, Qt/OpenGL widget path, configs,
+  maps, tools, tests, goldens, diagnostics, dependencies, and character assets
+  are deleted. Historical build notes may mention Live2D, but no active code,
+  config, tool, or test reaches it.
+- **`config/avatar.json` accepts only `vrm` and `sprite`.** Normalisation maps
+  `sprites`, unknown values, and stale `live2d` values to `sprite`, drops the
+  removed ``live2d`` section, and ignores a legacy flat `live2d.json`.
+- **Body actions and director output are semantic.** `config/body_actions.json`
+  uses semantic `intents` plus `expression_any` requirements; the behavior
+  director emits only `DIRECTOR_INTENTS` (no native parameter names and no
+  `raw.*` namespace). The VRM map owns bone signs and clamping.
+- **`caps=None` means no renderer capabilities are known.** This is the
+  sprite-fallback, pre-load, and no-model state. `action_available()` is false
+  for every action (including requirement-free entries), `build_body_prompt()`
+  returns an empty string, and `extract_tags()` drops non-mood action tags.
+  Mood tags remain independent and continue to resolve. There is no legacy
+  prompt or "assume Live2D" branch.
+- **The renderer protocol stays renderer-agnostic.** `AvatarRenderer` and
+  `Capabilities` carry only what is needed for VRM plus generic callers; the
+  removed Live2D fields and drag-physics hook are gone.
 
 ## Consequences
 
-- New work has one place to land (VRM), which simplifies tests and avoids
-  triple implementation.
-- Live2D bugs are still fixed, but a Live2D-specific feature request should be
-  treated as out of scope unless it is a regression.
-- Sprite mode intentionally degrades gracefully: missing VRM/Live2D assets
-  never block startup.
-- The ADR must be revisited if Live2D becomes the only working backend on a
-  supported platform, or before any large Live2D feature is started.
+- Startup with no VRM model is a clean, tested sprite fallback: the missing
+  model is detected before any VRM web widget is imported, `_has_renderer` is
+  false, and no Live2D or OpenGL modules are loaded or reachable.
+- `config/body_actions.json` must express requirements in VRM-generic semantic
+  terms (`intents`, `expression_any`) rather than native parameter names.
+- Sprite mode degrades gracefully and never blocks startup; it has no body
+  intent path.
+- Historical reports (`READMES/CHANGELOG.md`, old step reports and the pre-Step
+  20 audits) are documentation only and are not active support claims.

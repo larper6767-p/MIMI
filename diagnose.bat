@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" tools\debug\diagnose_live2d.py
+".venv\Scripts\python.exe" -m src.doctor
 if errorlevel 1 (
     echo.
     echo  Diagnostic script failed to run.
@@ -22,9 +22,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo  Done. The results were saved to:
-echo      diagnose_out.txt
-echo.
-echo  Please send that file to the developer.
+echo  Done. The report is shown above.
 echo.
 pause

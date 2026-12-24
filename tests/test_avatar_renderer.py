@@ -1,8 +1,8 @@
 """Step 2 tests: the pure renderer abstraction.
 
-No Qt, OpenGL, or live2d imports at module import time.  The Live2D
-conformance test imports the widget lazily and is skipped only when PySide6 is
-not installed; the protocol itself must stay importable in a bare environment.
+No Qt, OpenGL, or browser-runtime imports at module import time.  The protocol
+must stay importable in a bare environment; VRM/UI conformance lives with the
+VRM renderer tests.
 """
 
 from __future__ import annotations
@@ -52,7 +52,6 @@ EXPECTED_METHODS = {
     "is_body_enabled",
     "set_body_log_enabled",
     "set_snapshot_publisher",
-    "set_drag_physics_enabled",
     "dispose",
 }
 
@@ -83,10 +82,9 @@ def test_complete_fake_returns_capabilities() -> None:
     caps = FakeRenderer().capabilities()
     assert isinstance(caps, Capabilities)
     assert caps.renderer == "fake"
-    assert caps.supports_motion_files is True
     assert "head.yaw" in caps.intents
-    assert "blush" in caps.fx
-    assert "look:left" in caps.gestures
+    assert "blush" in caps.expressions
+    assert "nod" in caps.gestures
 
 
 def test_capabilities_defaults_are_safe() -> None:
@@ -96,12 +94,11 @@ def test_capabilities_defaults_are_safe() -> None:
     assert caps.moods == []
     assert caps.expressions == []
     assert caps.intents == set()
-    assert caps.raw_params == set()
     assert caps.gestures == set()
-    assert caps.fx == set()
     assert caps.has_lookat is False
-    assert caps.supports_motion_files is False
     assert caps.meta == {}
+    field_names = {f.name for f in __import__("dataclasses").fields(Capabilities)}
+    assert not ({"raw_params", "fx", "supports_motion_files"} & field_names)
 
 
 def test_missing_method_does_not_satisfy_the_protocol() -> None:
@@ -110,19 +107,12 @@ def test_missing_method_does_not_satisfy_the_protocol() -> None:
     assert not isinstance(fake, AvatarRenderer)
 
 
-def test_live2d_widget_conforms_to_the_protocol() -> None:
-    pytest.importorskip("PySide6")
-    from live2d_face import Live2DWidget  # noqa: PLC0415 - keep module import pure
-
-    assert issubclass(Live2DWidget, AvatarRenderer)
-
-
-def test_protocol_module_does_not_import_qt_or_live2d() -> None:
+def test_protocol_module_does_not_import_qt_or_browser_runtime() -> None:
     code = (
         "import sys; "
         f"sys.path.insert(0, {str(ROOT / 'src')!r}); "
         "import avatar.renderer; "
-        "bad = [m for m in ('PySide6', 'live2d', 'OpenGL') if m in sys.modules]; "
+        "bad = [m for m in ('PySide6', 'OpenGL', 'playwright') if m in sys.modules]; "
         "assert not bad, bad"
     )
     result = subprocess.run(

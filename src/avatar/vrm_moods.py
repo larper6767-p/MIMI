@@ -1,7 +1,7 @@
 """Evelyn mood -> VRM expression/intent mapping (Phase 2, Step 14).
 
 ``config/vrm_moods.json`` owns the vocabulary: each canonical Evelyn mood name
-(the same names as ``config/live2d_moods.json``) maps to VRM preset weights and
+(matching ``config/body_actions.json``) maps to VRM preset weights and
 a small optional set of non-eye intents.  This module has no Qt, browser, or
 three-vrm imports, so the mapping and composition can be unit-tested directly.
 
@@ -13,7 +13,7 @@ The renderer keeps two eased layers per mood:
 A mood change does not overwrite the behaviour/lip-sync intent stream.  Each
 frame the renderer composes ``clamp(mood_weight + intent_weight, 0, 1)`` for
 every expression name.  Crossfading uses the same frame-rate-independent
-``1 - exp(-k*dt)`` easing as Live2D, with ``k`` read from this file.
+``1 - exp(-k*dt)`` easing, with ``k`` read from this file.
 """
 
 from __future__ import annotations
@@ -388,7 +388,7 @@ def ease_weights(
     """Ease every expression/intent weight toward its target.
 
     Missing target keys fade to zero, so changing moods crossfades out the old
-    expression instead of leaving it pinned.  The easing matches Live2D's
+    expression instead of leaving it pinned.  The easing uses
     ``1 - exp(-k*dt)`` smoothing.
     """
     alpha = 1.0 - math.exp(-float(k) * max(0.0, float(dt)))

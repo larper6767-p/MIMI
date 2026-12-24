@@ -9,9 +9,10 @@ zips it.  Run from the project root:
     .venv\\Scripts\\python tools/build_release.py           # no model (sprite mode)
     .venv\\Scripts\\python tools/build_release.py --with-model
 
-The characters/ tree (Live2D model) is excluded by default because its license
-must be checked first.  Without it the app ships with a fresh avatar.json using
-the nested ``"renderer": "sprite"`` value and shows a clear "model missing" note.
+The characters/ tree (VRM model assets) is excluded by default so model
+licensing can be checked first.  Without it the app ships with a fresh
+avatar.json using the nested ``"renderer": "sprite"`` value and runs cleanly on
+the sprite fallback.
 """
 from __future__ import annotations
 
@@ -43,11 +44,10 @@ LOOSE_FILES = [
     "setup.bat",
     "run.bat",
     "diagnose.bat",
-    "tools/debug/diagnose_live2d.py",   # friendly diagnostic (see Stage E of plan)
 ]
 
-# tools copied from the working tree (exclude probe/scratch output)
-TOOLS_KEEP = ["debug/diagnose_live2d.py"]
+# tools copied from the working tree (none currently need shipping)
+TOOLS_KEEP: list[str] = []
 
 DIRS_WITH_FILES = ["src", "config", "tools"]
 
@@ -75,8 +75,7 @@ KEY_RE = [
     re.compile(r"(?:api[_-]?key|secret|token|sk|pk)\s*[:=]\s*['\"]([A-Za-z0-9_\-./+]{12,})['\"]", re.I),
 ]
 # NOTE: there is deliberately no bare \b[0-9a-f]{32}\b rule.  The Fish voice id
-# is already caught by the explicit VOICE_ID check above, and a bare-32-hex rule
-# false-positives on the many UUIDs inside the Live2D model config (vtube.json).
+# is already caught by the explicit VOICE_ID check above.
 
 EXT_SCAN = {".py", ".json", ".txt", ".md", ".example", ".bat", ".lock"}
 
@@ -227,14 +226,14 @@ def build(with_model: bool) -> None:
 
     # If no model, write a fresh sprite-mode avatar.json so the app starts
     # cleanly.  The user's own config/avatar.json is never copied (see
-    # EXCLUDE_FILES); live2d.json stays untouched as the legacy fallback.
+    # EXCLUDE_FILES).
     if not with_model:
         fresh = default_avatar_config()
         fresh["renderer"] = "sprite"
         write_avatar_config(STAGE / "config", fresh)
         (STAGE / "MODEL_NOT_INCLUDED.txt").write_text(
-            "This build ships without the Live2D model files (license pending).\n"
-            "The app runs in sprite (image) mode.  See READMES/README_FIRST.md.\n",
+            "This build ships without the VRM model files (license pending).\n"
+            "The app runs in sprite fallback mode.  See READMES/README_FIRST.md.\n",
             encoding="utf-8")
 
 
@@ -248,8 +247,8 @@ def zip_stage() -> None:
 
 
 def main() -> int:
-    # Console on some Windows code pages can't encode the Chinese model filename
-    # (简.model3.json) in paths.  Force UTF-8 so reporting never crashes.
+    # Console on some Windows code pages can't encode non-ASCII paths.
+    # Force UTF-8 so reporting never crashes.
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -258,7 +257,7 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description="Build friend-test release")
     ap.add_argument("--with-model", action="store_true",
-                    help="include characters/ (Live2D model) — check licence first")
+                    help="include characters/ (VRM models) - check licence first")
     args = ap.parse_args()
 
     print(f"Building into {STAGE}  (with_model={args.with_model})")

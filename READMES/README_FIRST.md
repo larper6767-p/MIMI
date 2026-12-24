@@ -1,7 +1,7 @@
 # Evelyn - Quick Start
 
 Evelyn is a desktop AI companion with voice input, an LLM brain, text-to-speech,
-persistent memory, and an animated Live2D/sprite pet. This is the short setup
+persistent memory, and an animated VRM/sprite pet. This is the short setup
 guide for a friend-test build.
 
 The full guide is [README.md](README.md). The module map is
@@ -20,8 +20,8 @@ The full guide is [README.md](README.md). The module map is
 On the first launch the app asks for two API keys and writes them to `.env`.
 After that, `run.bat` is the only command you need.
 
-> If your build does not include the Live2D model, the pet uses the sprite
-> fallback. That is expected; Live2D assets are optional and license-dependent.
+> If your build does not include the VRM model, the pet uses the sprite
+> fallback. That is expected; the VRM model can be excluded from friend-test builds.
 
 ---
 
@@ -83,7 +83,7 @@ Before changing memory, make a backup:
 
 ## 5. If something is wrong
 
-Double-click **`diagnose.bat`**. It writes `diagnose_out.txt` and prints the
+Double-click **`diagnose.bat`** (or run **`run.bat --doctor`**). It prints the
 same report; the report contains no conversation content.
 
 Common fixes:
@@ -92,13 +92,13 @@ Common fixes:
 - **No reply** - check `GEMINI_API_KEY` (or start Ollama if it is selected) in `.env`.
 - **No voice** - check `FISH_API_KEY`; the reply still appears in the bubble.
 - **First reply is slow** - Whisper downloads its model once, then caches it.
-- **App will not start** - inspect `logs/` and send `diagnose_out.txt`.
+- **App will not start** - inspect `logs/` and send the doctor output.
 - **Memory looks inconsistent** - run `tools\memory_doctor.py`; back up first.
 
 ---
 
 ## 6. Model license
 
-The Live2D model is not included in every build while its license is being
+The VRM model is not included in every build while its license is being
 verified. The app runs in sprite mode without it. Software dependencies retain
 their own licenses.

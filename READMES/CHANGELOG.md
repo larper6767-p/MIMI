@@ -5,6 +5,46 @@
 > and commands, see [README.md](README.md). For the module map, see
 > [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 2026-12-24 - Step 20: remove Live2D completely
+
+Live2D is removed from the repository. VRM is the only 3D renderer and sprites
+are the sole, independent fallback.
+
+- **Removed implementation and assets** - deleted `src/live2d_face.py`,
+  `src/motion3_player.py`, `src/avatar/live2d_map.py`, `src/core/drag_physics.py`,
+  `src/emotion/controller.py`, Live2D configs/maps/moods/emotion/drag-physics
+  files, Live2D tools and diagnostics, Live2D tests/goldens/fixtures, and the
+  complete `characters/marin/live2d/` asset folder. `requirements.txt`,
+  `requirements.lock`, `requirements-ci.txt`, `pytest.ini`, and `diagnose.bat`
+  no longer include `live2d-py`, PyOpenGL, or Live2D diagnostics. In total 45
+  tracked files and 46,944 deleted lines were removed (including binary assets).
+- **VRM primary, sprite sole fallback** - `src/avatar/factory.py` selects VRM
+  only and returns `None` for sprites when the model is missing, the runtime is
+  unavailable, or initialisation fails. The missing-model check happens before
+  importing the VRM web widget. `config/avatar.json` accepts only `vrm` or
+  `sprite`; `sprites`, unknown values, and legacy `live2d` values map to sprite,
+  the stale `live2d` section is dropped, and a legacy flat `live2d.json` is
+  ignored. The template defaults to `vrm`; release builds without `--with-model`
+  generate a clean `renderer: "sprite"` config and exclude `characters/`.
+- **Simplified semantic layer** - `Capabilities` drops `raw_params`, `fx`, and
+  `supports_motion_files`; `AvatarRenderer` drops
+  `set_drag_physics_enabled`; `avatar.intents` drops the raw escape hatch.
+  `config/body_actions.json` now uses semantic `intents` and
+  `expression_any` requirements, and the behavior director emits only
+  `DIRECTOR_INTENTS` (touch eye gestures use semantic `eye.*.open`).
+- **No-caps default** - `caps=None` now means no renderer capabilities are
+  known (sprite fallback/pre-load): `action_available()` is false for every
+  action, `build_body_prompt()` returns an empty string, and `extract_tags()`
+  drops non-mood action tags while mood tags stay independent. The legacy
+  "assume Live2D" prompt branch is gone. Runtime app gating uses the actual
+  renderer state (`_has_renderer` / capabilities), so a missing model does not
+  inject body or state prompts.
+- **Tests and docs** - updated renderer/config/factory/body/state/director/touch/
+  VRM/release tests, added `tests/test_app_startup_fallback.py` to prove clean
+  sprite fallback and no reachable Live2D code in a fresh process, and rewrote
+  ADR 0001 plus README, ARCHITECTURE, BEHAVIOR_DIRECTOR, characters README, and
+  setup/contributing notes.
+
 ## 2026-12 - Voice direction (non-verbal sound cues)
 
 - **Prompt layer** — `config/voice_direction.json` holds the voice description,

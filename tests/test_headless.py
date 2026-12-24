@@ -241,7 +241,8 @@ def test_resolve_body_actions_uses_renderer_neutral_intents():
 
     assert acts[0]["intents"] == {"head.yaw": 8.0, "eyes.x": 0.4}
     assert "params" not in acts[0]
-    assert acts[1]["intents"] == {"raw.ParamSwitch2": 1.0}
+    assert acts[1]["intents"] == {}
+    assert acts[1]["expression_any"] == ["blush", "Fcl_ALL_Blush"]
     assert "params" not in acts[1]
 
 
@@ -528,13 +529,11 @@ def test_vrm_ctrl_click_without_movement_still_uses_touch(monkeypatch, tmp_path)
     assert not views
 
 
-def test_live2d_shift_and_ctrl_dispatch_is_unchanged(monkeypatch, tmp_path):
+def test_sprite_fallback_shift_and_ctrl_dispatch(monkeypatch, tmp_path):
     from PySide6.QtCore import QEvent, Qt
 
     monkeypatch.setattr(APP, "STATE_FILE", tmp_path / "pet_state.json")
     pet = APP.Pet(on_click=lambda: None)
-    # The project config can select the VRM renderer; force the Live2D branch
-    # here to prove its modifier dispatch did not change in Step 16c.
     monkeypatch.setattr(pet, "_is_vrm", lambda: False)
     assert pet._is_vrm() is False
     armed = []
@@ -551,8 +550,10 @@ def test_live2d_shift_and_ctrl_dispatch_is_unchanged(monkeypatch, tmp_path):
         Qt.MouseButton.LeftButton,
     )
     pet.mousePressEvent(shift_press)
-    assert pet._panning is True
+    # Sprite fallback has no camera pan/orbit; shift is ignored.
+    assert pet._panning is False
     assert pet._orbit_pending is False
+    assert armed[-1] is False
 
     ctrl_press = _vrm_mouse_event(
         QEvent.Type.MouseButtonPress,

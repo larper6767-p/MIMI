@@ -1,9 +1,8 @@
 """VrmRenderer — AvatarRenderer implementation for the VRM web renderer.
 
 This class wraps ``VrmWidget`` and implements every method of the
-``AvatarRenderer`` protocol.  Where a method does not apply to the VRM path
-(e.g. motion3 files, drag-physics overlay) it is a documented no-op or returns
-a safe default so the app never has to branch on renderer type.
+``AvatarRenderer`` protocol.  Methods that do not apply to the VRM path are
+documented no-ops or return a safe default.
 
 The class deliberately has no Qt layout knowledge: ``Pet`` still owns
 ``setGeometry``/``x``/``y``/``setMouseTracking`` directly on the widget.
@@ -89,13 +88,12 @@ logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_MODEL = _PROJECT_ROOT / "characters" / "MIMI2.vrm"
 
-# Live2D's body gestures fade in/out over this many seconds.  Step 12b uses
-# the same envelope for timed look/gesture intent offsets.
+# Fade envelope for timed body look/gesture intent offsets.
 _ACTION_FADE_S = 0.12
 # VRM lip sync fallback when audio exists but no envelope could be decoded:
 # a new random mouth target every 75 ms, capped at the configured mouth_max.
 _MOUTH_FLAP_INTERVAL_S = 0.075
-# Cursor gaze scales copied from Live2D's _tick_cursor.  Head intents are in
+# Cursor gaze scales.  Head intents are in
 # degrees; eye intents are normalized (-1..1) so half scale is 15 degrees of
 # lookAt at the map's 30-degree full scale.
 _CURSOR_HEAD_YAW_DEG = 12.0
@@ -212,9 +210,8 @@ def capabilities_from_loaded(
     ``intents`` is narrowed to map entries whose bone, expression, or lookAt
     target was actually reported by the loaded VRM.  ``moods`` is Evelyn's
     vocabulary from ``config/vrm_moods.json``, filtered to entries whose preset
-    expressions this model really has.  VRM has no raw writable parameter
-    namespace and no motion-file support, so those sets stay empty and the flag
-    stays false.
+    expressions this model really has.  ``gestures`` lists available motion
+    clips/gestures; it is derived by the caller when clips are loaded.
     """
     mood_map = mood_map if mood_map is not None else load_vrm_moods()
     humanoid_bones = set(_string_list(raw.get("humanoidBones")))
@@ -231,11 +228,8 @@ def capabilities_from_loaded(
         moods=mood_map.available_moods(set(expressions)),
         expressions=expressions,
         intents=live_intents,
-        raw_params=set(),
         gestures=set(),
-        fx=set(),
         has_lookat=has_lookat,
-        supports_motion_files=False,
         meta={
             "vrm_version": str(
                 raw.get("vrmVersion") or raw.get("metaVersion") or ""
@@ -463,7 +457,7 @@ class VrmRenderer:
         self._lip_sync_offset_ms = float(lip_sync_offset_ms)
         self._lip = LipSyncTracker(offset_ms=self._lip_sync_offset_ms)
         # Step 16d: VRM-specific shaping (cap/gate/dt-scaled smoothing).  The
-        # shared Live2D tracker above is untouched.
+        # shared cursor tracker above is untouched.
         self._mouth_shaper = VrmMouthShaper(
             mouth_max=mouth_max,
             mouth_gain=mouth_gain,
@@ -512,7 +506,7 @@ class VrmRenderer:
             if gesture.kind == "talking"
         ]
 
-        # Cursor gaze target/current, normalised -1..1, eased like Live2D.
+        # Cursor gaze target/current, normalised -1..1, eased.
         self._cursor_x: float = 0.0
         self._cursor_y: float = 0.0
         self._cursor_cur_x: float = 0.0
@@ -1515,7 +1509,6 @@ class VrmRenderer:
         if apply_motion:
             additive.update(frame.additive)
             override.update(frame.override)
-            self._fold_director_eye_deltas(additive)
 
         # Blink is a short reflex and stays active even when idle motion is off.
         # Step 18a: the panel can keep the eyes open without disabling the
@@ -1548,7 +1541,7 @@ class VrmRenderer:
         else:
             self._hand_pose_frame = {}
 
-        # Cursor gaze is eased exactly like Live2D's _tick_cursor: head yaw/
+        # Cursor gaze is eased toward its target: head yaw/
         # pitch at 12/10 degrees, eyes at half scale of their normalized range.
         # The 18a panel can disable it entirely or scale it without touching
         # the authored per-mood intents.
@@ -1577,22 +1570,6 @@ class VrmRenderer:
                 )
 
         return additive, override
-
-    @staticmethod
-    def _fold_director_eye_deltas(additive: dict[str, float]) -> None:
-        """Turn the director's touch-gesture eye deltas into open intents.
-
-        BehaviorDirector emits ``raw.ParamEyeLOpen`` deltas (negative = softer,
-        positive = wider).  The semantic intent is absolute openness, so add the
-        delta to the neutral 1.0 baseline before the VRM map inverts it.
-        """
-        for raw_name, intent in (
-            ("raw.ParamEyeLOpen", "eye.left.open"),
-            ("raw.ParamEyeROpen", "eye.right.open"),
-        ):
-            if raw_name in additive:
-                delta = additive.pop(raw_name)
-                additive[intent] = additive.get(intent, 1.0) + delta
 
     def _active_wink_side(self, now: float) -> str | None:
         for action in self._actions:
@@ -1981,7 +1958,7 @@ class VrmRenderer:
     ) -> None:
         """Queue timed body actions as semantic intent offsets.
 
-        look/gesture are additive with Live2D's 0.12 s fade envelope; wink is an
+        look/gesture are additive with a 0.12 s fade envelope; wink is an
         eye-open override for its configured duration.  Nothing is sent here;
         the next animation tick folds the offsets into its single frame.
         """
@@ -2059,15 +2036,20 @@ class VrmRenderer:
             )
 
     def _apply_fx_action(self, action: Mapping[str, Any]) -> None:
-        """Keep the old VRM fallback for model expressions (Step 14 owns fx)."""
+        """Apply the first registered model expression named by the action."""
+        candidates: list[str] = []
         expression = action.get("expression")
-        if isinstance(expression, str) and expression in self._expressions:
-            self._widget.set_expression(expression, weight=1.0)
-            return
-        for op in action.get("expression_ops", []) or []:
-            name = op.get("id") if isinstance(op, Mapping) else op
-            if isinstance(name, str) and name in self._expressions:
+        if isinstance(expression, str) and expression:
+            candidates.append(expression)
+        expression_any = action.get("expression_any")
+        if isinstance(expression_any, str):
+            candidates.append(expression_any)
+        elif isinstance(expression_any, (list, tuple, set)):
+            candidates.extend(str(name) for name in expression_any if name)
+        for name in candidates:
+            if name in self._expressions:
                 self._widget.set_expression(name, weight=1.0)
+                return
 
     def set_intents(
         self,
@@ -2143,7 +2125,7 @@ class VrmRenderer:
         """Play a manifest VRMA clip on the normalized humanoid.
 
         The clip is the base layer; director intents stay additive on top.
-        ``loops=0`` means repeat forever, matching Live2D's motion contract.
+        ``loops=0`` means repeat forever.
         """
         if self._idle_clip_active:
             # A caller-requested clip takes over; the page crossfades from the
@@ -2326,12 +2308,9 @@ class VrmRenderer:
             expressions=[],
             # Nothing is live until a model reports its bones/expressions.
             intents=set(),
-            raw_params=set(),
-            gestures=set(),
-            fx=set(),
-            has_lookat=False,
-            supports_motion_files=False,
-        )
+                gestures=set(),
+                has_lookat=False,
+            )
 
     def reload_emotions(self) -> None:
         """Re-read ``vrm_moods.json`` without restarting the app.
@@ -2369,10 +2348,6 @@ class VrmRenderer:
         self, callback: Callable[[], None] | None
     ) -> None:
         self._snapshot_publisher = callback
-
-    def set_drag_physics_enabled(self, on: bool) -> None:
-        # The VRM drag-physics overlay arrives in Step 17.  No-op.
-        pass
 
     def dispose(self) -> None:
         if self._timer is not None:

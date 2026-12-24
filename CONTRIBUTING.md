@@ -48,7 +48,7 @@ CI runs:
 - **Windows full:** the suite with `requirements.txt`
 
 Hardware-heavy tests should carry the appropriate pytest marker
-(`gui`, `audio`, `live2d`, `network`, `slow`, or `windows`).
+(`gui`, `audio`, `network`, `slow`, or `windows`).
 
 Prompt observability and budgets live in `config/prompt_budget.yaml` and
 `core/prompt_budget.py`. They may record counts and section names, never prompt

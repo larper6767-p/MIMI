@@ -1,5 +1,5 @@
 {
-  "_comment": "Step 14: Evelyn's mood vocabulary -> MIMI2's real VRM presets. Mood names are the same canonical names as config/live2d_moods.json and config/emotions.yaml. Expressions may use only the VRM preset set (happy/sad/angry/relaxed/surprised/neutral). Optional intents are limited to head/body/chest/shoulder offsets and mouth.smile; no eye, brow, or custom Fcl_* expressions are used. The renderer crossfades both layers with Live2D's k=4.9/s smoothing.",
+  "_comment": "Step 14: Evelyn's mood vocabulary -> MIMI2's real VRM presets. Mood names are the same canonical names as config/body_actions.json. Expressions may use only the VRM preset set (happy/sad/angry/relaxed/surprised/neutral). Optional intents are limited to head/body/chest/shoulder offsets and mouth.smile; no eye, brow, or custom Fcl_* expressions are used. The renderer crossfades both layers with k=4.9/s exponential smoothing.",
   "crossfade_k": 4.9,
   "face_safe": {
     "_comment": "Step 16i: mood expressions are capped from measured morph conflicts so they never pin the eyes or mouth. eye_open_floor is the minimum eye openness a mood may hold (a blink still closes them fully). mouth budgets are in aa units: tight while speaking so lip sync owns the mouth, looser while idle.",

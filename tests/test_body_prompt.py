@@ -1,6 +1,9 @@
-"""Step 7 tests: capability-aware BODY prompt and parser backstop.
+"""Step 20 tests: capability-aware BODY prompt and parser backstop.
 
-The no-capabilities path is pinned byte-for-byte to the pre-Step-7 text.
+``caps=None`` means no renderer capabilities are known (pre-load / sprite
+fallback): the BODY block is empty and non-mood tags are dropped.  Supplied
+capabilities filter every mood/action through semantic intents and expression
+aliases.  Motion-gated gestures follow ``caps.gestures``.
 """
 
 from __future__ import annotations
@@ -17,29 +20,14 @@ from avatar.renderer import Capabilities  # noqa: E402
 import body_tags  # noqa: E402
 from body_tags import (  # noqa: E402
     StreamingTagParser, action_available, action_requires, actions,
-    build_body_prompt, reload_body_actions,
+    build_body_prompt, extract_tags, reload_body_actions,
 )
 from fakes import FakeRenderer  # noqa: E402
 
-EXPECTED_BODY_PROMPT = (
-    "\n--BODY CONTROL--\n"
-    "Sometimes add a short direction marker in square brackets at the START of a "
-    "sentence, before the words, to convey tone and subtle body movement. Keep "
-    "it sparing: 0 to 2 per reply is typical, never more than 4. Use ONLY "
-    "the markers listed below. The marker applies to the sentence it precedes.\n"
-    "- tone marker (one of): idle, joyful, excited, embarrassed, sad, angry, "
-    "surprised, curious, relaxed, love, aroused\n"
-    "- effect marker (one of): blush, tears, face_dark, blood, hand_right, "
-    "hand_left, star_eyes, heart_eyes, white_eyes\n"
-    "- look marker (one of): left, right, up, down\n"
-    "- gesture marker (one of): nod, shake, tilt, wink\n"
-    "Examples:\n"
-    "[mood:joyful] Oh hi, you're back!\n"
-    "[fx:blush] Really? That's so nice to hear.\n"
-    "[mood:sad] I missed you a lot.\n"
-    "[look:left] I was thinking about that earlier.\n"
-    "Never mention or explain these markers to the user; just use them."
-)
+ALL_MOTIONS = {
+    "wave_big", "wave", "hands_open_explain", "shrug", "point_forward",
+    "think_chin", "cheer", "hug_self", "counting_fingers", "heart_hands",
+}
 
 
 def _marker_lines(text: str) -> dict[str, str]:
@@ -51,57 +39,111 @@ def _marker_lines(text: str) -> dict[str, str]:
     return out
 
 
-def test_body_prompt_without_caps_is_byte_identical():
-    assert build_body_prompt(actions()) == EXPECTED_BODY_PROMPT
+def _full_caps() -> Capabilities:
+    return Capabilities(
+        renderer="vrm",
+        moods=[
+            "idle", "joyful", "excited", "embarrassed", "sad", "angry",
+            "surprised", "curious", "relaxed", "love", "aroused",
+        ],
+        intents={
+            "head.yaw", "head.pitch", "head.roll", "eyes.x", "eyes.y",
+            "eye.left.open", "eye.right.open", "mouth.open",
+        },
+        expressions=[
+            "blush", "tears", "face_dark", "blood", "hand_right",
+            "hand_left", "star_eyes", "heart_eyes", "white_eyes",
+        ],
+        gestures=set(ALL_MOTIONS),
+    )
+
+
+def test_body_prompt_without_caps_is_empty():
+    assert build_body_prompt(actions()) == ""
+    assert build_body_prompt(actions(), None) == ""
+
+
+def test_body_prompt_with_full_caps_lists_every_marker():
+    text = build_body_prompt(actions(), _full_caps())
+    lines = _marker_lines(text)
+    assert lines["tone marker (one of)"] == (
+        "idle, joyful, excited, embarrassed, sad, angry, surprised, curious, "
+        "relaxed, love, aroused"
+    )
+    assert lines["effect marker (one of)"] == (
+        "blush, tears, face_dark, blood, hand_right, hand_left, star_eyes, "
+        "heart_eyes, white_eyes"
+    )
+    assert lines["look marker (one of)"] == "left, right, up, down"
+    assert lines["gesture marker (one of)"] == (
+        "nod, shake, tilt, wink, wave, explain, shrug, point, think, cheer, "
+        "hug, count, heart"
+    )
+    assert "[mood:joyful]" in text
+    assert "[fx:blush]" in text
+    assert "[look:left]" in text
+    assert "Never mention or explain these markers" in text
 
 
 def test_explicit_requires_wins_over_derived_intents():
     cfg = {
-        "requires": {"intents": ["head.yaw"], "expression_any": ["blush"]},
-        "params": {"ParamSwitch2": 1.0},
+        "requires": {"intents": ["head.yaw"], "expression_any": ["blush", "Fcl_ALL_Blush"]},
+        "intents": {"head.roll": 1.0},
+        "expression": "tears",
     }
 
-    assert action_requires(cfg) == (["head.yaw"], ["blush"])
+    assert action_requires(cfg) == (["head.yaw"], ["blush", "Fcl_ALL_Blush"])
+
+
+def test_derived_requirements_use_semantic_intents_and_expression():
+    assert action_requires({
+        "intents": {"head.yaw": 8.0, "eyes.x": 0.4},
+        "duration": 0.8,
+    }) == (["head.yaw", "eyes.x"], [])
+    assert action_requires({"expression": "blush", "duration": 4.0}) == ([], ["blush"])
 
 
 def test_motion_gated_gestures_follow_renderer_capabilities():
-    vrm_caps = Capabilities(gestures={"wave_big", "shrug", "talking_1"})
-    lines = _marker_lines(build_body_prompt(actions(), vrm_caps))
+    caps = Capabilities(
+        intents={"head.yaw", "head.pitch", "head.roll"},
+        gestures={"wave_big", "shrug", "talking_1"},
+    )
+    lines = _marker_lines(build_body_prompt(actions(), caps))
     gestures = lines["gesture marker (one of)"]
     assert "wave" in gestures
     assert "shrug" in gestures
-    # No clip for these in this capability set.
     assert "cheer" not in gestures
     assert "point" not in gestures
-    # Talking clips are scheduled automatically, not offered as tags.
     assert "talking_1" not in gestures
 
-    # Live2D caps have no VRM motion names, so the VRM gestures stay hidden.
-    live2d = Capabilities(intents={"head.pitch", "head.roll"})
-    assert "wave" not in _marker_lines(
-        build_body_prompt(actions(), live2d)
-    )["gesture marker (one of)"]
+    no_motion = Capabilities(intents={"head.yaw", "head.pitch", "head.roll"})
+    gestures = _marker_lines(build_body_prompt(actions(), no_motion))[
+        "gesture marker (one of)"
+    ]
+    assert "nod, shake, tilt" in gestures
+    assert "wave" not in gestures
 
-    # caps=None keeps the legacy prompt: motion-gated gestures are omitted.
-    assert "wave" not in _marker_lines(
-        build_body_prompt(actions())
-    )["gesture marker (one of)"]
+    cfg = actions().gestures["wave"]
+    assert action_available(cfg, no_motion) is False
+    assert action_available(cfg, caps) is True
 
 
 def test_count_tag_resolves_to_the_counting_gesture():
-    from body_tags import extract_tags
-
-    _, tags, _ = extract_tags("[count:3]", actions())
+    caps = Capabilities(gestures={"counting_fingers"})
+    _, tags, _ = extract_tags("[count:3]", actions(), caps=caps)
     assert [(t.kind, t.name) for t in tags] == [("gesture", "count")]
-    _, tags, _ = extract_tags("[gesture:count2]", actions())
+    _, tags, _ = extract_tags("[gesture:count2]", actions(), caps=caps)
+    assert tags == []
+    # With no capabilities the action is unavailable and dropped.
+    _, tags, _ = extract_tags("[count:3]", actions())
     assert tags == []
 
 
-def test_caps_filter_uses_intent_and_raw_requirements():
+def test_caps_filter_uses_intents_and_expression_aliases():
     caps = Capabilities(
         moods=["joyful"],
-        intents={"head.yaw", "eyes.x"},
-        raw_params={"ParamSwitch2"},
+        intents={"head.yaw", "eyes.x", "head.pitch", "head.roll"},
+        expressions=["Fcl_ALL_Blush"],
     )
 
     text = build_body_prompt(actions(), caps)
@@ -109,13 +151,14 @@ def test_caps_filter_uses_intent_and_raw_requirements():
 
     assert lines["tone marker (one of)"] == "joyful"
     assert lines["effect marker (one of)"] == "blush"
-    # left/right need head.yaw + eyes.x; up/down also need head.pitch/eyes.y.
+    # left/right need head.yaw + eyes.x.  up/down also need eyes.y (absent).
     assert lines["look marker (one of)"] == "left, right"
-    # nod needs head.pitch, tilt needs head.roll, wink needs eye openness.
-    assert lines["gesture marker (one of)"] == "shake"
+    # nod needs head.pitch, shake head.yaw, tilt head.roll; wink needs eyes.
+    assert lines["gesture marker (one of)"] == "nod, shake, tilt"
     assert "[mood:joyful]" in text
     assert "[fx:blush]" in text
     assert "[look:left]" in text
+    # Disabled/unavailable marker examples fall back to available ones only.
     assert "[mood:sad]" not in text
 
 
@@ -139,13 +182,11 @@ def test_vrm_capabilities_prompt_lists_evelyn_moods():
         "idle, joyful, excited, embarrassed, sad, angry, surprised, curious, "
         "relaxed, love, aroused"
     )
+    assert lines["effect marker (one of)"] == "(none enabled)"
 
 
 def test_expression_based_fx_requires_registered_expression():
-    caps = Capabilities(
-        expressions=["star_eyes"],
-        meta={"expression_files": {"星星眼.exp3.json": "star_eyes"}},
-    )
+    caps = Capabilities(expressions=["star_eyes"])
 
     assert "star_eyes" in _marker_lines(
         build_body_prompt(actions(), caps)
@@ -169,16 +210,37 @@ def test_caps_wink_and_empty_sets():
     assert "Examples:" not in build_body_prompt(actions(), Capabilities())
 
 
+def test_no_caps_drops_non_mood_tags_but_keeps_mood():
+    clean, tags, _ = extract_tags(
+        "[joyful] Hello [fx:blush] there [look:left] friend. [wink]"
+    )
+    assert " ".join(clean.split()) == "Hello there friend."
+    assert [(t.kind, t.name) for t in tags] == [("mood", "joyful")]
+
+
+def test_parser_without_caps_keeps_mood_and_drops_actions():
+    parser = StreamingTagParser(caps=None)
+    frames = parser.feed("[mood:joyful] Hello [fx:blush] there. ")
+    assert frames
+    assert frames[0].mood == "joyful"
+    assert [t.kind for t in frames[0].tags] == ["mood"]
+
+
+def test_parser_keeps_available_blush():
+    caps = Capabilities(moods=["joyful"], expressions=["blush"])
+    parser = StreamingTagParser(caps=caps)
+    frames = parser.feed("[fx:blush] Hello there. ")
+    assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
+
+
 def test_fake_renderer_without_blush_caps_drops_prompt_and_parser():
     caps = Capabilities(
         renderer="fake",
         moods=["idle", "joyful"],
         intents={"head.yaw", "head.pitch", "mouth.open"},
-        raw_params=set(),
         expressions=[],
     )
-    fake = FakeRenderer(caps)
-    renderer_caps = fake.capabilities()
+    renderer_caps = FakeRenderer(caps).capabilities()
 
     effects = _marker_lines(
         build_body_prompt(actions(), renderer_caps)
@@ -191,55 +253,36 @@ def test_fake_renderer_without_blush_caps_drops_prompt_and_parser():
     assert all(tag.kind != "fx" for frame in frames for tag in frame.tags)
 
 
-def test_parser_keeps_available_blush():
-    caps = Capabilities(raw_params={"ParamSwitch2"})
-    parser = StreamingTagParser(caps=caps)
-
-    frames = parser.feed("[fx:blush] Hello there. ")
-
-    assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
-
-
-def test_vrm_expression_alias_enables_fx_without_raw_params():
-    """VRM reports expressions, never ParamSwitch raw parameters."""
-    caps = Capabilities(
-        intents={"head.yaw", "eyes.x"},
-        raw_params=set(),
-        expressions=["Fcl_ALL_Blush"],
-    )
-
-    text = build_body_prompt(actions(), caps)
-    lines = _marker_lines(text)
-    assert lines["effect marker (one of)"] == "blush"
-    assert "[fx:blush]" in text
-
-    parser = StreamingTagParser(caps=caps)
-    frames = parser.feed("[fx:blush] Hello there. ")
-    assert any(tag.kind == "fx" for frame in frames for tag in frame.tags)
-
-
 def test_requires_intents_and_expression_are_alternatives():
     cfg = {
         "requires": {
-            "intents": ["raw.ParamSwitch2"],
+            "intents": ["head.yaw"],
             "expression_any": ["blush", "Fcl_ALL_Blush"],
         },
     }
 
-    assert action_available(cfg, Capabilities(raw_params={"ParamSwitch2"}))
+    assert action_available(cfg, Capabilities(intents={"head.yaw"}))
     assert action_available(cfg, Capabilities(expressions=["blush"]))
     assert action_available(cfg, Capabilities(expressions=["Fcl_ALL_Blush"]))
     assert not action_available(cfg, Capabilities())
+    assert not action_available(cfg, None)
 
 
-def _write_body_actions(path: Path, *, blush: bool) -> None:
+def test_requirements_free_action_still_needs_known_caps():
+    cfg = {"enabled": True, "duration": 1.0}
+    assert action_available(cfg, Capabilities()) is True
+    assert action_available(cfg, None) is False
+    assert action_available(None, Capabilities()) is False
+
+
+def _write_body_actions(path: Path, *, blush: bool, expression: str = "Fcl_ALL_Blush") -> None:
     data = {
         "moods": {"joyful": {"enabled": True}},
         "fx": {
             "blush": {
                 "enabled": blush,
                 "duration": 4.0,
-                "params": {"ParamSwitch2": 1.0},
+                "requires": {"expression_any": [expression]},
             },
         },
         "look": {},
@@ -255,7 +298,7 @@ def test_reload_body_actions_drops_disabled_blush_without_restart(
     path = tmp_path / "body_actions.json"
     monkeypatch.setattr(body_tags, "_DEFAULT_ACTIONS_PATH", path)
     monkeypatch.setattr(body_tags, "_ACTIONS", None)
-    caps = Capabilities(raw_params={"ParamSwitch2"})
+    caps = Capabilities(expressions=["Fcl_ALL_Blush"])
 
     _write_body_actions(path, blush=True)
     assert "blush" in _marker_lines(
@@ -278,45 +321,3 @@ def test_reload_body_actions_drops_disabled_blush_without_restart(
     frames = parser.feed("[fx:blush] Hello there. ")
     assert frames
     assert all(tag.kind != "fx" for frame in frames for tag in frame.tags)
-
-
-def test_reload_body_actions_reexpands_expression_ops(tmp_path, monkeypatch):
-    model_dir = tmp_path / "model"
-    model_dir.mkdir()
-    (model_dir / "star.exp3.json").write_text(
-        json.dumps({
-            "Parameters": [
-                {"Id": "ParamSwitch5", "Value": 1.0, "Blend": "Add"},
-            ],
-        }),
-        encoding="utf-8",
-    )
-    path = tmp_path / "body_actions.json"
-    path.write_text(json.dumps({
-        "moods": {},
-        "fx": {
-            "star_eyes": {
-                "enabled": True,
-                "duration": 4.0,
-                "expression": "star",
-            },
-        },
-        "look": {},
-        "gestures": {},
-        "limits": {"max_tags_per_reply": 4, "max_simultaneous_fx": 3},
-    }), encoding="utf-8")
-    monkeypatch.setattr(body_tags, "_DEFAULT_ACTIONS_PATH", path)
-    monkeypatch.setattr(body_tags, "_DEFAULT_MODEL_DIR", model_dir)
-    monkeypatch.setattr(body_tags, "_ACTIONS", None)
-
-    first = actions()
-    assert [op["id"] for op in first.fx["star_eyes"]["expression_ops"]] == [
-        "ParamSwitch5"
-    ]
-
-    first.fx["star_eyes"]["expression_ops"] = []
-    reloaded = reload_body_actions()
-
-    assert [op["id"] for op in reloaded.fx["star_eyes"]["expression_ops"]] == [
-        "ParamSwitch5"
-    ]

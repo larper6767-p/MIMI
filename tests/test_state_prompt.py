@@ -11,7 +11,7 @@ Phase 3a — Mood vocabulary consistency (single source of truth):
     the model (excluded from core.config._DEFAULTS["moods"], which derives from
     body_actions.json).  love IS offered and also drives the body path.
   * body_actions.json is the single source: config derives from it, and
-    live2d_moods.json already has idle/love/aroused (no duplicates needed).
+    vrm_moods.json maps every canonical mood name (including idle/love).
 
 Phase 3b — State-aware personality (state_in_prompt):
   * FeelingsBucket: all nine (valence, arousal) buckets produce a short
@@ -114,13 +114,18 @@ def test_config_moods_match_body_actions_single_source():
     assert "idle" not in CONFIG_DEFAULTS["moods"]
 
 
-def test_live2d_moods_already_has_idle_love_aroused():
-    """live2d_moods.json must already carry idle/love/aroused — do NOT add
-    duplicates; verify the file is the source of those sprite moods."""
-    p = _PROJECT / "config" / "live2d_moods.json"
+def test_vrm_moods_cover_every_canonical_mood():
+    """config/vrm_moods.json maps the canonical body-action moods, including
+    idle/love/aroused, to VRM expressions/intents."""
+    p = _PROJECT / "config" / "vrm_moods.json"
     data = json.loads(p.read_text(encoding="utf-8"))
+    moods = data["moods"]
     for name in ("idle", "love", "aroused"):
-        assert name in data, name
+        assert name in moods, name
+    ba = BodyActions(data=_DEFAULT_ACTIONS)
+    for name, cfg in ba.moods.items():
+        if cfg.get("enabled", True):
+            assert name in moods, name
 
 
 def test_idle_falls_back_with_no_sprite():
@@ -223,11 +228,12 @@ def _load_app():
     return app
 
 
-def _bare_companion(app, getter, feelings=None):
+def _bare_companion(app, getter, feelings=None, *, has_renderer=True):
     """Build a PetCompanion WITHOUT running its heavy __init__."""
     pc = object.__new__(app.PetCompanion)
     pc._feelings = feelings if feelings is not None else FeelingsBucket()
     pc._state_getter = getter
+    pc._has_renderer = has_renderer
     return pc
 
 
@@ -236,31 +242,36 @@ def test_state_line_off_by_default(monkeypatch):
     app = _load_app()
     monkeypatch.setattr(app, "_STATE_IN_PROMPT", False)
     # body gate satisfied but state_in_prompt off -> no line
-    monkeypatch.setattr(app, "_FACE_RENDERER", "live2d")
-    monkeypatch.setattr(app, "_LIVE2D_AVAILABLE", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "vrm")
     monkeypatch.setattr(app, "_BODY_CONTROL", True)
     pc = _bare_companion(app, lambda: _snap(valence=0.5, arousal=0.8))
     assert app.PetCompanion._state_line(pc) is None
 
 
 def test_state_line_gated_by_body_rule(monkeypatch):
-    """The BODY gate (renderer + live2d available + body_control) must hold in
+    """The BODY gate (active VRM renderer + body_control) must hold in
     addition to state_in_prompt."""
     app = _load_app()
     monkeypatch.setattr(app, "_STATE_IN_PROMPT", True)
-    # one gate member false -> no line regardless of renderer settings
-    monkeypatch.setattr(app, "_FACE_RENDERER", "sprites")  # not live2d
-    monkeypatch.setattr(app, "_LIVE2D_AVAILABLE", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "sprite")
     monkeypatch.setattr(app, "_BODY_CONTROL", True)
-    pc = _bare_companion(app, lambda: _snap(valence=0.5))
+    pc = _bare_companion(app, lambda: _snap(valence=0.5), has_renderer=False)
+    assert app.PetCompanion._state_line(pc) is None
+
+
+def test_state_line_gated_off_when_vrm_falls_back_to_sprite(monkeypatch):
+    app = _load_app()
+    monkeypatch.setattr(app, "_STATE_IN_PROMPT", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "vrm")
+    monkeypatch.setattr(app, "_BODY_CONTROL", True)
+    pc = _bare_companion(app, lambda: _snap(valence=0.5), has_renderer=False)
     assert app.PetCompanion._state_line(pc) is None
 
 
 def test_state_line_returns_none_without_getter(monkeypatch):
     app = _load_app()
     monkeypatch.setattr(app, "_STATE_IN_PROMPT", True)
-    monkeypatch.setattr(app, "_FACE_RENDERER", "live2d")
-    monkeypatch.setattr(app, "_LIVE2D_AVAILABLE", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "vrm")
     monkeypatch.setattr(app, "_BODY_CONTROL", True)
     pc = _bare_companion(app, None)           # no snapshot publisher wired
     assert app.PetCompanion._state_line(pc) is None
@@ -269,8 +280,7 @@ def test_state_line_returns_none_without_getter(monkeypatch):
 def test_state_line_emits_phrase_and_instruction(monkeypatch):
     app = _load_app()
     monkeypatch.setattr(app, "_STATE_IN_PROMPT", True)
-    monkeypatch.setattr(app, "_FACE_RENDERER", "live2d")
-    monkeypatch.setattr(app, "_LIVE2D_AVAILABLE", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "vrm")
     monkeypatch.setattr(app, "_BODY_CONTROL", True)
     pc = _bare_companion(app, lambda: _snap(valence=0.5, arousal=0.8))
     line = app.PetCompanion._state_line(pc)
@@ -288,8 +298,7 @@ def test_state_line_use_snapshot_not_live_state(monkeypatch):
     from the mutable BehaviorState.  Uses a stale snapshot to prove it."""
     app = _load_app()
     monkeypatch.setattr(app, "_STATE_IN_PROMPT", True)
-    monkeypatch.setattr(app, "_FACE_RENDERER", "live2d")
-    monkeypatch.setattr(app, "_LIVE2D_AVAILABLE", True)
+    monkeypatch.setattr(app, "_FACE_RENDERER", "vrm")
     monkeypatch.setattr(app, "_BODY_CONTROL", True)
     stale = _snap(valence=0.5, arousal=0.8)   # cheerful
     pc = _bare_companion(app, lambda: stale)

@@ -18,9 +18,8 @@ face square shows.  Everything else follows from it:
 * model pan    -> changes the frame's position,
 * touch zones  -> map through the frame, exactly, with no calibration.
 
-The frame is a pure value object; the Live2D SDK specifics (canvas size,
-the scale/offset it needs) are handled by the widget, which measures the
-runtime and converts.
+The frame is a pure value object; renderer-specific coordinate conversion is
+handled by the widget/renderer adapter, which measures its canvas and converts.
 """
 from __future__ import annotations
 
@@ -38,7 +37,7 @@ from typing import Optional, Tuple
 
 @dataclass(frozen=True)
 class Frame:
-    """A rectangle in model space (Live2D units, y up) shown by the face
+    """A rectangle in model space (renderer units, y up) shown by the face
     square.  ``w``/``h`` are the visible extents; the frame's centre is what
     the square's centre shows."""
 

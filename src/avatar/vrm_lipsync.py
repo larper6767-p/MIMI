@@ -1,6 +1,6 @@
 """VRM-specific mouth shaping for lip sync (Phase 2, Step 16d).
 
-The shared :mod:`lipsync` tracker was tuned for Live2D: it raises every frame
+The shared :mod:`lipsync` helper raises every frame
 to ``min_open`` and smooths with a per-tick alpha.  VRM needs different rules:
 
 * a hard cap on the mouth expression weight (``mouth_max``),

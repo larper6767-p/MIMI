@@ -25,17 +25,8 @@ from avatar.vrm_moods import (  # noqa: E402
     load_vrm_moods,
 )
 
-_LIVE2D_MOODS = ROOT / "config" / "live2d_moods.json"
-
-
-def _live2d_mood_names() -> list[str]:
-    raw = json.loads(_LIVE2D_MOODS.read_text(encoding="utf-8"))
-    return [name for name in raw if not name.startswith("_")]
-
-
 def test_mood_names_are_evelyns_real_vocabulary():
     mood_map = load_vrm_moods()
-    assert mood_map.mood_names() == _live2d_mood_names()
     assert mood_map.mood_names() == [
         "idle", "joyful", "excited", "embarrassed", "sad", "angry",
         "surprised", "curious", "relaxed", "love", "aroused",
@@ -137,7 +128,7 @@ def test_face_safe_weights_without_conflicts_keep_the_config():
     assert face_safe_weights(spec, {}, speaking=True) == {"happy": 0.8}
 
 
-def test_crossfade_reuses_live2d_smoothing_constant():
+def test_crossfade_uses_configured_smoothing_constant():
     assert load_vrm_moods().crossfade_k == DEFAULT_CROSSFADE_K == 4.9
     dt = 1.0 / 30.0
     first = ease_weights({}, {"happy": 1.0}, dt)

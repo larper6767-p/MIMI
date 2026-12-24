@@ -168,7 +168,7 @@ def test_swap_rebuilds_body_actions_and_moods(
     companion = _Companion()
     bubble_timer = _BubbleTimer()
     pet = type("PetStub", (), {})()
-    pet._live2d_moods = set()
+    pet._renderer_moods = set()
     pet.mood = "joyful"
     pet.face = type(
         "FaceStub",
@@ -199,8 +199,8 @@ def test_swap_rebuilds_body_actions_and_moods(
     widget.ready.emit()
     widget.loaded.emit(_raw_caps(["idle", "joyful"], "First"))
     assert companion.calls[-1] is renderer.capabilities()
-    assert pet._live2d_moods == set(renderer.capabilities().moods)
-    assert "joyful" in pet._live2d_moods
+    assert pet._renderer_moods == set(renderer.capabilities().moods)
+    assert "joyful" in pet._renderer_moods
     assert pet.mood == "idle"
     assert bubble_timer.started
     assert "Licence: First" in statuses[-1]
@@ -230,7 +230,7 @@ def test_swap_rebuilds_body_actions_and_moods(
 
     widget.loaded.emit(_raw_caps(["idle"], "Second"))
     assert companion.calls[-1] is renderer.capabilities()
-    assert pet._live2d_moods == set(renderer.capabilities().moods)
+    assert pet._renderer_moods == set(renderer.capabilities().moods)
     assert renderer.capabilities().model_id == str(second_model.resolve())
     assert "Licence: Second" in statuses[-1]
 

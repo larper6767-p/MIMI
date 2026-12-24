@@ -21,6 +21,7 @@ import threading
 import datetime
 import random
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Callable, Dict, List, Optional
 
 from gui.startup import (
@@ -89,7 +90,7 @@ from gui.widgets import (
 )
 
 # Phase 2b: pure behavior state model + motion budget (no GL/Qt — safe to import
-# unconditionally; only used when the Live2D renderer is active).
+# unconditionally; only used when the VRM renderer is active).
 from behavior_state import BehaviorState, FeelingsBucket
 from proactive import ProactiveChooser, ProactiveLimits, ProactiveScheduler
 from body_stats import BodyStats
@@ -106,7 +107,7 @@ from core.touch import (
 # Feature 15: the model frame — a model-space crop that fills the face square.
 # It decouples the window size from the model's framing and gives the touch
 # zones an exact mapping (no calibration constants).
-from core.framing import Frame, Framing, resize_edge_at
+from core.framing import resize_edge_at
 # Feature 16: her circadian rhythm — the wall clock biases her state axes and
 # the prompt (guarded: a missing module leaves today's behaviour exactly).
 try:
@@ -212,16 +213,12 @@ def _apply_llm_setting(companion, attr: str, value) -> None:
         )
 
 # ── Renderer availability check ──────────────────────────────────────────────
-# The probe lives in avatar.factory so app.py never imports the Live2D widget
-# module itself.  The factory stays lazy: a missing Live2D runtime returns None
-# and Pet keeps its sprite fallback.
+# Renderer construction lives in avatar.factory; VRM failure or a missing model
+# returns None and Pet keeps its sprite fallback.
 from avatar.config import (
-    avatar_config_path, legacy_live2d_config_path, load_avatar_config,
-    write_avatar_config,
+    load_avatar_config, write_avatar_config,
 )
-from avatar.factory import (
-    configure_opengl_format, create_renderer, live2d_available,
-)
+from avatar.factory import create_renderer
 from avatar.renderer import AvatarRenderer
 from avatar.vrm_models import (
     DEFAULT_PROFILES_DIR,
@@ -270,13 +267,6 @@ class _VrmImportTask(QRunnable):
             self._signals.done.emit(imported)
 
 
-_LIVE2D_AVAILABLE = live2d_available()
-if not _LIVE2D_AVAILABLE:
-    print("[Evelyn] live2d renderer unavailable - using sprite mode. "
-          "If you expected the 3D model, run diagnose.bat and send "
-          "diagnose_out.txt to the developer.")
-
-# ── CLI args ──────────────────────────────────────────────────────────────────
 ap = argparse.ArgumentParser()
 ap.add_argument("--config-dir", default=None)
 ap.add_argument("--state-dir", default=None)
@@ -289,14 +279,13 @@ args = ap.parse_args()
 # ── Avatar config (size + framing) ────────────────────────────────────────────
 CONFIG_DIR = ROOT / "config"
 STATE_FILE      = ROOT / "state" / "pet_state.json"
-ART_DIR         = ROOT / "characters" / "marin"           # overridden in main()
+ART_DIR         = ROOT / "characters" / "sprites"           # overridden in main()
 
-_live2d_cfg = load_avatar_config(CONFIG_DIR)
-_CFG_COMMON = _live2d_cfg["common"]
-_CFG_LIVE2D = _live2d_cfg["live2d"]
-_CFG_VRM = _live2d_cfg.get("vrm", {}) or {}
+_avatar_cfg = load_avatar_config(CONFIG_DIR)
+_CFG_COMMON = _avatar_cfg["common"]
+_CFG_VRM = _avatar_cfg.get("vrm", {}) or {}
 _CFG_VRM_CAMERA = _CFG_VRM.get("camera", {}) or {}
-_FACE_RENDERER = _live2d_cfg["renderer"]   # "live2d" | "vrm" | "sprite"
+_FACE_RENDERER = _avatar_cfg["renderer"]   # "vrm" | "sprite"
 
 # Step 16h: click-through defaults.  Runtime changes come from the tray View
 # menu and are written back to avatar.json.
@@ -314,11 +303,11 @@ def _default_vrm_view() -> VrmView:
     ).clamped()
 
 
-def _live2d_active() -> bool:
-    """Whether the configured face renderer resolves to Live2D."""
-    return _LIVE2D_AVAILABLE and _FACE_RENDERER in ("live2d", "vrm")
+def _renderer_active() -> bool:
+    """Whether the configured face renderer is VRM (sprite is fallback)."""
+    return _FACE_RENDERER == "vrm"
 
-# Body-control features (config/avatar.json, legacy live2d.json fallback).
+# Body-control features (config/avatar.json).
 # streaming reply is parsed into sentences with tags; body_log logs every
 # received/executed body action to logs/evelyn.log.
 _BODY_CONTROL = bool(_CFG_COMMON["body_control"])
@@ -332,13 +321,6 @@ _BODY_STATS = BodyStats()
 # message, derived only from her own feeling (never the user's behaviour).
 # Default OFF — opt-in.
 _STATE_IN_PROMPT = bool(_CFG_COMMON["state_in_prompt"])
-
-# Tuning for the body-control L/R mapping (used in Phase 1c to map screen-side
-# to model params on the Live2D model).  Left/right = the screen side as the
-# viewer sees it; invert the X axis to compensate for models whose forward is
-# flipped, and swap the wink eye params if the character's sides are reversed.
-_WINK_SWAP = bool(_CFG_LIVE2D["wink_swap"])
-_LOOK_INVERT_X = bool(_CFG_LIVE2D["look_invert_x"])
 
 # Phase 2b: behavior-director switch (fall back to the old idle behaviour when
 # off) and the motion budget (config numbers, subtle by default).  liveliness is
@@ -387,14 +369,6 @@ def _load_text_input_cfg():
 
 
 _TEXT_INPUT_CFG = _load_text_input_cfg()
-
-# Phase 2c: which body param the lean uses + direction (config value; the preview
-# tool lets you try the alternatives visually) and the optional breath pauses.
-_LEAN_PARAM = _CFG_LIVE2D.get("lean_param", "ParamBodyAngleY0")
-_LEAN_SIGN = float(_CFG_LIVE2D.get("lean_sign", 1.0))
-_BREATH_PAUSE_ENABLED = bool(_CFG_COMMON.get("breath_pause_enabled", True))
-_BREATH_PAUSE_EVERY = _CFG_COMMON.get("breath_pause_every", [40.0, 90.0])
-_BREATH_PAUSE_HOLD = _CFG_COMMON.get("breath_pause_hold", [1.0, 1.5])
 
 # Phase 4a: real lip sync.  lip_sync_enabled gates envelope decoding; the offset
 # tunes audio-vs-mouth timing (positive = mouth lags audio) in milliseconds.
@@ -489,15 +463,28 @@ def _reply_fields(reply):
 def _resolve_body_actions(tags) -> list:
     """Convert body Tags (from body_tags) into renderer-neutral action dicts.
 
-    Actions carry semantic ``intents`` (``raw.<Param>`` where no intent exists)
-    and an optional ``expression`` name.  Mood tags are skipped — the mood is
-    already applied separately via on_mood.
+    Actions carry semantic ``intents`` from config and the expression aliases
+    allowed by ``requires.expression_any``.  Mood tags are skipped ? the mood
+    is already applied separately via on_mood.
     """
-    from avatar.live2d_map import builtin_map
-
     ba = body_actions()
-    mapping = builtin_map()
     acts = []
+
+    def _action(kind: str, name: str, cfg: Mapping, duration: float) -> dict:
+        requires = cfg.get("requires")
+        expression_any = (
+            list(requires.get("expression_any") or [])
+            if isinstance(requires, Mapping) else []
+        )
+        return {
+            "kind": kind,
+            "name": name,
+            "intents": dict(cfg.get("intents") or {}),
+            "expression": cfg.get("expression"),
+            "expression_any": expression_any,
+            "duration": cfg.get("duration", duration),
+        }
+
     for t in tags:
         if t.kind == "clear":
             acts.append({"kind": "clear"})
@@ -506,39 +493,15 @@ def _resolve_body_actions(tags) -> list:
         elif t.kind == "fx":
             cfg = ba.fx.get(t.name)
             if cfg:
-                acts.append({
-                    "kind": "fx", "name": t.name,
-                    "intents": mapping.params_to_intents(
-                        cfg.get("params", {}) or {}
-                    ),
-                    "expression": cfg.get("expression"),
-                    "expression_ops": cfg.get("expression_ops", []) or [],
-                    "duration": cfg.get("duration", 4.0),
-                })
+                acts.append(_action("fx", t.name, cfg, 4.0))
         elif t.kind == "look":
             cfg = ba.look.get(t.name)
             if cfg:
-                acts.append({
-                    "kind": "look", "name": t.name,
-                    "intents": mapping.params_to_intents(
-                        cfg.get("params", {}) or {}
-                    ),
-                    "expression": cfg.get("expression"),
-                    "expression_ops": cfg.get("expression_ops", []) or [],
-                    "duration": cfg.get("duration", 0.8),
-                })
+                acts.append(_action("look", t.name, cfg, 0.8))
         elif t.kind == "gesture":
             cfg = ba.gestures.get(t.name)
             if cfg:
-                acts.append({
-                    "kind": "gesture", "name": t.name,
-                    "intents": mapping.params_to_intents(
-                        cfg.get("params", {}) or {}
-                    ),
-                    "expression": cfg.get("expression"),
-                    "expression_ops": cfg.get("expression_ops", []) or [],
-                    "duration": cfg.get("duration", 0.9),
-                })
+                acts.append(_action("gesture", t.name, cfg, 0.9))
         elif t.kind == "wink":
             wc = ba.wink_config()
             if wc:
@@ -548,6 +511,7 @@ def _resolve_body_actions(tags) -> list:
                     "duration": wc.get("duration", 0.5),
                 })
     return acts
+
 
 # Determine starting size: --size CLI > saved state > config
 def _resolve_initial_size() -> int:
@@ -852,15 +816,30 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
             logging.getLogger(__name__).debug(
                 "Could not emit user notice", exc_info=True)
 
+    def _body_renderer_ready(self) -> bool:
+        """Whether the running pet has an active renderer for body control.
+
+        A Pet records runtime fallback in ``_has_renderer`` (False when VRM was
+        requested but fell back to sprites).  Bare test stubs without that
+        attribute fall back to the configured renderer gate.
+        """
+        if hasattr(self, "_has_renderer"):
+            return bool(self._has_renderer)
+        if hasattr(self, "_renderer_caps") or hasattr(self, "_renderer_caps_getter"):
+            # Companion container: no reported renderer capabilities means the
+            # model is absent/failed or still loading (sprite fallback).
+            return self._current_renderer_caps() is not None
+        return _renderer_active()
+
     def _state_line(self) -> Optional[str]:
         """The short self-feeling line, or None when the state feature is off.
 
-        Gated by the same rule as the BODY section (Live2D renderer active +
-        live2d available + body_control) AND ``state_in_prompt``.  Describes
+        Gated by the same rule as the BODY section (VRM renderer active +
+        body_control) AND ``state_in_prompt``.  Describes
         only her own feeling (calm / cheerful / a little tired + energy) — never
         the user's behaviour, never ignored/wandered/away.
         """
-        if not (_live2d_active() and _BODY_CONTROL and _STATE_IN_PROMPT):
+        if not (self._body_renderer_ready() and _BODY_CONTROL and _STATE_IN_PROMPT):
             return None
         if self._state_getter is None:
             return None
@@ -896,9 +875,9 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
 
     def system_message(self, query: Optional[str] = None) -> Dict[str, str]:
         msg = super().system_message(query=query)
-        # BODY section is only injected when the Live2D renderer is actually
-        # enabled (so a sprite/user, or a headless run, never gets it).
-        if _live2d_active() and _BODY_CONTROL:
+        # BODY section is only injected when the VRM renderer is active (a
+        # sprite fallback or headless run never gets it).
+        if self._body_renderer_ready() and _BODY_CONTROL:
             block = build_body_prompt(
                 body_actions(), self._current_renderer_caps()
             )
@@ -955,7 +934,7 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
 
         Called by "Reload personality" and, later, by the Phase 2 model
         hot-swap.  The cached ``BodyActions`` is dropped and re-read, which
-        re-expands exp3 expression references.  ``caps`` is the new renderer
+        ``caps`` is the new renderer
         capability set (``None`` keeps the current one).  The BODY prompt is
         rebuilt from that set, and the next per-reply ``StreamingTagParser``
         uses the new action table and capabilities; no process restart.
@@ -1237,9 +1216,9 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
     def stream_reply(self, messages, image_png=None):
         """Like VoiceCompanion.stream_reply but also drives the GUI bus.
 
-        When body control is active (Live2D renderer + config body_control) the
+        When body control is active (VRM renderer + config body_control) the
         stream is parsed by StreamingTagParser into clean sentences carrying
-        inline tags; otherwise the legacy leading-mood path runs unchanged."""
+        inline tags; otherwise the leading-mood path runs unchanged."""
         mood = None
         interrupted = False   # item 14
         b = self.bus
@@ -1257,22 +1236,19 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
 
         import time as _time
 
-        body_on = _BODY_CONTROL and _live2d_active()
+        body_on = _BODY_CONTROL and _renderer_active()
         timer = getattr(self, "_current_turn_timing", None)
         first_llm_token = False
         self._timer_mark(timer, "start_llm")
         if _BODY_LOG:
             if body_on:
                 logger.info("[body] BODY section + tag parsing ON "
-                            "(renderer=%s, live2d_available=%s, body_control=%s)",
-                            _FACE_RENDERER, _LIVE2D_AVAILABLE, _BODY_CONTROL)
+                            "(renderer=%s, body_control=%s)",
+                            _FACE_RENDERER, _BODY_CONTROL)
             else:
-                why = ("live2d renderer is active" if _FACE_RENDERER == "live2d"
-                       else f"renderer={_FACE_RENDERER!r}")
-                if not _LIVE2D_AVAILABLE and _FACE_RENDERER == "live2d":
-                    why += ", live2d module unavailable"
-                if not _BODY_CONTROL:
-                    why += ", body_control disabled in config"
+                why = (f"renderer={_FACE_RENDERER!r}"
+                       if _FACE_RENDERER != "vrm"
+                       else "body_control disabled in config")
                 logger.info("[body] BODY section + tag parsing OFF (%s)", why)
 
         try:
@@ -1750,11 +1726,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         self.face_size_min = int(_CFG_COMMON.get("size_min", 200))
         self.face_size_max = int(_CFG_COMMON.get("size_max", 900))
 
-        # Model framing (Live2D scale/offset, also saved to state)
-        self._model_scale    = float(_CFG_LIVE2D.get("scale", 2.2))
-        self._model_offset_x = float(_CFG_LIVE2D.get("offset_x", 0.0))
-        self._model_offset_y = float(_CFG_LIVE2D.get("offset_y", 0.35))
-
         # VRM orbit view (persisted in pet_state.json, never in avatar.json).
         self._vrm_view = self._load_vrm_view()
         self._vrm_turntable = False
@@ -1796,8 +1767,8 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         self._liveliness = self._load_liveliness_override(default=_LIVELINESS)
         self._behavior_director_user = self._load_behavior_director_override(default=_BEHAVIOR_DIRECTOR)
 
-        # Live2D mood map for on_mood acceptance check
-        self._live2d_moods: set[str] = set()
+        # Mood names accepted by the active renderer (empty for sprites).
+        self._renderer_moods: set[str] = set()
 
         # Debounce timer for saving state after resize
         self._save_state_timer = QTimer(self, singleShot=True, timeout=self._save_state_now)
@@ -1836,9 +1807,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         # Status indicator — mic / speaker pill bottom-right of face
         self.status_indicator = StatusIndicator(self)
 
-        # ── Face widget — Live2D or sprite fallback ───────────────────────────
+        # ── Face widget — VRM or sprite fallback ───────────────────────────
         self.face: Optional[AvatarRenderer] = None
-        self._use_live2d = False
+        self._has_renderer = False
         # Phase 2b: shared BehaviorState for the behavior director.  Closeness
         # from config/relationship.json seeds a small persistent baseline; the
         # app feeds mood/interact/hotkey/listening inputs and the widget drives
@@ -1855,7 +1826,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 self._state_snapshot = self.behavior_state.snapshot()
         self._publish_state_snapshot = _publish_state_snapshot
         renderer_cfg = {
-            **_live2d_cfg,
+            **_avatar_cfg,
             "common": {
                 **_CFG_COMMON,
                 "body_control": _BODY_CONTROL,
@@ -1863,18 +1834,8 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 "behavior_director": self._behavior_director_user,
                 "motion_budget": _MOTION_BUDGET_CFG,
                 "liveliness": self._liveliness,
-                "breath_pause_enabled": _BREATH_PAUSE_ENABLED,
-                "breath_pause_every": _BREATH_PAUSE_EVERY,
-                "breath_pause_hold": _BREATH_PAUSE_HOLD,
                 "lip_sync_enabled": _LIP_SYNC_ENABLED,
                 "lip_sync_offset_ms": _LIP_SYNC_OFFSET_MS,
-            },
-            "live2d": {
-                **_CFG_LIVE2D,
-                "wink_swap": _WINK_SWAP,
-                "look_invert_x": _LOOK_INVERT_X,
-                "lean_param": _LEAN_PARAM,
-                "lean_sign": _LEAN_SIGN,
             },
             "root": ROOT,
             "vrm_profiles_dir": DEFAULT_PROFILES_DIR,
@@ -1886,14 +1847,12 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             "max_simultaneous_fx": body_actions().max_simultaneous_fx,
             "behavior_state": self.behavior_state,
             "snapshot_publisher": self._publish_state_snapshot,
-            "model_scale": self._model_scale,
-            "model_offset": (self._model_offset_x, self._model_offset_y),
             "vrm_view": self._vrm_view.to_dict(),
         }
         self.face = create_renderer(renderer_cfg, self)
-        self._use_live2d = self.face is not None
+        self._has_renderer = self.face is not None
         if self.face is not None:
-            self._live2d_moods = set(self.face.known_moods())
+            self._renderer_moods = set(self.face.known_moods())
             # Let model-file drops reach the Pet window instead of the page.
             try:
                 self._face_widget().setAcceptDrops(False)
@@ -1947,9 +1906,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         self._press_pos   = QPoint()
         self._origin      = QPoint()
         self._moved       = False
-        # Alt/Shift drag for model panning
-        self._pan_press_offset_x = 0.0
-        self._pan_press_offset_y = 0.0
+        # Shift-drag pans the VRM view.
         self._pan_press_cursor   = QPoint()
         self._panning            = False
 
@@ -1967,10 +1924,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         self._listening = False           # mic recording active (gate for B)
         # Feature 13 Stage C: spoken-reaction rate limiter (10 s min / hourly cap).
         self._touch_voice = TouchVoiceGate()
-        # Feature 14: drag-physics runtime switch (right-click menu).
-        self._drag_physics_on = True
-        # Feature 15: the model frame (model-space crop the square shows).
-        self._frame: Optional[Frame] = None
         # Feature 15: free-form resize (the margin next to the model square).
         self._resize_edge: Optional[str] = None
         self._resize_start_size = int(self.face_size)
@@ -1999,12 +1952,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         # ── Apply initial layout (sizes and positions all widgets) ────────────
         self._apply_layout(initial=True)
 
-        # Feature 15: adopt the model frame now that the square has its size
-        # (the frame is configured in config/avatar.json; on the first run it
-        # is derived from the legacy scale/offset and then saved back).
-        self._init_frame()
-        # the frame's aspect decides the model's HEIGHT -> re-layout with it
-        self._apply_layout()
 
         # Feature 8B: the slot starts as the inline input, but with hover-reveal
         # it stays hidden until the pointer is over the pet (or she speaks).
@@ -2022,24 +1969,16 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         return self._face_height()
 
     def _face_height(self) -> int:
-        """The model's HEIGHT in px.
-
-        The width is the size the user picks ("face size"); the height
-        follows the model frame's aspect - a taller frame means a taller
-        window, which crops her body vertically (never stretches her).
-        """
+        """Height of the face widget in px (square for VRM and sprites)."""
         s = float(getattr(self, "face_size", 0) or 0)
         if s <= 0.0:
             return 0
-        frame = getattr(self, "_frame", None)
-        if frame is None or frame.w <= 0.0 or frame.h <= 0.0:
-            return int(round(s))
-        return int(max(80, round(s * (frame.h / frame.w))))
+        return int(round(s))
 
     def _face_widget(self):
         """Return the QWidget that draws the face.
 
-        ``Live2DWidget`` and ``FaceLabel`` are widgets; ``VrmRenderer`` wraps
+        ``FaceLabel`` is a widget; ``VrmRenderer`` wraps
         one.  Qt geometry and mouse tracking belong on the widget, not on the
         renderer protocol.
         """
@@ -2143,12 +2082,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         # Feature 13: keep the touch-zone debug overlay covering the face
         if self._touch_overlay is not None:
             self._touch_overlay.setGeometry(0, 0, s, fh)
-        # Feature 15: the model FRAME survives a resize — the same model
-        # region stays visible, it just gets more (or fewer) pixels.
-        if self._frame is not None and self._use_live2d and self.face is not None:
-            self.face.apply_frame(self._frame, float(s), float(fh))
-            self._sync_model_from_frame()
-
         # Bubble (+ the inline input — separate widgets now: the speech bubble
         # lives in the manga side column, the typing box stays at the compact
         # width pinned to the bottom strip).  The speech bubble always owns the
@@ -2311,7 +2244,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         if not self._is_vrm() or not hasattr(self.face, "swap_model"):
             self.on_status(
                 "VRM model loading needs the VRM renderer; this session is "
-                "using sprites/Live2D.",
+                "using sprites.",
                 False,
             )
             return False
@@ -2418,7 +2351,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             return
         # PetCompanion filters the BODY prompt from these capabilities; do both
         # sides together so a swapped model never leaves stale moods/actions.
-        self._live2d_moods = set(getattr(caps, "moods", []) or [])
+        self._renderer_moods = set(getattr(caps, "moods", []) or [])
         companion = _companion_ref
         if companion is not None:
             try:
@@ -2733,14 +2666,14 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         """Read the persisted idle-loop override from pet_state.json.
 
         This is a user override that survives restarts and is NOT overwritten
-        by config/avatar.json (with a legacy live2d.json fallback)."""
+        by config/avatar.json."""
         s = self._read_pet_state()
         return bool(s.get("idle_enabled", default))
 
     def set_idle_enabled(self, enabled: bool) -> None:
-        """Toggle the Live2D idle loop and persist the override immediately."""
+        """Toggle the idle loop and persist the override immediately."""
         self._idle_enabled = bool(enabled)
-        if self._use_live2d and self.face is not None:
+        if self._has_renderer and self.face is not None:
             self.face.set_idle_enabled(self._idle_enabled)
         self.save_position()
 
@@ -2763,14 +2696,14 @@ class Pet(_PersistenceNoticeMixin, QWidget):
     def set_liveliness(self, value: float) -> None:
         """Set the liveliness scalar and persist it.  Also applies to the widget."""
         self._liveliness = max(0.0, min(1.0, float(value)))
-        if self._use_live2d and self.face is not None:
+        if self._has_renderer and self.face is not None:
             self.face.set_liveliness(self._liveliness)
         self.save_position()
 
     def set_behavior_director_enabled(self, enabled: bool) -> None:
         """Toggle the behavior director (vs legacy idle) and persist it."""
         self._behavior_director_user = bool(enabled)
-        if self._use_live2d and self.face is not None:
+        if self._has_renderer and self.face is not None:
             self.face.set_behavior_director(self._behavior_director_user)
         self.save_position()
 
@@ -2790,17 +2723,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             on_screen = any(pet_rect.intersects(sc.availableGeometry()) for sc in screens)
             if on_screen:
                 self.move(x - self._compact_left(), y)
-                # Restore framing values if present
-                if "model_scale" in s:
-                    self._model_scale    = float(s["model_scale"])
-                    self._model_offset_x = float(s.get("model_offset_x", 0.0))
-                    self._model_offset_y = float(s.get("model_offset_y", 0.35))
-                    if self._use_live2d:
-                        self.face.set_model_scale(self._model_scale)
-                        self.face.set_model_offset(self._model_offset_x, self._model_offset_y)
             # Phase 2e: always apply persisted liveliness + director toggle, even
             # when the saved window position is off-screen (same fix as idle).
-            if self._use_live2d and self.face is not None:
+            if self._has_renderer and self.face is not None:
                 self.face.set_liveliness(self._liveliness)
                 self.face.set_behavior_director(self._behavior_director_user)
             return
@@ -2826,10 +2751,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         }
         if self._is_vrm():
             data["vrm_view"] = self._vrm_view.to_dict()
-        if self._use_live2d:
-            data["model_scale"]    = self._model_scale
-            data["model_offset_x"] = self._model_offset_x
-            data["model_offset_y"] = self._model_offset_y
+        if self._has_renderer:
             data["liveliness"]          = round(self._liveliness, 2)
             data["behavior_director"]   = self._behavior_director_user
         return self._write_pet_state(data)
@@ -3142,7 +3064,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             m in MOOD_COLORS
             or (ART_DIR / f"{m}.png").exists()
             or (ART_DIR / f"{m}.gif").exists()
-            or (self._use_live2d and m in self._live2d_moods)
+            or (self._has_renderer and m in self._renderer_moods)
         )
         self.mood = m if known else "idle"
         self.face.update_art(self.mood, self.mouth_open, crossfade=True)
@@ -3153,7 +3075,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         Runs in the GUI thread (queued connection from the Speaker playback
         thread).  payload = (gen, text, tags) or, with Phase 4a lip sync, also
         (envelope, frame_ms).  The bubble text is revealed here (at audio start)
-        rather than at generation time, the tags are applied to the Live2D model
+        rather than at generation time, the tags are applied to the avatar renderer
         (look/gesture/wink/fx/clear), and the lip-sync envelope is installed so
         the mouth tracks the actual speech."""
         if len(payload) >= 8:
@@ -3169,7 +3091,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         # 2c: each spoken sentence's audio start triggers a small speaking nod
         # (scaled by arousal + liveliness inside the widget).  Fires in the GUI
         # thread at playback start, including for the plain (no-tag) path.
-        if self._use_live2d and hasattr(self.face, "note_speech_start"):
+        if self._has_renderer and hasattr(self.face, "note_speech_start"):
             if self._is_vrm():
                 # Step 16d: start the mouth clock at the real playback start
                 # (captured in the audio thread), not at GUI reveal time.
@@ -3186,11 +3108,11 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 played_at, gui_lag_ms, bool(envelope), bool(has_audio),
             )
         # Phase 4a: install the decoded loudness envelope so _tick_mouth tracks
-        # speech instead of the random flap.  Only when live2d + lip sync is on.
-        if (self._use_live2d and envelope
+        # speech instead of the random flap.  Only when the renderer + lip sync is on.
+        if (self._has_renderer and envelope
                 and hasattr(self.face, "set_mouth_envelope")):
             self.face.set_mouth_envelope(envelope, frame_ms)
-        elif (self._use_live2d and hasattr(self.face, "clear_mouth_envelope")):
+        elif (self._has_renderer and hasattr(self.face, "clear_mouth_envelope")):
             # No envelope for this clip (decode failed/idle) — drop any leftover
             # so the previous clip's timing never reapplies.
             if self._is_vrm():
@@ -3224,7 +3146,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 for t in tags:
                     if t.kind == "mood":
                         self.behavior_state.mood_impulse(t.name)
-            if self._use_live2d and hasattr(self.face, "apply_body_actions"):
+            if self._has_renderer and hasattr(self.face, "apply_body_actions"):
                 self.face.apply_body_actions(_resolve_body_actions(tags))
             self._pending_body = list(tags)
 
@@ -3364,59 +3286,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         except Exception:
             return False
 
-    def _avatar_config_mtime(self) -> float:
-        """Newest mtime of avatar.json or the legacy live2d.json (0 if none)."""
-        latest = 0.0
-        for path in (
-            avatar_config_path(CONFIG_DIR),
-            legacy_live2d_config_path(CONFIG_DIR),
-        ):
-            try:
-                latest = max(latest, path.stat().st_mtime)
-            except OSError:
-                pass
-        return latest
-
-    def _check_frame_config(self) -> None:
-        """Adopt a frame that the frame editor wrote to config/avatar.json.
-
-        The editor is a separate process, so the running pet watches the
-        config (its own 140 ms tick) and re-frames + re-layouts when the
-        frame changed - that is how a new aspect (a taller window) shows up
-        immediately, without a restart.  The file is only parsed when its
-        mtime changed.  Before the first write only live2d.json exists; the
-        watcher reads it through the same normalizer and picks up avatar.json
-        as soon as it appears."""
-        if not (self._use_live2d and self.face is not None):
-            return
-        try:
-            mtime = self._avatar_config_mtime()
-        except Exception:
-            return
-        if mtime <= 0.0 or mtime == getattr(self, "_frame_cfg_mtime", None):
-            return
-        self._frame_cfg_mtime = mtime
-        try:
-            raw = load_avatar_config(CONFIG_DIR)
-        except Exception:
-            return
-        live2d = raw.get("live2d") if isinstance(raw, dict) else None
-        if not isinstance(live2d, dict):
-            return
-        new = Frame.from_dict(live2d.get("frame"))
-        cur = self._frame
-        if new is None or cur is None:
-            return
-        if (abs(new.x - cur.x) < 1e-4 and abs(new.y - cur.y) < 1e-4
-                and abs(new.w - cur.w) < 1e-4 and abs(new.h - cur.h) < 1e-4):
-            return
-        self._frame = new
-        self.face.apply_frame(new, float(self._face_size),
-                               float(self._face_height_px))
-        self._apply_layout()      # the height follows the new aspect
-        if _BODY_LOG:
-            logger.info("[frame] adopted from config: %s", new.as_dict())
-
     def _on_tick(self):
         # Feature 16: keep her circadian bias in step with the wall clock
         # (~every 5 s; the axes drift in minutes-half-lives, so this counts).
@@ -3427,13 +3296,11 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 _comp.circadian_tick()
             except Exception:
                 pass
-        # Feature 15: pick up frame changes made in the frame editor (live).
-        self._check_frame_config()
         if self._audio_busy():
             self.speaking = True
             self.idle_timer.stop()
-            if self._use_live2d:
-                # Live2D drives its own smooth mouth; just signal speaking state
+            if self._has_renderer:
+                # The renderer drives its own smooth mouth; just signal speaking state
                 if not self.mouth_open:
                     self.mouth_open = True
                     self.face.update_art(self.mood, True, crossfade=False)
@@ -3468,7 +3335,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             if self.behavior_state is not None:
                 self.behavior_state.interact()
             # Step 16c VRM controls: Alt- or Ctrl-drag orbits, Shift-drag pans.
-            # Live2D keeps its original Alt/Shift model-frame pan unchanged.
             mods = e.modifiers()
             alt = bool(mods & Qt.AltModifier)
             ctrl = bool(mods & Qt.ControlModifier)
@@ -3493,12 +3359,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                     # Alt (or Ctrl+Alt) orbits immediately.
                     self._orbiting = True
                     self._panning = False
-            elif (alt or shift) and not self._is_vrm():
-                self._orbiting = False
-                self._panning = True
-                self._pan_press_cursor   = e.globalPosition().toPoint()
-                self._pan_press_offset_x = self._model_offset_x
-                self._pan_press_offset_y = self._model_offset_y
             else:
                 self._orbiting = False
                 self._panning = False
@@ -3580,7 +3440,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             self._orbit_pending = False
             self._orbiting = True
             # The press stopped being a click; never also fire the poke, and
-            # do not let this move be classified as a Live2D drag.
+            # do not let this move be classified as a drag.
             self._touch.cancel()
             self._touch_pat_timer.stop()
         else:
@@ -3623,30 +3483,12 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                     self._resize_to(self._resize_start_size - delta.x())
                 self._moved = True
                 return
-            if self._panning and self._use_live2d:
-                # Alt/Shift drag → move the MODEL FRAME (the model follows the
-                # cursor exactly: the conversion uses the runtime's measured
-                # pixels-per-model-unit, not a guessed constant).
-                delta = e.globalPosition().toPoint() - self._pan_press_cursor
-                frame = self._frame
-                if frame is None:
-                    frame = self.face.visible_frame(float(self._face_size),
-                                              float(self._face_height_px))
-                if frame is not None:
-                    pu = self.face.px_per_unit() or 1.0
-                    # dragging right moves the model right → the visible
-                    # region moves LEFT in model space (and down → up in
-                    # model space, since model y points up)
-                    new_frame = frame.moved(-delta.x() / pu, delta.y() / pu)
-                    self._apply_frame(new_frame)
-                self._moved = True
-            else:
-                delta = e.globalPosition().toPoint() - self._press_pos
-                self._moved = self._moved or delta.manhattanLength() > 5
-                self.move(self._origin + delta)
-            # Feed cursor to Live2D eye tracking.  During a drag/orbit/resize
+            delta = e.globalPosition().toPoint() - self._press_pos
+            self._moved = self._moved or delta.manhattanLength() > 5
+            self.move(self._origin + delta)
+            # Feed cursor to renderer gaze/lookAt.  During a drag/orbit/resize
             # the cursor is not hovering; skip the (probe-triggering) feed.
-            if self._use_live2d and not self._panning:
+            if self._has_renderer and not self._panning:
                 local = e.position()
                 face = self._face_widget()
                 self.face.feed_cursor(local.x() - face.x(),
@@ -3695,8 +3537,8 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         face_top = self._face_top
         face_bot = self._face_top + self._face_height_px
         if face_top <= local_y <= face_bot:
-            # Live2D hit test (checks transparent areas)
-            if self._use_live2d:
+            # Renderer hit test (VRM checks the rendered silhouette)
+            if self._has_renderer:
                 face = self._face_widget()
                 lx = local_x - face.x()
                 ly = local_y - face.y()
@@ -3757,142 +3599,10 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                 self._save_state_debounced()
             e.accept()
 
-        elif mods & Qt.AltModifier:
-            # Zoom the model: the FRAME grows/shrinks about its centre.
-            if self._use_live2d:
-                frame = self._frame
-                if frame is None:
-                    frame = self.face.visible_frame(float(self._face_size),
-                                              float(self._face_height_px))
-                if frame is not None:
-                    factor = 1.05 if step > 0 else 1.0 / 1.05
-                    self._apply_frame(frame.zoomed(factor))
-            e.accept()
-
         else:
             e.ignore()
 
     # ── Feature 15: the model frame ─────────────────────────────────────────
-
-    def _init_frame(self) -> None:
-        """Adopt the configured model frame (or derive it from the legacy
-        scale/offset the first time) and make the square show it."""
-        if not self._use_live2d or self.face is None:
-            return
-        if self._frame is not None:
-            # already known - just make sure the square shows it
-            self.face.apply_frame(self._frame, float(self._face_size),
-                                    float(self._face_height_px))
-            return
-        frame = Frame.from_dict(_CFG_LIVE2D.get("frame"))
-        if frame is None:
-            # First run (or a config without a frame): read the frame the
-            # runtime is currently showing, then persist it as the new truth.
-            frame = self.face.visible_frame(float(self._face_size),
-                                              float(self._face_height_px))
-            if frame is None:
-                # The GL canvas has not rendered yet -> the runtime cannot be
-                # measured.  Try again shortly (see _schedule_frame_retry).
-                self._schedule_frame_retry()
-                return
-            self._frame = frame
-            self._save_frame_debounced()
-            if _BODY_LOG:
-                logger.info("[frame] derived from legacy framing: %s",
-                            frame.as_dict())
-            return
-        self._frame = frame
-        self.face.apply_frame(frame, float(self._face_size),
-                                float(self._face_height_px))
-        self._sync_model_from_frame()
-
-    def _schedule_frame_retry(self, attempt: int = 0) -> None:
-        """Retry the frame measurement until the runtime can be read (the GL
-        canvas needs one rendered frame before its pixel size is known)."""
-        if attempt > 20 or self._frame is not None:
-            return
-
-        def _retry():
-            if self._frame is not None:
-                return
-            self._init_frame()
-            if self._frame is None:
-                self._schedule_frame_retry(attempt + 1)
-
-        QTimer.singleShot(400, _retry)
-
-    def _sync_model_from_frame(self) -> None:
-        """Keep the legacy scale/offset values in sync with the frame (they
-        are still what the widget's SetScale/SetOffset need)."""
-        if self.face is None:
-            return
-        self._model_scale = float(self.face.get_model_scale())
-        self._model_offset_x, self._model_offset_y = \
-            self.face.get_model_offset()
-
-    def _apply_frame(self, frame: Frame, save: bool = True) -> None:
-        """Make the face square show `frame` and remember it."""
-        if frame is None or self.face is None or not self._use_live2d:
-            return
-        if self.face.apply_frame(frame, float(self._face_size),
-                                float(self._face_height_px)):
-            self._frame = frame
-            self._sync_model_from_frame()
-            if save:
-                self._save_frame_debounced()
-
-    def _save_frame_debounced(self) -> None:
-        """Persist the frame into config/avatar.json (debounced)."""
-        if self._frame is None:
-            return
-        timer = getattr(self, "_frame_save_timer", None)
-        if timer is None:
-            timer = QTimer(self, singleShot=True, interval=800,
-                           timeout=self._save_frame_now)
-            self._frame_save_timer = timer
-        timer.start()
-
-    def _save_frame_now(self) -> None:
-        """Write the frame into config/avatar.json, keeping every other key."""
-        if self._frame is None:
-            return
-        try:
-            raw = load_avatar_config(CONFIG_DIR)
-            live2d = raw.get("live2d")
-            if not isinstance(live2d, dict):
-                live2d = {}
-            live2d["frame"] = self._frame.as_dict()
-            # NOTE: the legacy scale/offset are deliberately NOT overwritten -
-            # they stay the "default framing" that "Reset model frame" restores.
-            raw["live2d"] = live2d
-            write_avatar_config(CONFIG_DIR, raw)
-            if _BODY_LOG:
-                logger.info("[frame] saved: %s", self._frame.as_dict())
-        except Exception as e:
-            logger.warning("could not save the model frame: %s", e)
-
-    def _open_frame_editor(self) -> None:
-        """Right-click menu: open the model-frame editor (the preview tool)."""
-        import subprocess
-        tool = ROOT / "tools" / "live2d_preview.py"
-        try:
-            subprocess.Popen([sys.executable, str(tool)])
-        except Exception as e:
-            logger.warning("could not start the frame editor: %s", e)
-
-    # ── Feature 13 Stage A: touch-reaction plumbing ──────────────────────────
-
-    def _touch_framing(self, cfg):
-        """Face square + model frame together (exact, no calibration)."""
-        frame = self._frame
-        if frame is None and self._use_live2d and self.face is not None:
-            frame = self.face.visible_frame(float(self._face_size),
-                                              float(self._face_height_px))
-        if frame is None:
-            return None
-        return Framing(frame=frame,
-                        width_px=float(self._face_size),
-                        height_px=float(self._face_height_px))
 
     def _touch_face_pos(self, e):
         """Event position in face-widget-local px (or None if no face)."""
@@ -3904,19 +3614,14 @@ class Pet(_PersistenceNoticeMixin, QWidget):
 
     def _touch_usable(self) -> bool:
         cfg = get_touch_config()
-        return bool(cfg.enabled and self._use_live2d)
+        return bool(cfg.enabled and self._has_renderer)
 
     def _touch_zone_at(self, fx: float, fy: float, cfg) -> Optional[str]:
-        """Zone from the renderer: VRM raycast or Live2D frame-relative boxes."""
-        if self._is_vrm():
-            zone_at = getattr(self.face, "touch_zone_at", None)
-            if callable(zone_at):
-                return zone_at(fx, fy)
-            return None
-        f = self._touch_framing(cfg)
-        if f is None:
-            return None
-        return touch_find_zone(fx, fy, cfg, f)
+        """Zone from the renderer's raycast hit test."""
+        zone_at = getattr(self.face, "touch_zone_at", None)
+        if callable(zone_at):
+            return zone_at(fx, fy)
+        return None
 
     def _touch_arm(self, e, ctrl: bool) -> None:
         if not self._touch_usable():
@@ -3924,8 +3629,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         cfg = get_touch_config()
         fx, fy = self._touch_face_pos(e)
         if fx is None:
-            return
-        if not self._is_vrm() and self._touch_framing(cfg) is None:
             return
         zone = self._touch_zone_at(fx, fy, cfg)
         self._touch.press(cfg, fx, fy, time.monotonic(), zone, ctrl)
@@ -3941,8 +3644,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         cfg = get_touch_config()
         fx, fy = self._touch_face_pos(e)
         if fx is None:
-            return
-        if not self._is_vrm() and self._touch_framing(cfg) is None:
             return
         if e.buttons() == Qt.NoButton:
             # Hover cursor: open hand over the head zone, arrow elsewhere.
@@ -3972,7 +3673,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
 
     def _touch_release(self, e) -> bool:
         cfg = get_touch_config()
-        if not (cfg.enabled and self._use_live2d):
+        if not (cfg.enabled and self._has_renderer):
             return False
         fx, fy = self._touch_face_pos(e)
         oc = self._touch.release(cfg, fx, fy, time.monotonic())
@@ -4057,7 +3758,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             b.arousal = max(0.0, min(1.0, b.arousal + reaction.arousal))
         if reaction.actions:
             self._fire_touch_action_keys(reaction.actions)
-        if reaction.gesture and self._use_live2d:
+        if reaction.gesture and self._has_renderer:
             self.face.play_touch_gesture(reaction.gesture)
         if verdict == "full":
             # Stage C: only a fully-gated (not speaking, not recording,
@@ -4102,9 +3803,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
 
     def _fire_touch_action_keys(self, keys) -> None:
         """Push touch reaction body actions through the same tag pipeline the
-        test menu uses (on_body → live2d apply).  Unknown/disabled keys are
+        test menu uses (on_body → renderer apply).  Unknown/disabled keys are
         dropped silently — the reaction degrades gracefully."""
-        if not (self._use_live2d and _BODY_CONTROL):
+        if not (self._has_renderer and _BODY_CONTROL):
             return
         try:
             from body_tags import Tag
@@ -4120,17 +3821,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         if tags:
             # (gen, "", tags): bubble untouched, tags only reach the model.
             self.on_body((None, "", tags))
-
-    def _set_drag_physics_enabled(self, on: bool) -> None:
-        """Feature 14: runtime switch for the drag-physics inertia overlay."""
-        self._drag_physics_on = bool(on)
-        if self._use_live2d and self.face is not None:
-            setter = getattr(self.face, "set_drag_physics_enabled", None)
-            if setter is not None:
-                setter(self._drag_physics_on)
-        if _BODY_LOG:
-            logger.info("[physics] drag physics %s",
-                        "enabled" if self._drag_physics_on else "disabled")
 
     def _toggle_touch_debug(self) -> None:
         """Right-click menu: show/hide the touch-zone debug overlay."""
@@ -4165,17 +3855,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             menu.addAction(_TEXT_INPUT_CFG.menu_label, self.prompt_text_input)
         menu.addSeparator()
 
-        # ── Scene1 gag animation ──────────────────────────────────────────────
-        if self._use_live2d and "scene1" in self.face.motion_names():
-            loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
-            if self.face.motion_is_playing():
-                menu.addAction("⏹  Stop animation", self.face.stop_motion)
-            else:
-                menu.addAction("✨ Play Scene1", lambda: self.face.play_motion("scene1", loops))
-            menu.addSeparator()
-
-        # ── Test body action (fire any enabled fx/look/gesture/wink directly) ──
-        if (self._use_live2d and _BODY_CONTROL
+        if (self._has_renderer and _BODY_CONTROL
                 and hasattr(self.face, "apply_body_actions")):
             test_menu = menu.addMenu("🎭 Test body action")
             ba = body_actions()
@@ -4196,12 +3876,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             act.triggered.connect(lambda _, v=val: self._set_face_size(v))
         size_menu.addSeparator()
         size_menu.addAction("✏️  Set size…", self._ask_face_size)
-        if self._use_live2d:
-            size_menu.addAction("↩  Reset framing", self._reset_framing)
-            # Feature 15: the frame editor (window size + model frame).
-            size_menu.addAction("🖼  Model frame…", self._open_frame_editor)
-            size_menu.addAction("↩  Reset model frame", self._reset_frame)
-
         vol_menu = menu.addMenu("🔊 Volume")
         for label, val in [("25%", 0.25), ("50%", 0.5), ("75%", 0.75), ("100%", 1.0)]:
             act = vol_menu.addAction(label)
@@ -4213,7 +3887,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             act.triggered.connect(lambda _, v=val: _companion_ref.speaker.set_speed(v))
 
         # ── Phase 2e: behavior director on/off + liveliness presets ────────────
-        if self._use_live2d:
+        if self._has_renderer:
             bd_act = menu.addAction("Behavior director: on/off")
             bd_act.setCheckable(True)
             bd_act.setChecked(self._behavior_director_user)
@@ -4236,12 +3910,6 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             zone_dbg.setCheckable(True)
             zone_dbg.setChecked(self._touch_debug)
             zone_dbg.toggled.connect(self._toggle_touch_debug)
-
-            # Feature 14: drag physics (inertia on the model's physics rig)
-            dp_act = menu.addAction("🧣 Drag physics: on/off")
-            dp_act.setCheckable(True)
-            dp_act.setChecked(self._drag_physics_on)
-            dp_act.toggled.connect(self._set_drag_physics_enabled)
 
         menu.addSeparator()
         menu.addAction("🔄 Reload personality", self._do_reload)
@@ -4269,7 +3937,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         Builds a one-shot action list from ``cfg`` (already shaped by
         enabled_capped_actions) and pushes it through the same path the tags use.
         """
-        if not (self._use_live2d and self.face.is_body_enabled()):
+        if not (self._has_renderer and self.face.is_body_enabled()):
             return
         tags = []
         if cfg.get("kind") in ("fx", "look", "gesture"):
@@ -4301,48 +3969,16 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         if ok:
             self._resize_to(num)
 
-    def _reset_framing(self) -> None:
-        """Reset the framing.  Feature 15: the display is driven by the model
-        FRAME, so the legacy scale/offset are reset first and the frame is
-        re-derived from them."""
-        self._model_scale    = float(_CFG_LIVE2D.get("scale",    2.2))
-        self._model_offset_x = float(_CFG_LIVE2D.get("offset_x", 0.0))
-        self._model_offset_y = float(_CFG_LIVE2D.get("offset_y", 0.35))
-        if self._use_live2d and self.face is not None:
-            self.face.set_model_scale(self._model_scale)
-            self.face.set_model_offset(self._model_offset_x,
-                                       self._model_offset_y)
-        self._reset_frame()
-        self._save_state_debounced()
-
-    def _reset_frame(self) -> None:
-        """Feature 15: reset the model frame to the configured default
-        framing (the legacy scale/offset in the avatar config)."""
-        if not (self._use_live2d and self.face is not None):
-            return
-        self.face.set_model_scale(float(_CFG_LIVE2D.get("scale", 2.2)))
-        self.face.set_model_offset(float(_CFG_LIVE2D.get("offset_x", 0.0)),
-                                   float(_CFG_LIVE2D.get("offset_y", 0.35)))
-        frame = self.face.visible_frame(float(self._face_size),
-                                              float(self._face_height_px))
-        if frame is not None:
-            self._frame = frame
-            self._sync_model_from_frame()
-            self._save_frame_debounced()
-            if _BODY_LOG:
-                logger.info("[frame] reset to defaults: %s", frame.as_dict())
-
     def _do_reload(self):
         try:
             _companion_ref.config.reload()
             _companion_ref.apply_config()   # Part 3-B: push new values into model+speaker
-            # Feature 3: pick up edits to config/emotions.yaml or
-            # config/vrm_moods.json without a restart.
-            if getattr(self, "_use_live2d", False) and getattr(self, "face", None) is not None:
+            # Feature 3: pick up edits to config/vrm_moods.json without a restart.
+            if getattr(self, "_has_renderer", False) and getattr(self, "face", None) is not None:
                 self.face.reload_emotions()
-                self._live2d_moods = set(self.face.known_moods())
-            # Reload body_actions.json too: drop the cached table, re-expand
-            # exp3 refs, rebuild the BODY prompt from the current capabilities,
+                self._renderer_moods = set(self.face.known_moods())
+            # Reload body_actions.json too: drop the cached table, rebuild the
+            # BODY prompt from the current capabilities,
             # and let the next reply's parser use the new action set.
             caps = None
             face = getattr(self, "face", None)
@@ -4376,7 +4012,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         else:
             lines.append("Prompt: no turn measured yet")
         # Phase 4b: body-control statistics summary.
-        if _BODY_CONTROL and _FACE_RENDERER == "live2d":
+        if _BODY_CONTROL and _FACE_RENDERER == "vrm":
             s = _BODY_STATS.summary()
             lat = s["tag_to_audio_latency_ms"]
             body_lines = [
@@ -4403,9 +4039,6 @@ def main():
     # First-run: prompt for missing API keys / write .env (before anything loads
     # the SDKs, which read these from the environment).
     ensure_env_keys(ROOT)
-
-    # MUST be called before QApplication to get alpha buffer on the GL surface
-    configure_opengl_format()
 
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
@@ -4481,6 +4114,7 @@ def main():
     _ui_art.configure(art_dir=ART_DIR)
 
     pet = Pet(on_click=companion.start_turn)
+
     # Route degraded-feature notices from the conversation layer to the
     # bubble/panel instead of a console that pythonw users never see.
     companion._notify_user = pet._notify_user
@@ -4497,6 +4131,7 @@ def main():
     if callable(caps_getter):
         companion._renderer_caps_getter = caps_getter
         companion._renderer_caps = caps_getter()
+    companion._has_renderer = bool(getattr(pet, "_has_renderer", False))
 
     # Phase 3b: give the companion read-only access to Pet's immutable per-tick
     # behavior snapshot (never the live BehaviorState).  Ordered after Pet is
@@ -4539,7 +4174,7 @@ def main():
     # Body control: each sentence's clean text + inline tags travel with it in
     # the Speaker queues and are emitted when that sentence's audio actually
     # STARTS (playback thread) → bus → GUI slot.  The bubble text is revealed at
-    # audio start, and the tags drive the Live2D model.  The gen check in Speaker
+    # audio start, and the tags drive the avatar renderer.  The gen check in Speaker
     # discards interrupted generations.
     companion.speaker.on_sentence_start = (
         lambda gen, text, mood, tags, envelope=None, frame_ms=None, t0=None,
@@ -4624,7 +4259,6 @@ def main():
                 _CFG_COMMON.__setitem__("fps", int(v)),
                 _face_call("set_fps", int(v)),
             ),
-            "avatar.drag_physics": lambda v: pet._set_drag_physics_enabled(bool(v)),
             "avatar.idle_clips_enabled": lambda v: _face_call("set_idle_clips_enabled", bool(v)),
             "avatar.idle_clip_min_s": lambda v: _face_call("set_idle_clip_bounds", min_s=float(v)),
             "avatar.idle_clip_max_s": lambda v: _face_call("set_idle_clip_bounds", max_s=float(v)),
@@ -4852,8 +4486,7 @@ def main():
             if pet._is_vrm():
                 pet.reset_vrm_view()
                 return {"message": "Camera framing reset."}
-            pet._reset_framing()
-            return {"message": "Framing reset."}
+            return {"message": "VRM renderer is not active."}
 
         def test_voice(_payload: Dict[str, object]) -> Dict[str, str]:
             speaker = companion.speaker
@@ -5099,18 +4732,6 @@ def main():
     if _text_hk:
         _add_hotkey(_text_hk, bus.textinput.emit, "Text input hotkey")
 
-    # Scene1 animation hotkey (configurable, default ctrl+shift+s)
-    _scene1_hk = _CFG_LIVE2D.get("scene1_hotkey", "")
-    _scene1_loops = int(_CFG_LIVE2D.get("scene1_loops", 1))
-    if _scene1_hk and pet._use_live2d and not pet._is_vrm():
-        def _play_scene1():
-            if pet.face.motion_is_playing():
-                pet.face.stop_motion()
-            else:
-                pet.face.play_motion("scene1", _scene1_loops)
-        _add_hotkey(_scene1_hk, _play_scene1, "Scene1 hotkey")
-
-    # ── Feature 4: on-demand screen-vision hotkey (default ctrl+alt+s) ────────
     _vision_hk = (_VISION_CFG.hotkey if _VISION_CFG else "")
     _vision_on = bool(_VISION_CFG and _VISION_CFG.enabled and companion.vision is not None)
     if _vision_on and _vision_hk:
@@ -5155,7 +4776,6 @@ def main():
     from vision.screen_capture import find_hotkey_collisions
     _hk_map = {
         "Turn": args.hotkey,
-        "Scene1": _scene1_hk if pet._use_live2d else "",
         "Screen vision": _vision_hk if _vision_on else "",
         "Text input": _text_hk,
         "Shush": _shush_hk if _shush_on else "",
@@ -5176,7 +4796,7 @@ def main():
         return bool(geometry_saved) and bool(audio_saved)
 
     def _shutdown_face(timeout: float) -> bool:
-        # Dispose Live2D/VRM before the Qt scene and WebEngine child go away.
+        # Dispose the renderer before the Qt scene and WebEngine child go away.
         face = getattr(pet, "face", None)
         dispose = getattr(face, "dispose", None)
         if callable(dispose):

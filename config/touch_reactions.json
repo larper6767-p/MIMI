@@ -1,5 +1,5 @@
 {
-  "_comment": "Feature 13: touch reactions. ONLY head / face / shoulders exist by design - no chest or lower-body zones. Feature 15: the zones are FRAME-RELATIVE by default (fractions of the visible model frame, y up) - so they are correct without any calibration. Set zones_relative to false once you have placed the zones on the model in tools/live2d_preview.py: then the coordinates are absolute model units and the zone sticks to her body when the model is panned or re-framed. The old 'anchor' key is obsolete (the model frame is the calibration now) and is ignored.",
+  "_comment": "Feature 13: touch reactions. ONLY head / face / shoulders exist by design - no chest or lower-body zones. Feature 15: the zones are FRAME-RELATIVE by default (fractions of the visible model frame, y up) - so they are correct without any calibration. Set zones_relative to false once you have placed zones in absolute model units and the zone sticks to her body when the model is panned or re-framed. The old 'anchor' key is obsolete and is ignored.",
   "enabled": true,
   "click_action": "talk",
   "input": {

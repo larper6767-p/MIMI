@@ -36,6 +36,34 @@ _sdk_module("dotenv", load_dotenv=lambda *a, **k: None)
 from body_tags import (  # noqa: E402
     BodyActions, StreamingTagParser, extract_tags, resolve_mood, _DEFAULT_ACTIONS,
 )
+
+# Step 20: body tags are gated by real capabilities.  These parser tests exercise
+# an active VRM-like capability set; no-caps behavior is covered in
+# tests/test_body_prompt.py.
+from avatar.renderer import Capabilities  # noqa: E402
+
+_ORIG_EXTRACT = extract_tags
+_REAL_PARSER = StreamingTagParser
+
+
+def _active_caps():
+    return Capabilities(
+        moods=["idle", "joyful", "excited", "embarrassed", "sad", "angry",
+               "surprised", "curious", "relaxed", "love", "aroused"],
+        intents={"head.yaw", "head.pitch", "head.roll", "eyes.x", "eyes.y",
+                 "eye.left.open", "eye.right.open", "mouth.open"},
+        expressions=["blush", "tears"],
+        gestures={"nod", "shake"},
+    )
+
+
+def extract_tags(text, ba=None, *, caps=None):
+    return _ORIG_EXTRACT(text, ba, caps=_active_caps() if caps is None else caps)
+
+
+def StreamingTagParser(ba=None, *, caps=None):
+    return _REAL_PARSER(ba, caps=_active_caps() if caps is None else caps)
+
 from core.model import parse_mood_tag  # noqa: E402
 
 

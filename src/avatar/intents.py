@@ -1,8 +1,8 @@
 """Renderer-agnostic avatar intent vocabulary (Phase 1).
 
 The intent vocabulary is the contract between the brain / behaviour director
-and any avatar renderer.  Live2D is the only implementation today; the VRM
-renderer in Phase 2 will speak the same names.
+and the avatar renderer.  VRM is the implementation; the sprite fallback has no
+intent write path.
 
 Units and ranges are documented here and in
 ``READMES/VRM_PHASE1_INVENTORY.md``.  Left/right is always the character's own
@@ -15,9 +15,8 @@ Sign conventions (renderer-independent):
     eyes.x +  gaze toward the character's left
     eyes.y +  look up
 
-Every renderer owns its own sign map.  Nothing in this module knows whether a
-given Live2D parameter is positive to the left or right; that belongs in
-``config/avatar_maps/<renderer>.json``.
+Every renderer owns its own sign map.  Nothing in this module knows native
+parameter names or signs; that belongs in ``config/avatar_maps/vrm.json``.
 """
 
 from __future__ import annotations
@@ -55,8 +54,6 @@ MOUTH_SMILE = "mouth.smile"
 MOUTH_TONGUE_OUT = "mouth.tongue_out"
 
 BREATH = "breath"
-
-RAW_PREFIX = "raw."
 
 _DEG = "degrees"
 _NORM = "normalized"
@@ -105,15 +102,14 @@ def all_intents() -> tuple[str, ...]:
 
 
 def intent_spec(name: str) -> IntentSpec | None:
-    """Return the spec for *name*, or None if it is unknown or raw."""
+    """Return the spec for *name*, or None if it is unknown."""
     return INTENTS.get(name)
 
 
 def clamp_intent(name: str, value: float) -> float:
     """Clamp *value* to the intent's documented range.
 
-    Raw (``raw.<Param>``) and unknown names are returned unchanged: the
-    renderer map owns their ranges, and unknown names are dropped there.
+    Unknown names are returned unchanged; renderer maps drop them.
     """
     v = float(value)
     spec = INTENTS.get(name)
@@ -124,23 +120,3 @@ def clamp_intent(name: str, value: float) -> float:
     if v > spec.max_value:
         return spec.max_value
     return v
-
-
-def raw_name(param: str) -> str:
-    """Wrap a renderer parameter name as a raw intent."""
-    return RAW_PREFIX + str(param)
-
-
-def is_raw(name: str) -> bool:
-    """True for a well-formed ``raw.<Param>`` name."""
-    return name.startswith(RAW_PREFIX) and len(name) > len(RAW_PREFIX)
-
-
-def raw_param(name: str) -> str:
-    """Strip ``raw.`` from a raw intent.
-
-    Raises ValueError when *name* is not a well-formed raw intent.
-    """
-    if not is_raw(name):
-        raise ValueError(f"not a raw avatar intent: {name!r}")
-    return name[len(RAW_PREFIX):]

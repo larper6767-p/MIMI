@@ -201,7 +201,7 @@ def test_capabilities_before_load_are_safe():
     caps = renderer.capabilities()
     assert caps.renderer == "vrm"
     assert caps.model_id == ""
-    assert caps.supports_motion_files is False
+    assert not hasattr(caps, "raw_params")
     # Nothing is live until the model reports its targets.
     assert caps.intents == set()
 
@@ -215,7 +215,6 @@ def test_capabilities_after_loaded_event():
     assert caps.renderer == "vrm"
     assert "MIMI2" in caps.model_id or caps.model_id.endswith(".vrm")
     assert caps.has_lookat is True
-    assert caps.supports_motion_files is False
     assert caps.meta["spring_bone_count"] == 42
     assert abs(caps.meta["height"] - 1.65) < 1e-6
     assert caps.meta["vrm_version"] == "1"
@@ -227,9 +226,8 @@ def test_capabilities_after_loaded_event():
     assert license_info["creditNotation"] == "required"
     assert license_info["violent"] is False
     assert license_info["sexual"] is True
-    # VRM has no raw parameter namespace and no motion-file support.
-    assert caps.raw_params == set()
-    assert caps.supports_motion_files is False
+    assert not hasattr(caps, "raw_params")
+    assert not hasattr(caps, "fx")
     # All 14 MIMI2 preset expressions should be in the list.
     assert set(_SAMPLE_LOADED_CAPS["expressions"]) <= set(caps.expressions)
     # Every mapped intent has its real target in this sample model.
@@ -437,12 +435,6 @@ def test_set_behavior_director_does_not_raise():
     renderer.set_behavior_director(False)
 
 
-def test_set_drag_physics_enabled_does_not_raise():
-    renderer, _ = _make_renderer()
-    renderer.set_drag_physics_enabled(True)
-    renderer.set_drag_physics_enabled(False)
-
-
 # ── update_art / moods ────────────────────────────────────────────────────────
 
 
@@ -531,7 +523,7 @@ def test_feed_cursor_blends_into_next_intent_frame():
         now[0] += 1.0 / 30.0
         renderer._tick()
     kw = [c for c in widget.calls if c[0] == "set_intents"][-1][2]
-    # Live2D scales: head 12/10 degrees, eyes at half of their normalized range.
+    # Configured scales: head 12/10 degrees, eyes at half of their normalized range.
     assert kw["additive"]["head.yaw"] == pytest.approx(12.0, abs=1e-2)
     assert kw["additive"]["head.pitch"] == pytest.approx(10.0, abs=1e-2)
     assert kw["additive"]["eyes.x"] == pytest.approx(0.5, abs=1e-3)
@@ -1162,25 +1154,17 @@ def test_vrm_map_load_vrm_map_fallback_on_missing(tmp_path):
 # ── factory integration ───────────────────────────────────────────────────────
 
 
-def test_factory_vrm_fallback_to_live2d_when_build_fails(monkeypatch):
-    """When _build_vrm returns None, factory falls through to Live2D."""
+def test_factory_vrm_failure_falls_back_to_sprite(monkeypatch):
+    """When _build_vrm returns None, factory returns None (sprite fallback)."""
     import avatar.factory as factory_mod
 
-    live2d_called = []
-
-    def fake_live2d(cfg, parent):
-        live2d_called.append(True)
-        return None  # still fails; that's fine
-
-    monkeypatch.setattr(factory_mod, "_LIVE2D_BUILDER", fake_live2d)
-    # Patch _build_vrm to simulate any VRM init failure.
-    monkeypatch.setattr(factory_mod, "_build_vrm",
-                        lambda cfg, parent: None)
+    monkeypatch.setattr(factory_mod, "_build_vrm", lambda cfg, parent: None)
 
     result = factory_mod.create_renderer({"renderer": "vrm"}, parent=None)
 
-    assert live2d_called, "factory should fall through to Live2D"
-    assert result is None  # fake_live2d returns None
+    assert result is None
+    assert not hasattr(factory_mod, "_LIVE2D_BUILDER")
+    assert not hasattr(factory_mod, "_build_live2d")
 
 
 def test_factory_sprite_still_returns_none():

@@ -25,13 +25,12 @@
       "label": "Renderer",
       "group": "avatar",
       "type": "select",
-      "default": "sprite",
+      "default": "vrm",
       "options": [
         {"value": "vrm", "label": "VRM (3D)"},
-        {"value": "live2d", "label": "Live2D"},
         {"value": "sprite", "label": "Sprite fallback"}
       ],
-      "description": "Which avatar renderer Evelyn starts with. VRM is the primary path; Live2D and sprites remain available.",
+      "description": "Which avatar renderer Evelyn starts with. VRM is primary; sprite is the automatic fallback when no VRM model or renderer is available.",
       "storage": {"kind": "avatar", "path": "renderer"},
       "apply": "restart",
       "advanced": true
@@ -42,7 +41,7 @@
       "group": "avatar",
       "type": "text",
       "default": "",
-      "description": "A VRM or Live2D model path. Leave empty to use the renderer's bundled default.",
+      "description": "A VRM model path. Leave empty to use the bundled default VRM model.",
       "storage": {"kind": "avatar", "path": "model"},
       "apply": "restart",
       "advanced": true,
@@ -162,16 +161,6 @@
       "apply": "live",
       "advanced": true,
       "value_type": "int"
-    },
-    {
-      "id": "avatar.drag_physics",
-      "label": "Drag physics",
-      "group": "avatar",
-      "type": "toggle",
-      "default": true,
-      "description": "Add inertia to hair, sleeves and skirt when her body is dragged. Live2D uses the rig's soft outputs; VRM keeps its spring bones.",
-      "storage": {"kind": "json", "file": "config/drag_physics.json", "path": "enabled"},
-      "apply": "live"
     },
     {
       "id": "avatar.idle_clips_enabled",
