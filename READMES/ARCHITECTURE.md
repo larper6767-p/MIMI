@@ -259,9 +259,12 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
 - `web/vrm/index.html` defines a transparent canvas and an import map.
 - `web/vrm/avatar.js` creates the camera, lights, `GLTFLoader` with
   `VRMLoaderPlugin`, loads a `.vrm` by URL, updates it with `vrm.update(dt)`,
-  and reports capabilities.  The rest pose is applied to **normalized**
-  humanoid bones and re-applied before every update, so `humanoid.update()`
-  cannot overwrite the base pose.
+  and reports capabilities.  Each loaded model captures its own normalized
+  humanoid rest baseline; the configured `vrm.json` rest offsets are additive
+  on top, and every pose/gesture/hand layer applies relative to that model's
+  effective rest.  The effective rest is re-applied to **normalized** humanoid
+  bones before every update, so `humanoid.update()` cannot overwrite the base
+  pose.
 - `src/avatar/vrm_widget.py` hosts that page in a `QWebEngineView` with
   `WA_TranslucentBackground`, a transparent page background, and a
   `QWebChannel` bridge.  It enables local-file access but not remote URLs, so
@@ -271,10 +274,10 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   `set_mood`, `set_expression`, `play_gesture`, `play_clip`, `stop_clip`,
   `set_frame`, `set_fps`, `set_view`, `set_perf`, and `dispose`; events are
   `ready`, `loaded`, `error`, `hit`, `frame_info`, `model_bounds`,
-  `load_progress`, `perf`, and `clip_finished`.
+  `load_progress`, `perf`, `clip_finished`, and `pose_notice`.
   `load_model` can carry the saved profile, the rest pose, and the source byte
   size (for progress); `hit` carries the mesh hit point, nearest bone, screen
-  coordinates, and zone.
+  coordinates, and zone; `pose_notice` reports missing-bone skips visibly.
 - `src/avatar/vrm_map.py` is the pure-Python intent -> VRM translator.  It
   reads `vrm.json`, clamps semantic values, and emits one absolute pose
   payload: normalized-bone X/Y/Z offsets in radians, lookAt yaw/pitch in
@@ -309,10 +312,12 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
 - `config/avatar_maps/vrm.json` holds the measured intent map and the rest
   pose.  The upper arms use z -65/+65 degrees and the lower arms -8/+8.
   Step 12 signs are measured in `VRM_PHASE1_INVENTORY.md` section 12.
-- `web/vrm/avatar.js` applies the mapped pose on top of the stored rest pose
-  every frame, before `vrm.update(dt)`.  Bone offsets are additive; lookAt and
-  intent-owned expressions are absolute for that frame.  Auto-blink is
-  disabled only while `eye.*.open` intents are present.
+- `web/vrm/avatar.js` applies the mapped pose on top of the loaded model's
+  effective rest pose every frame, before `vrm.update(dt)`.  Bone offsets are
+  additive; lookAt and intent-owned expressions are absolute for that frame.
+  Missing humanoid bones are skipped individually with a visible notice rather
+  than aborting the pose.  Auto-blink is disabled only while `eye.*.open`
+  intents are present.
 - `VrmWidget` and its focus proxy/child widgets are transparent for mouse
   events.  `Pet` therefore owns hover, drag, touch zones, and the resize margin
   over the model, just as it does for Live2D.  The VRM renderer can also follow
@@ -374,8 +379,11 @@ Step 15 user models and hot-swap:
 - `Pet` owns drop events (`setAcceptDrops(True)`; the page and its child widgets
   reject drops), the tray's **Load model...** and **Recent models** actions,
   and hot-swap orchestration.  `VrmRenderer.swap_model()` keeps the old page
-  model visible, clears cached capabilities/actions/hits, and loads the
-  validated copy with its profile and rest pose.  The `model_loaded_callback`
+  model visible, clears every old-model cache (capabilities/actions/hits,
+  active pose/gesture/clip, hand pose, expression overrides, notices and
+  rest state), and loads the validated copy with its profile and rest pose.
+  The page likewise clears all model-bound state and captures the new model's
+  own rest baseline.  The `model_loaded_callback`
   then rebuilds capabilities and
   the BODY prompt via `PetCompanion.reload_body_actions(new_caps)`, resets the
   mood, writes the last model to `avatar.json`, updates recents, and shows the
@@ -398,10 +406,12 @@ Step 15b VRM performance and stability:
 - `setSize` is debounced ~60 ms while the CSS-stretched canvas stays visible.
   `pixel_ratio` and `antialias` are optional `vrm` keys in `avatar.json`
   (default pixel ratio `min(devicePixelRatio, 1.5)`).
-- Loading applies the rest pose to the new model **before** it enters the
-  scene, pre-compiles shaders while the old model is still visible, frames the
-  camera from the posed bounds, then swaps and renders in one synchronous step.
-  The rest pose survives model swaps.  Loader progress (using the source byte
+- Loading captures the new model's rest-pose baseline and applies the
+  configured offsets to it **before** the model enters the scene, pre-compiles
+  shaders while the old model is still visible, frames the camera from the
+  posed bounds, then swaps and renders in one synchronous step.  Captured
+  baselines and notices belong to the replaced model and are cleared on every
+  swap; the configured offsets are re-applied to the new model's own rest.  Loader progress (using the source byte
   size when the file URL reports no content length) is forwarded to the status
   bubble.
 - Large model imports (validate/SHA-1/copy) run on `QThreadPool`; small files
@@ -599,6 +609,35 @@ Step 16i face-safe moods:
   holds those numbers under `face_safe`.  Blink and lip sync are never scaled.
 - `VrmRenderer` re-derives the target every tick (speaking changes the mouth
   budget) and logs one line when a mood is capped.  Live2D is untouched.
+
+Step 19 model-agnostic VRM poses:
+
+- `web/vrm/avatar.js` captures `modelRestPose` from every loaded model's own
+  normalized humanoid bone rotations at load and builds
+  `effectiveRestPose = captured baseline + configured rest_pose offsets`.
+  `applyPoseFrame`, resets, hand poses, intents, gesture timelines and clips
+  all apply relative to that per-model effective rest.  Models are no longer
+  assumed to match MIMI2's humanoid map.
+- A pose, gesture, timeline, hand pose or intent that references a bone absent
+  from the loaded humanoid skips only that bone and emits a visible
+  `pose_notice` event (plus `console.warn`).  Python `body_spec.py`,
+  `vrm_hands.py`, `pose_engine.js` and `vrm_renderer.py` record the same
+  missing-bone skips; renderer logs are rate-limited and page notices are
+  inspectable via `window.vrmPoseNotices()` / `renderer.pose_notices()`.
+  Missing bones never abort the rest of a pose or leave other bones mid-pose.
+- Model swaps clear all state tied to the previous model in both Python
+  (`VrmRenderer.swap_model`) and JS (`clearModelState`: rest baseline/offsets,
+  active pose/clip, hand pose, intents, expressions, notices, silhouette and
+  caches) before the replacement captures its own baseline.
+- Regression models: committed self-authored CC0-1.0 fixtures
+  `tests/fixtures/synthetic_vrm0_sparse.vrm` (VRM 0.0, 17 bones, no
+  upperChest/shoulders/fingers/eyes/jaw/toes) and
+  `tests/fixtures/synthetic_vrm1_reduced.vrm` (VRM 1.0, 50 bones, no
+  eyes/jaw/toes), generated by `tools/make_synthetic_vrm_fixtures.py`.  The
+  full Step 16f numeric suite runs against MIMI2, both synthetic models and the
+  optional local MIMI variant; `tests/test_vrm_model_agnostic_browser.py` and
+  `tests/test_vrm_swap_numeric.py` cover missing-bone notices and mid-gesture
+  swaps.  Details and per-model metrics are in `READMES/step19/REPORT.md`.
 
 ---
 

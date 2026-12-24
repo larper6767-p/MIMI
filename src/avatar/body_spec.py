@@ -12,6 +12,7 @@ kept numerically identical by the golden parity tests.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -48,6 +49,23 @@ _EASE_NAMES = ("linear", "smooth", "ease_in", "ease_out", "step")
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BODY_SPEC_PATH = _PROJECT_ROOT / "config" / "body_spec.json"
 _HAND_SIDES = ("left", "right")
+
+logger = logging.getLogger(__name__)
+
+
+def _emit_missing_bone_notices(
+    messages: list[str], notices: list[str] | None
+) -> None:
+    """Publish model-missing-bone skips without aborting the pose."""
+    if not messages:
+        return
+    if notices is not None:
+        notices.extend(messages)
+        return
+    logger.warning(
+        "[vrm] pose skips humanoid bone(s) missing from this model: %s",
+        "; ".join(messages),
+    )
 
 
 class BodySpecError(ValueError):
@@ -344,8 +362,13 @@ def _hand_bone_degrees(
     side: str,
     hand_library: HandPoseLibrary,
     available: set[str] | None,
+    missing: list[str] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Expand one hand's curls to bone Euler degrees."""
+    """Expand one hand's curls to bone Euler degrees.
+
+    Bones absent from ``available`` are skipped individually and recorded in
+    ``missing`` so the caller can surface a visible notice.
+    """
     out: dict[str, dict[str, float]] = {}
     axis = hand_library.axis
     sign = hand_library.sign
@@ -367,6 +390,11 @@ def _hand_bone_degrees(
         for joint_key, suffix in joints:
             bone = f"{side}{finger}{suffix}"
             if available is not None and bone not in available:
+                if missing is not None:
+                    missing.append(
+                        f"hands.{side}.{finger}: humanoid bone {bone!r} "
+                        "missing from this model; skipped"
+                    )
                 continue
             degrees = curl * float(
                 hand_library.joint_max_deg.get(joint_key, 0.0)
@@ -388,16 +416,20 @@ def pose_to_bone_degrees(
     *,
     hand_library: HandPoseLibrary | None = None,
     available: set[str] | None = None,
+    notices: list[str] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Expand a validated pose to ``{bone: {x, y, z}}`` Euler degrees.
 
     This is the exact numeric contract shared with ``pose_engine.js``: the
-    returned values are offsets relative to the rest pose.
+    returned values are offsets relative to the rest pose.  When ``available``
+    omits a referenced humanoid bone, only that bone is skipped and a visible
+    notice is recorded (``notices``) or logged.
     """
     spec = spec or load_body_spec()
     library = hand_library or load_hand_poses()
     table = _control_table(spec)
     bones: dict[str, dict[str, float]] = {}
+    missing: list[str] = []
     joints = pose.get("joints") or {}
     if isinstance(joints, Mapping):
         for key, raw in joints.items():
@@ -413,6 +445,10 @@ def pose_to_bone_degrees(
                 if not bone or axis not in ("x", "y", "z"):
                     continue
                 if available is not None and bone not in available:
+                    missing.append(
+                        f"joints.{key}: humanoid bone {bone!r} "
+                        "missing from this model; skipped"
+                    )
                     continue
                 amount = value * float(mapping.get("sign", 1.0)) * float(
                     mapping.get("weight", 1.0)
@@ -427,11 +463,12 @@ def pose_to_bone_degrees(
             if not isinstance(curls, Mapping):
                 continue
             for bone, axes in _hand_bone_degrees(
-                curls, side, library, available
+                curls, side, library, available, missing
             ).items():
                 out = bones.setdefault(bone, {"x": 0.0, "y": 0.0, "z": 0.0})
                 for axis in ("x", "y", "z"):
                     out[axis] += math.degrees(axes[axis])
+    _emit_missing_bone_notices(missing, notices)
     return bones
 
 
@@ -459,20 +496,34 @@ def compose_bone_degrees(
     *,
     hand_library: HandPoseLibrary | None = None,
     available: set[str] | None = None,
+    notices: list[str] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Add the rest pose and apply the Step 16e per-arm-joint clamp.
 
     ``rest_pose`` is degree-based here (the renderer converts to radians at the
     wire boundary).  The returned values are absolute local Euler degrees.
+    Bones absent from ``available`` are skipped with a visible notice.
     """
     spec = spec or load_body_spec()
     offsets = pose_to_bone_degrees(
-        pose, spec, hand_library=hand_library, available=available
+        pose,
+        spec,
+        hand_library=hand_library,
+        available=available,
+        notices=notices,
     )
     rest = _rest_axes(rest_pose)
     limits = spec.get("arm_limits") or {}
     out: dict[str, dict[str, float]] = {}
+    missing_rest: list[str] = []
     for bone in set(offsets) | set(rest):
+        if available is not None and bone not in available:
+            if bone in rest:
+                missing_rest.append(
+                    f"rest_pose: humanoid bone {bone!r} "
+                    "missing from this model; skipped"
+                )
+            continue
         axes = {"x": 0.0, "y": 0.0, "z": 0.0}
         for axis in ("x", "y", "z"):
             axes[axis] = float(rest.get(bone, {}).get(axis, 0.0)) + float(
@@ -489,6 +540,7 @@ def compose_bone_degrees(
                 hi = float(limit.get(axis, 180.0))
                 axes[axis] = _clamp(axes[axis], -hi, hi)
         out[bone] = axes
+    _emit_missing_bone_notices(sorted(missing_rest), notices)
     return out
 
 
