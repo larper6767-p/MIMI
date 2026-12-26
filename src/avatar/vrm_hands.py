@@ -10,10 +10,13 @@ Pure: no Qt, no clock, no model.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
+
+from core.notices import RateLimitedWarner
 
 __all__ = [
     "DEFAULT_HAND_POSES_PATH",
@@ -25,6 +28,7 @@ __all__ = [
 ]
 
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
+logger = logging.getLogger(__name__)
 _CHAINS = {
     "Thumb": (
         ("ThumbMetacarpal", "Metacarpal"),
@@ -93,24 +97,33 @@ class HandPoseLibrary:
         return sorted(self.poses)
 
     def bones_for_pose(
-        self, name: str, available: set[str] | None = None
+        self,
+        name: str,
+        available: set[str] | None = None,
+        *,
+        notices: list[str] | None = None,
     ) -> dict[str, dict[str, float]]:
         """Expand a pose into ``{bone: {axis: radians}}``.
 
         ``available`` is the set of normalized humanoid bone names the model
-        has; bones outside it are skipped so a model without fingers simply
-        gets an empty pose.
+        has; bones outside it are skipped individually with a visible notice
+        so a model without fingers can still use every other pose layer.
         """
         curls = self.poses.get(name)
         if curls is None:
             return {}
         out: dict[str, dict[str, float]] = {}
+        missing: list[str] = []
         for side in _SIDES:
             for finger in FINGERS:
                 curl = float(curls.get(finger, 0.0))
                 for joint_key, suffix in _CHAINS[finger]:
                     bone = f"{side}{finger}{suffix}"
                     if available is not None and bone not in available:
+                        missing.append(
+                            f"hands.{side}.{finger}: humanoid bone {bone!r} "
+                            f"missing from this model; skipped ({name})"
+                        )
                         continue
                     max_deg = float(self.joint_max_deg.get(joint_key, 0.0))
                     degrees = curl * max_deg
@@ -122,6 +135,16 @@ class HandPoseLibrary:
                         "y": radians if self.axis == "y" else 0.0,
                         "z": radians if self.axis == "z" else 0.0,
                     }
+        if missing:
+            if notices is not None:
+                notices.extend(missing)
+            else:
+                logger.warning(
+                    "[vrm] hand pose %r skips humanoid bone(s) missing from "
+                    "this model: %s",
+                    name,
+                    "; ".join(missing),
+                )
         return out
 
 
@@ -177,8 +200,12 @@ class HandPoseBlender:
         self.library = library
         self.attack_s = attack_s
         self.release_s = release_s
-        self._target = pose if pose in library.poses else "relaxed"
+        self._default_pose = pose if pose in library.poses else "relaxed"
+        self._target = self._default_pose
         self._current: dict[str, float] = {}
+        self._reported_missing: set[str] = set()
+        self._last_missing: tuple[str, ...] = ()
+        self._missing_warner = RateLimitedWarner("vrm.hand_pose", logger)
         # Start settled so the first frame does not sweep from a fist.
         for finger, curl in library.poses.get(self._target, {}).items():
             self._current[finger] = float(curl)
@@ -191,14 +218,35 @@ class HandPoseBlender:
     def current(self) -> Mapping[str, float]:
         return dict(self._current)
 
+    @property
+    def missing_bones(self) -> tuple[str, ...]:
+        """Missing-bone notices produced by the last update."""
+        return self._last_missing
+
     def set_pose(self, name: str) -> bool:
         if name not in self.library.poses:
             return False
         self._target = name
         return True
 
+    def reset(self, pose: str | None = None) -> None:
+        """Clear blend and notice state for a freshly loaded model."""
+        target = pose if pose in self.library.poses else self._default_pose
+        self._target = target
+        self._current = {
+            finger: float(curl)
+            for finger, curl in self.library.poses.get(target, {}).items()
+        }
+        self._reported_missing.clear()
+        self._last_missing = ()
+        self._missing_warner.reset()
+
     def update(
-        self, dt: float, available: set[str] | None = None
+        self,
+        dt: float,
+        available: set[str] | None = None,
+        *,
+        notices: list[str] | None = None,
     ) -> dict[str, dict[str, float]]:
         """Advance the blend and return the pose in radians per bone."""
         target = self.library.poses.get(self._target, {})
@@ -211,20 +259,29 @@ class HandPoseBlender:
                 self.release_s,
             )
         settled = {k: _clamp(v, 0.0, 1.0) for k, v in self._current.items()}
-        return self._expanded(settled, available)
+        return self._expanded(settled, available, notices)
 
     def _expanded(
-        self, curls: Mapping[str, float], available: set[str] | None
+        self,
+        curls: Mapping[str, float],
+        available: set[str] | None,
+        notices: list[str] | None = None,
     ) -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}
         axis = self.library.axis
         sign = self.library.sign
+        missing: list[str] = []
         for side in _SIDES:
             for finger in FINGERS:
                 curl = float(curls.get(finger, 0.0))
                 for joint_key, suffix in _CHAINS[finger]:
                     bone = f"{side}{finger}{suffix}"
                     if available is not None and bone not in available:
+                        missing.append(
+                            f"hands.{side}.{finger}: humanoid bone {bone!r} "
+                            "missing from this model; skipped "
+                            f"({self._target})"
+                        )
                         continue
                     degrees = curl * float(
                         self.library.joint_max_deg.get(joint_key, 0.0)
@@ -237,6 +294,18 @@ class HandPoseBlender:
                         "y": radians if axis == "y" else 0.0,
                         "z": radians if axis == "z" else 0.0,
                     }
+        self._last_missing = tuple(missing)
+        if notices is not None:
+            notices.extend(missing)
+        fresh = [msg for msg in missing if msg not in self._reported_missing]
+        if fresh:
+            self._reported_missing.update(fresh)
+            self._missing_warner.warn(
+                "[vrm] hand pose %r skips humanoid bone(s) missing from this "
+                "model: %s",
+                self._target,
+                "; ".join(fresh),
+            )
         return out
 
 

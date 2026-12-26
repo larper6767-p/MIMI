@@ -1,11 +1,12 @@
-"""Step 16f numeric checks in real Chromium.
+"""Step 16f/19 numeric checks in real Chromium.
 
 Replaces the broken Step 16e VRMA arm clips with rest-relative body-spec pose
-timelines and measures the real rendered bones on MIMI2 (plus an optional
-second local model).  For every gesture we sample t=0, the first frame, mid,
-the last frame and fade-in/fade-out, verify rest start/end within 1 degree,
-upper-arm T-pose safety, and hand/head/torso clearance.  Also checks finger
-curl sign, pose-layer finger precedence, and the arm joint clamp.
+timelines and measures the real rendered bones on MIMI2, the committed Step 19
+synthetic VRM0 sparse and VRM1 reduced fixtures (plus an optional local second
+real model).  For every gesture we sample t=0, the first frame, mid, the last
+frame and fade-in/fade-out, verify rest start/end within 1 degree, upper-arm
+T-pose safety, and hand/head/torso clearance.  Also checks finger curl sign,
+pose-layer finger precedence, and the arm joint clamp.
 """
 
 from __future__ import annotations
@@ -40,16 +41,24 @@ from avatar.vrm_renderer import (  # noqa: E402
 )
 
 _MIMI2 = ROOT / "characters" / "MIMI2.vrm"
+_SPARSE_VRM0 = ROOT / "tests" / "fixtures" / "synthetic_vrm0_sparse.vrm"
+_REDUCED_VRM1 = ROOT / "tests" / "fixtures" / "synthetic_vrm1_reduced.vrm"
 _INDEX = ROOT / "web" / "vrm" / "index.html"
 _VRM_MAP = ROOT / "config" / "avatar_maps" / "vrm.json"
 
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(
-        not _MIMI2.exists() or not _INDEX.exists() or not _VRM_MAP.exists(),
-        reason="MIMI2.vrm, web/vrm/index.html, or vrm.json missing",
+        not _MIMI2.exists()
+        or not _SPARSE_VRM0.exists()
+        or not _REDUCED_VRM1.exists()
+        or not _INDEX.exists()
+        or not _VRM_MAP.exists(),
+        reason="MIMI2.vrm, synthetic fixtures, web/vrm/index.html, or vrm.json missing",
     ),
 ]
+
+_MODEL_RESULTS: dict[str, list[dict[str, float | str]]] = {}
 
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
 ARM_BONES = (
@@ -61,16 +70,26 @@ MIN_TORSO_CLEARANCE = 0.04
 
 
 def _model_cases() -> list[tuple[str, Path, str]]:
-    """MIMI2 plus a second local model when one is available.
+    """MIMI2, the committed synthetic fixtures, plus a local second model.
 
-    The committed Step 17 Studio screenshots are actually MIMI2 (the Studio
-    hard-codes /characters/MIMI2.vrm), but the next local red/white-outfit
-    model (MIMI, the long red dress variant) is included when present so the
-    same numeric checks also run on a distinct model.  STEP16F_SECOND_MODEL can
-    point at another repo-local VRM, e.g. MIMI4.
+    The Step 19 synthetic fixtures are self-authored CC0-1.0 procedural GLBs:
+    VRM 0.0 sparse (17 bones, no upperChest/shoulders/fingers) and VRM 1.0
+    reduced (50 bones, no eyes/jaw/toes).  When present, the repo-local MIMI
+    red-outfit model is also exercised; STEP16F_SECOND_MODEL can point at
+    another repo-local VRM, e.g. MIMI4.
     """
     cases: list[tuple[str, Path, str]] = [
-        ("MIMI2", _MIMI2, "characters/MIMI2.vrm")
+        ("MIMI2", _MIMI2, "characters/MIMI2.vrm"),
+        (
+            "synthetic_sparse_vrm0",
+            _SPARSE_VRM0,
+            "tests/fixtures/synthetic_vrm0_sparse.vrm",
+        ),
+        (
+            "synthetic_reduced_vrm1",
+            _REDUCED_VRM1,
+            "tests/fixtures/synthetic_vrm1_reduced.vrm",
+        ),
     ]
     candidates: list[Path] = []
     override = os.environ.get("STEP16F_SECOND_MODEL", "").strip()
@@ -325,6 +344,7 @@ def test_pose_gestures_are_rest_safe_and_clear_in_chromium(
                 viewport={"width": 560, "height": 760}
             ).new_page()
             _load(page, base, model_path, model_rel)
+            table_rows: list[dict[str, float | str]] = []
             for gesture in gestures:
                 keys = _expand_timeline(gesture, spec, hand_library)
                 duration = float(keys[-1]["t"])
@@ -448,6 +468,25 @@ def test_pose_gestures_are_rest_safe_and_clear_in_chromium(
                         label, gesture.name, side,
                         "documented raised arm never moved toward T-pose",
                     )
+                row = {
+                    "model": label,
+                    "gesture": gesture.name,
+                    "duration_s": duration,
+                    "rest_err_first_deg": _max_arm_delta(
+                        first["angles"], rest_angles
+                    ),
+                    "rest_err_last_deg": _max_arm_delta(
+                        last["angles"], rest_angles
+                    ),
+                    "min_head_clearance_m": min(
+                        min_head["left"], min_head["right"]
+                    ),
+                    "min_torso_clearance_m": min(
+                        min_torso["left"], min_torso["right"]
+                    ),
+                    "moved_deg": moved,
+                }
+                table_rows.append(row)
                 print(
                     f"[gesture] {label} {gesture.name}: "
                     f"dur={duration:.2f}s "
@@ -458,6 +497,18 @@ def test_pose_gestures_are_rest_safe_and_clear_in_chromium(
                     f"rest_err=({_max_arm_delta(first['angles'], rest_angles):.2f},"
                     f"{_max_arm_delta(last['angles'], rest_angles):.2f})deg "
                     f"moved={moved:.1f}deg"
+                )
+            _MODEL_RESULTS[label] = table_rows
+            print(f"\n| Model | Gesture | Rest err first/last (deg) | "
+                  f"Min head clearance (m) | Min torso clearance (m) | Moved (deg) |")
+            print("|---|---|---|---|---|---|")
+            for row in table_rows:
+                print(
+                    f"| {label} | {row['gesture']} | "
+                    f"{row['rest_err_first_deg']:.2f}/{row['rest_err_last_deg']:.2f} | "
+                    f"{row['min_head_clearance_m']:.3f} | "
+                    f"{row['min_torso_clearance_m']:.3f} | "
+                    f"{row['moved_deg']:.1f} |"
                 )
             browser.close()
     finally:

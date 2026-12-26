@@ -11,7 +11,8 @@ Python -> JS commands:
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
-    clip_finished, pose_started, pose_stopped, view_state, silhouette_mask
+    clip_finished, pose_started, pose_stopped, pose_notice, view_state,
+    silhouette_mask
 """
 
 from __future__ import annotations
@@ -129,6 +130,12 @@ def _mapping(value: Any) -> dict[str, Any]:
             raise ValueError("object keys must be strings")
         out[key] = item
     return out
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("must be a list of strings")
+    return [_string(item) for item in value]
 
 
 def _number_map(value: Any) -> dict[str, float]:
@@ -407,6 +414,15 @@ _EVENT_SCHEMA: dict[
     "pose_stopped": (
         {},
         {},
+    ),
+    # Step 19: a pose/gesture referenced humanoid bones absent from this model;
+    # only those bones were skipped, the rest of the pose still applies.
+    "pose_notice": (
+        {"message": _string},
+        {
+            "name": _free_string,
+            "missing_bones": _string_list,
+        },
     ),
     "view_state": (
         {"yaw": _number, "pitch": _number, "zoom": _number},

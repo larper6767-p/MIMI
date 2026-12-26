@@ -15,6 +15,9 @@
 *.js text eol=crlf
 *.html text eol=crlf
 *.vrm filter=lfs diff=lfs merge=lfs -text
+# Step 19 synthetic VRM fixtures are tiny self-authored test data (CC0-1.0);
+# keep them as regular bytes so tests never depend on Git LFS availability.
+tests/fixtures/*.vrm -filter -diff -merge -text
 # The historical changelog contains a legacy UTF-16 fragment (NUL bytes).
 # Mark it binary so a small edit does not renormalize the whole file.
 READMES/CHANGELOG.md -text whitespace=cr-at-eol

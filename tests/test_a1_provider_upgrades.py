@@ -412,7 +412,11 @@ def test_config_gemini_missing_key_logs_and_falls_back_to_ollama(
         )
 
 
-def test_config_unknown_provider_falls_back_to_gemini(tmp_path):
+def test_config_unknown_provider_falls_back_to_gemini(monkeypatch, tmp_path):
+    # Unknown providers normalize to the Gemini primary; the missing-key
+    # Ollama fallback is a separate runtime step.  Pin a fake key so the test
+    # does not depend on whether a developer .env or CI provides one.
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test-fake-123456789")
     with _real_module("core.config") as config_mod:
         cfg = config_mod.Config(
             config_dir=_write_personality(

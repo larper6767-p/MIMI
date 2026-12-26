@@ -213,6 +213,23 @@ def test_swap_rebuilds_body_actions_and_moods(
     assert avatar["renderer"] == "vrm"
     assert Path(avatar["model"]).name == "initial.vrm"
 
+    # Step 19: dirty all model-bound renderer state; swap_model must clear it
+    # before issuing load_model for the replacement.
+    renderer._active_pose_name = "wave"
+    renderer._body_gesture_name = "cheer"
+    renderer._body_gesture_ends_at = 123.0
+    renderer._talking_pose_name = "nod"
+    renderer._talking_pose_ends_at = 124.0
+    renderer._talking_clip_active = True
+    renderer._idle_clip_active = True
+    renderer._motion_playing = True
+    renderer._active_motion = "wave"
+    assert renderer._hand_blender is not None
+    assert renderer._hand_blender.set_pose("fist")
+    renderer._pose_notices.append(
+        {"name": "wave", "message": "old model notice", "missing_bones": ["upperChest"]}
+    )
+
     second_model = tmp_path / "second.vrm"
     second_model.write_bytes(b"glTF")
     profile_path = tmp_path / "second.profile.json"
@@ -221,6 +238,22 @@ def test_swap_rebuilds_body_actions_and_moods(
         profile_path=profile_path,
         profile={"version": 1, "sha1": "x" * 40},
     )
+    assert renderer._loaded_caps is None
+    assert renderer._humanoid_bones == set()
+    assert renderer._expressions == []
+    assert renderer._expression_conflicts == {}
+    assert renderer._active_pose_name == ""
+    assert renderer._body_gesture_name == ""
+    assert renderer._body_gesture_ends_at is None
+    assert renderer._talking_pose_name == ""
+    assert renderer._talking_pose_ends_at is None
+    assert renderer._talking_clip_active is False
+    assert renderer._idle_clip_active is False
+    assert renderer._motion_playing is False
+    assert renderer._active_motion == ""
+    assert renderer._hand_pose_frame == {}
+    assert renderer._hand_blender.target == "relaxed"
+    assert renderer.pose_notices() == []
     names = [call[0] for call in widget.calls]
     # The old model stays visible until the page has the new one ready; the
     # renderer must not dispose it before issuing load_model.

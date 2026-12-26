@@ -37,8 +37,19 @@ let lastRenderAt = 0;
 let frames = 0;
 let lastInfoAt = performance.now();
 let lastFrameAt = performance.now();
+// Step 19: the configured rest_pose is an additive offset on top of the
+// baseline captured from each loaded model's normalized humanoid bones.
+// modelRestPose is that per-model baseline, effectiveRestPose is their sum,
+// and every pose/gesture/hand layer is applied relative to it.
 let restPose = {};
+let modelRestPose = {};
+let effectiveRestPose = {};
+let modelRestInfo = { bones: 0, url: '' };
 let intentPose = emptyIntentPose();
+let preparingModel = false;
+let poseNotices = [];
+let lastHandMissingKey = '';
+let lastIntentMissingKey = '';
 let activeIntentExpressions = new Set();
 let autoBlinkEnabled = true;
 let calibrationState = null;
@@ -95,6 +106,7 @@ const handPoseManaged = new Set();
 // share the same numeric pose definition.
 let poseLayer = null;
 let poseManaged = new Set();
+let poseRuntimeMissing = new Set();
 let poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
 let poseWeight = 0;
 let poseLastDegrees = null;
@@ -238,6 +250,51 @@ function sendEvent(type, payload = {}) {
 function reportError(message, detail = '') {
   console.error('[vrm]', message, detail);
   sendEvent('error', { message: String(message), detail: String(detail) });
+}
+
+// Step 19: skipping a bone absent from the loaded humanoid is expected for
+// sparse rigs, but never silent.  Each skip is visible in the console, in a
+// protocol pose_notice event and in window.vrmPoseNotices().  The caller
+// deduplicates across keys/frames; one notice may list several bones.
+function noteMissingBones(context, bones, options = {}) {
+  const unique = [...new Set(
+    (Array.isArray(bones) ? bones : [bones]).filter(Boolean).map(String),
+  )].sort();
+  if (!unique.length) return null;
+  const target = options.name ? ` (${options.name})` : '';
+  const message = [
+    `${context}${target}: skipping humanoid bone(s) not present in this model:`,
+    unique.join(', '),
+  ].join(' ');
+  console.warn('[vrm]', message);
+  const notice = {
+    context: String(context || 'pose'),
+    name: String(options.name || ''),
+    missing_bones: unique,
+    message,
+    at: Date.now(),
+  };
+  poseNotices.push(notice);
+  if (poseNotices.length > 100) poseNotices.shift();
+  sendEvent('pose_notice', {
+    message,
+    name: notice.name || notice.context,
+    missing_bones: unique,
+  });
+  return notice;
+}
+
+function clearPoseNotices() {
+  poseNotices = [];
+  lastHandMissingKey = '';
+  lastIntentMissingKey = '';
+}
+
+function noteRuntimeMissingOnce(context, boneName, name = '') {
+  const key = `${context}:${name}:${boneName}`;
+  if (poseRuntimeMissing.has(key)) return;
+  poseRuntimeMissing.add(key);
+  noteMissingBones(context, [boneName], { name });
 }
 
 function flushPendingEvents() {
@@ -1403,10 +1460,16 @@ function applyAutoBlink(enabled) {
 
 function setIntentPose(pose) {
   const next = emptyIntentPose();
+  const missing = [];
   if (pose && typeof pose === 'object') {
     if (pose.bones && typeof pose.bones === 'object') {
       for (const [bone, axes] of Object.entries(pose.bones)) {
         if (!axes || typeof axes !== 'object') continue;
+        if (vrm && vrm.humanoid
+            && !vrm.humanoid.getNormalizedBoneNode(bone)) {
+          missing.push(bone);
+          continue;
+        }
         const copy = {};
         for (const axis of ['x', 'y', 'z']) {
           const value = Number(axes[axis]);
@@ -1434,6 +1497,16 @@ function setIntentPose(pose) {
     }
   }
 
+  if (missing.length) {
+    const key = missing.slice().sort().join(',');
+    if (key !== lastIntentMissingKey) {
+      noteMissingBones('intent pose', missing, { name: 'intents' });
+      lastIntentMissingKey = key;
+    }
+  } else {
+    lastIntentMissingKey = '';
+  }
+
   const manager = vrm && vrm.expressionManager;
   const nextNames = new Set(Object.keys(next.expressions));
   if (manager) {
@@ -1446,15 +1519,15 @@ function setIntentPose(pose) {
   applyAutoBlink(next.auto_blink);
 }
 
-function disposeModel() {
+// Step 19: every piece of state tied to the loaded rig/pose is cleared here.
+// Model swaps call this before capturing the replacement model's normalized
+// rest baseline, so no active gesture/hand/clip/expression/rest state from the
+// old model can leak into new load or leave the old bones mid-pose.
+function clearModelState() {
   resetSilhouette();
-  expressionConflictCache = {};
-  if (!vrm) return;
   pendingProbe = null;
   if (probeTimer) clearTimeout(probeTimer);
   probeTimer = 0;
-  intentPose = emptyIntentPose();
-  activeIntentExpressions = new Set();
   if (clipFadeTimer) {
     clearTimeout(clipFadeTimer);
     clipFadeTimer = 0;
@@ -1462,24 +1535,66 @@ function disposeModel() {
   if (animationMixer) {
     animationMixer.removeEventListener('finished', onClipFinished);
     animationMixer.stopAllAction();
-    animationMixer.uncacheRoot(vrm.scene);
+    if (vrm && vrm.scene) animationMixer.uncacheRoot(vrm.scene);
     animationMixer = null;
   }
   activeClipAction = null;
   activeClipName = '';
+  activeClipTrackNodes = null;
+
+  if (poseLayer) sendEvent('pose_stopped', {});
+  poseLayer = null;
+  poseManaged = new Set();
+  poseRuntimeMissing = new Set();
+  poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
+  poseWeight = 0;
+  poseLastDegrees = null;
+
+  handPoseTarget = {};
+  handPoseManaged.clear();
+
+  intentPose = emptyIntentPose();
+  activeIntentExpressions = new Set();
+  expressionConflictCache = {};
+  expressionOverridePolicy = { normalized: 0, expressions: [] };
+  autoBlinkEnabled = true;
+  window.vrmAutoBlinkEnabled = autoBlinkEnabled;
+  if (vrm) applyAutoBlink(true);
+
   calibrationState = null;
   lastHit = null;
-  modelBoundsCache = new THREE.Box3();
   window.vrmLastHit = null;
-  applyAutoBlink(true);
-  scene.remove(vrm.scene);
-  try {
-    VRMUtils.deepDispose(vrm.scene);
-  } catch (err) {
-    console.warn('[vrm] deepDispose failed', err);
+  modelBoundsCache = new THREE.Box3();
+
+  // Rest baselines and configured offsets belong to the replaced model too:
+  // the next load captures its own baseline before applying its own config.
+  restPose = {};
+  modelRestPose = {};
+  effectiveRestPose = {};
+  modelRestInfo = { bones: 0, url: '' };
+  clearPoseNotices();
+  window.vrmSwapSnapshot = null;
+}
+
+function removeCurrentScene() {
+  const old = vrm;
+  if (old && old.scene) {
+    scene.remove(old.scene);
+    try {
+      VRMUtils.deepDispose(old.scene);
+    } catch (err) {
+      console.warn('[vrm] deepDispose failed', err);
+    }
   }
   vrm = null;
   modelUrl = null;
+  window.vrm = null;
+}
+
+function disposeModel() {
+  preparingModel = false;
+  clearModelState();
+  removeCurrentScene();
 }
 
 function resolveModelUrl(path) {
@@ -1529,12 +1644,24 @@ function loadModel(command) {
         object.frustumCulled = false;
       });
 
-      // Apply the configured rest pose BEFORE the model ever enters the scene,
-      // so the first rendered frame can never be a T-pose.
-      if (command.rest_pose && typeof command.rest_pose === 'object') {
-        restPose = normalizeRestPose(command.rest_pose);
-      }
-      applyRestPoseToModel(loaded, restPose);
+      // Step 19: freeze the old model while the replacement is prepared and
+      // clear every model-bound state field before capturing this model's own
+      // normalized-bone rest baseline.  Configured rest_pose offsets are then
+      // layered as deltas on that baseline before the new model is compiled,
+      // so its first rendered frame is already at its own rest pose.
+      preparingModel = true;
+      clearModelState();
+      const capturedRest = captureModelRestPose(loaded);
+      modelRestPose = capturedRest;
+      restPose = command.rest_pose && typeof command.rest_pose === 'object'
+        ? normalizeRestPose(command.rest_pose)
+        : {};
+      modelRestInfo = {
+        bones: Object.keys(capturedRest).length,
+        url: nextUrl,
+      };
+      rebuildEffectiveRestPose(loaded);
+      applyEffectiveRestPoseToModel(loaded);
       if (loaded.humanoid && typeof loaded.humanoid.update === 'function') {
         loaded.humanoid.update();
       }
@@ -1546,6 +1673,13 @@ function loadModel(command) {
       const framing = computeFraming(loaded, saved, preciseBox);
       if (!framing) {
         loadingModel = false;
+        disposeModel();
+        try {
+          VRMUtils.deepDispose(loaded.scene);
+        } catch (err) {
+          console.warn('[vrm] failed-model deepDispose failed', err);
+        }
+        reportError('The loaded model has no visible bounds.', nextUrl);
         return;
       }
       const preparedAt = performance.now();
@@ -1562,11 +1696,19 @@ function loadModel(command) {
       } catch (err) {
         console.warn('[vrm] shader pre-compile failed', err);
       }
-      if (generation !== loadGeneration) return;
+      if (generation !== loadGeneration) {
+        try {
+          VRMUtils.deepDispose(loaded.scene);
+        } catch (err) {
+          console.warn('[vrm] stale-model deepDispose failed', err);
+        }
+        return;
+      }
 
-      disposeModel();
+      removeCurrentScene();
       vrm = loaded;
       modelUrl = nextUrl;
+      preparingModel = false;
       window.vrm = vrm;  // Expose for Playwright tests
       calibrationState = framing.calibration;
       baseDistance = framing.distance;
@@ -1623,6 +1765,11 @@ function loadModel(command) {
     (error) => {
       if (generation !== loadGeneration) return;
       loadingModel = false;
+      if (preparingModel) {
+        // A previous candidate cleared the old model's state while compiling;
+        // remove the frozen scene instead of resuming it with stale globals.
+        disposeModel();
+      }
       reportError(
         'Could not load the VRM file.',
         error && error.message ? error.message : String(error),
@@ -1646,36 +1793,160 @@ function normalizeRestPose(bones) {
   return out;
 }
 
-function applyRestPoseToModel(model, pose) {
-  if (!model || !model.humanoid) return 0;
-  let applied = 0;
-  for (const [boneName, stored] of Object.entries(pose || {})) {
+function captureModelRestPose(model) {
+  const captured = {};
+  if (!model || !model.humanoid) return captured;
+  const humanBones = model.humanoid.humanBones || {};
+  for (const boneName of Object.keys(humanBones)) {
     try {
       const node = model.humanoid.getNormalizedBoneNode(boneName);
       if (!node) {
-        console.debug('[vrm] rest_pose: normalized bone not found:', boneName);
+        console.warn('[vrm] rest capture: normalized bone missing:', boneName);
         continue;
       }
+      const x = Number(node.rotation.x);
+      const y = Number(node.rotation.y);
+      const z = Number(node.rotation.z);
+      captured[boneName] = {
+        x: Number.isFinite(x) ? x : 0,
+        y: Number.isFinite(y) ? y : 0,
+        z: Number.isFinite(z) ? z : 0,
+      };
+    } catch (err) {
+      console.warn('[vrm] rest capture bone error:', boneName, err);
+    }
+  }
+  return captured;
+}
+
+function composeEffectiveRestPose(model, baseline, configured) {
+  const effective = {};
+  const missing = [];
+  const names = new Set([
+    ...Object.keys(baseline || {}),
+    ...Object.keys(configured || {}),
+  ]);
+  for (const boneName of names) {
+    let node = null;
+    try {
+      node = model && model.humanoid
+        ? model.humanoid.getNormalizedBoneNode(boneName)
+        : null;
+    } catch (err) {
+      console.warn('[vrm] rest pose bone error:', boneName, err);
+    }
+    const isConfigured = Object.prototype.hasOwnProperty.call(
+      configured || {}, boneName,
+    );
+    if (!node) {
+      if (isConfigured) missing.push(boneName);
+      continue;
+    }
+    const base = (baseline && baseline[boneName]) || {};
+    const delta = (configured && configured[boneName]) || {};
+    const baseX = Number(base.x), baseY = Number(base.y), baseZ = Number(base.z);
+    const offX = Number(delta.x), offY = Number(delta.y), offZ = Number(delta.z);
+    effective[boneName] = {
+      x: (Number.isFinite(baseX) ? baseX : 0) + (Number.isFinite(offX) ? offX : 0),
+      y: (Number.isFinite(baseY) ? baseY : 0) + (Number.isFinite(offY) ? offY : 0),
+      z: (Number.isFinite(baseZ) ? baseZ : 0) + (Number.isFinite(offZ) ? offZ : 0),
+    };
+  }
+  return { effective, missing };
+}
+
+function rebuildEffectiveRestPose(model) {
+  const composed = composeEffectiveRestPose(
+    model, modelRestPose, restPose,
+  );
+  effectiveRestPose = composed.effective;
+  if (composed.missing.length) {
+    noteMissingBones('rest pose', composed.missing, { name: 'rest_pose' });
+  }
+  return composed;
+}
+
+function applyEffectiveRestPoseToModel(model) {
+  if (!model || !model.humanoid) return 0;
+  let applied = 0;
+  for (const [boneName, stored] of Object.entries(effectiveRestPose)) {
+    try {
+      const node = model.humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
       node.rotation.x = stored.x;
       node.rotation.y = stored.y;
       node.rotation.z = stored.z;
       node.rotation.order = 'XYZ';
       applied += 1;
     } catch (err) {
-      console.warn('[vrm] rest_pose bone error:', boneName, err);
+      console.warn('[vrm] rest pose bone error:', boneName, err);
     }
   }
   return applied;
 }
 
+function cloneRestPoseMap(source) {
+  const out = {};
+  for (const [bone, axes] of Object.entries(source || {})) {
+    out[bone] = {
+      x: Number(axes && axes.x) || 0,
+      y: Number(axes && axes.y) || 0,
+      z: Number(axes && axes.z) || 0,
+    };
+  }
+  return out;
+}
+
 function applyRestPose(bones) {
   if (!vrm || !vrm.humanoid) return;
-  // The configured rest pose survives model swaps: it is a property of the
-  // character rig, not of the file currently loaded.
   restPose = normalizeRestPose(bones);
-  const applied = applyRestPoseToModel(vrm, restPose);
-  console.log('[vrm] rest pose stored:', applied, 'bones');
+  rebuildEffectiveRestPose(vrm);
+  const applied = applyEffectiveRestPoseToModel(vrm);
+  if (typeof vrm.humanoid.update === 'function') vrm.humanoid.update();
+  console.log(
+    '[vrm] rest pose applied:',
+    applied,
+    'effective bones; configured offsets:',
+    Object.keys(restPose).length,
+  );
 }
+
+// Inspection hooks for model-agnostic tests and diagnostics.
+window.vrmRestPoseState = () => ({
+  model_bones: Object.keys(modelRestPose).length,
+  configured_bones: Object.keys(restPose).length,
+  effective_bones: Object.keys(effectiveRestPose).length,
+  model_url: modelRestInfo.url || '',
+  captured: cloneRestPoseMap(modelRestPose),
+  configured: cloneRestPoseMap(restPose),
+  effective: cloneRestPoseMap(effectiveRestPose),
+});
+window.vrmPoseNotices = () => poseNotices.map((notice) => ({
+  ...notice,
+  missing_bones: [...notice.missing_bones],
+}));
+window.vrmModelState = () => ({
+  generation: loadGeneration,
+  loading: loadingModel,
+  preparing: preparingModel,
+  model_url: modelUrl || '',
+  rest_baseline_bones: Object.keys(modelRestPose).length,
+  rest_configured_bones: Object.keys(restPose).length,
+  rest_effective_bones: Object.keys(effectiveRestPose).length,
+  intent_bones: Object.keys(intentPose.bones),
+  pose_active: Boolean(poseLayer),
+  pose_name: poseLayer ? poseLayer.name : '',
+  pose_weight: poseWeight,
+  pose_managed_bones: [...poseManaged],
+  hand_pose_bones: Object.keys(handPoseTarget),
+  hand_managed_bones: [...handPoseManaged],
+  active_clip: activeClipName,
+  expression_overrides: {
+    normalized: expressionOverridePolicy.normalized,
+    expressions: [...expressionOverridePolicy.expressions],
+  },
+  auto_blink: autoBlinkEnabled,
+});
 
 // Step 16i: expression conflicts.  VRoid presets are combined morphs (for
 // example Fcl_ALL_Joy contains eye-close and mouth-open shapes), so comparing
@@ -1827,7 +2098,7 @@ function applyLookAtAndExpressions(clearMissing = true) {
 }
 
 function restAxesFor(boneName) {
-  return restPose[boneName] || { x: 0, y: 0, z: 0 };
+  return effectiveRestPose[boneName] || { x: 0, y: 0, z: 0 };
 }
 
 // Reset every bone the rest pose or the intent layer drives.  The clip mixer
@@ -1839,7 +2110,7 @@ function restAxesFor(boneName) {
 function resetIntentBonesToRest() {
   if (!vrm || !vrm.humanoid) return;
   const names = new Set([
-    ...Object.keys(restPose),
+    ...Object.keys(effectiveRestPose),
     ...Object.keys(intentPose.bones),
     ...handPoseManaged,
     ...poseManaged,
@@ -1866,12 +2137,15 @@ function applyIntentAdditive() {
   for (const [boneName, offset] of Object.entries(intentPose.bones)) {
     try {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
-      if (!node) continue;
+      if (!node) {
+        noteRuntimeMissingOnce('intent pose', boneName, 'intents');
+        continue;
+      }
       intentEuler.set(offset.x || 0, offset.y || 0, offset.z || 0, 'XYZ');
       intentQuat.setFromEuler(intentEuler);
       node.quaternion.multiply(intentQuat);
     } catch (err) {
-      // silent; already warned on first apply
+      console.warn('[vrm] intent pose bone error:', boneName, err);
     }
   }
   applyLookAtAndExpressions(false);
@@ -1882,9 +2156,25 @@ function applyIntentAdditive() {
 // any bone the active clip animates so clip and pose never fight.
 function setHandPose(handPose) {
   handPoseTarget = {};
-  if (!handPose || typeof handPose !== 'object') return;
+  if (!handPose || typeof handPose !== 'object') {
+    lastHandMissingKey = '';
+    return;
+  }
+  const missing = [];
   for (const [bone, axes] of Object.entries(handPose)) {
     if (!axes || typeof axes !== 'object') continue;
+    if (vrm && vrm.humanoid) {
+      let node = null;
+      try {
+        node = vrm.humanoid.getNormalizedBoneNode(bone);
+      } catch (err) {
+        console.warn('[vrm] hand pose lookup error:', bone, err);
+      }
+      if (!node) {
+        missing.push(bone);
+        continue;
+      }
+    }
     const copy = {};
     for (const axis of ['x', 'y', 'z']) {
       const value = Number(axes[axis]);
@@ -1892,6 +2182,15 @@ function setHandPose(handPose) {
     }
     handPoseTarget[bone] = copy;
     handPoseManaged.add(bone);
+  }
+  if (missing.length) {
+    const key = missing.slice().sort().join(',');
+    if (key !== lastHandMissingKey) {
+      noteMissingBones('hand pose', missing, { name: 'hand_pose' });
+      lastHandMissingKey = key;
+    }
+  } else {
+    lastHandMissingKey = '';
   }
 }
 
@@ -1901,7 +2200,10 @@ function applyHandPose() {
   for (const [boneName, offset] of entries) {
     try {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
-      if (!node) continue;
+      if (!node) {
+        noteRuntimeMissingOnce('hand pose', boneName, 'hand_pose');
+        continue;
+      }
       if (activeClipTrackNodes && activeClipTrackNodes.has(node.name)) continue;
       let blend = 1;
       if (poseManaged.has(boneName)) {
@@ -1917,7 +2219,7 @@ function applyHandPose() {
       intentQuat.setFromEuler(intentEuler);
       node.quaternion.multiply(intentQuat);
     } catch (err) {
-      // silent; already warned on first apply
+      console.warn('[vrm] hand pose bone error:', boneName, err);
     }
   }
 }
@@ -1971,6 +2273,30 @@ function normalizePoseKeys(keys) {
   }
   out.sort((a, b) => a.t - b.t);
   return out;
+}
+
+function filterPoseKeysForModel(keys) {
+  if (!vrm || !vrm.humanoid) return { keys, missing: [] };
+  const missing = new Set();
+  const filtered = [];
+  for (const key of keys) {
+    const bones = {};
+    for (const [boneName, axes] of Object.entries(key.bones || {})) {
+      let node = null;
+      try {
+        node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      } catch (err) {
+        console.warn('[vrm] pose timeline lookup error:', boneName, err);
+      }
+      if (!node) {
+        missing.add(boneName);
+        continue;
+      }
+      bones[boneName] = axes;
+    }
+    filtered.push({ ...key, bones });
+  }
+  return { keys: filtered, missing: [...missing] };
 }
 
 function samplePoseKeys(keys, t) {
@@ -2030,17 +2356,25 @@ function samplePoseKeys(keys, t) {
 }
 
 function playPoseTimeline(command) {
-  const keys = normalizePoseKeys(command.keys);
-  if (!keys.length) {
+  const normalizedKeys = normalizePoseKeys(command.keys);
+  if (!normalizedKeys.length) {
     stopPose(true);
     return;
+  }
+  const poseName = String(command.name || '');
+  const filtered = filterPoseKeysForModel(normalizedKeys);
+  const keys = filtered.keys;
+  if (filtered.missing.length) {
+    noteMissingBones('pose timeline', filtered.missing, {
+      name: poseName || 'pose',
+    });
   }
   const loopsRaw = Number(command.loops ?? 1);
   const loops = Number.isFinite(loopsRaw) && loopsRaw > 0 ? loopsRaw : 1;
   const fadeInMs = Math.max(0, Number(command.fade_in_ms ?? 250));
   const fadeOutMs = Math.max(0, Number(command.fade_out_ms ?? 250));
   poseLayer = {
-    name: String(command.name || ''),
+    name: poseName,
     keys,
     duration: keys[keys.length - 1].t,
     elapsed: 0,
@@ -2149,19 +2483,23 @@ function updatePoseLayer(dt) {
 
 function applyPoseLayer(dt) {
   if (!vrm || !vrm.humanoid || !poseLayer) return;
+  const layer = poseLayer;
   updatePoseLayer(dt);
   if (!poseLayer || poseWeight <= 0) return;
   for (const [boneName, degrees] of Object.entries(poseCurrent.bones)) {
     try {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
-      if (!node) continue;
+      if (!node) {
+        noteRuntimeMissingOnce('pose timeline', boneName, layer.name || 'pose');
+        continue;
+      }
       const scale = poseWeight * Math.PI / 180;
       node.rotation.x += Number(degrees.x || 0) * scale;
       node.rotation.y += Number(degrees.y || 0) * scale;
       node.rotation.z += Number(degrees.z || 0) * scale;
       node.rotation.order = 'XYZ';
     } catch (err) {
-      // silent; a missing bone is already reported by the spec tests
+      console.warn('[vrm] pose timeline bone error:', boneName, err);
     }
   }
 }
@@ -2199,7 +2537,7 @@ function applyPoseFrame(dt) {
   if (!vrm || !vrm.humanoid) return;
 
   const names = new Set([
-    ...Object.keys(restPose),
+    ...Object.keys(effectiveRestPose),
     ...Object.keys(intentPose.bones),
     ...handPoseManaged,
     ...poseManaged,
@@ -2208,14 +2546,14 @@ function applyPoseFrame(dt) {
     try {
       const node = vrm.humanoid.getNormalizedBoneNode(boneName);
       if (!node) continue;
-      const rest = restPose[boneName] || { x: 0, y: 0, z: 0 };
+      const rest = effectiveRestPose[boneName] || { x: 0, y: 0, z: 0 };
       const offset = intentPose.bones[boneName] || { x: 0, y: 0, z: 0 };
       node.rotation.x = (rest.x || 0) + (offset.x || 0);
       node.rotation.y = (rest.y || 0) + (offset.y || 0);
       node.rotation.z = (rest.z || 0) + (offset.z || 0);
       node.rotation.order = 'XYZ';
     } catch (err) {
-      // silent; already warned on first apply
+      console.warn('[vrm] pose frame bone error:', boneName, err);
     }
   }
   applyHandPose();
@@ -2347,6 +2685,7 @@ async function playClip(command) {
   const name = String(command.name || '');
   const loops = Math.max(0, Math.floor(Number(command.loops ?? 1)));
   const url = resolveModelUrl(command.url || '');
+  const requestedVrm = vrm;
   if (!name || !url || !vrm) {
     console.debug('[vrm] clip not started (missing name/url/model)', name);
     return;
@@ -2366,19 +2705,20 @@ async function playClip(command) {
       return;
     }
   }
-  if (!vrm) return;
+  if (!vrm || vrm !== requestedVrm) {
+    console.warn('[vrm] clip skipped: model changed while loading', name);
+    return;
+  }
 
-  const missing = [];
+  const missing = new Set();
   for (const bone of animation.humanoidTracks.rotation.keys()) {
-    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.push(bone);
+    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.add(bone);
   }
   for (const bone of animation.humanoidTracks.translation.keys()) {
-    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.push(bone);
+    if (!vrm.humanoid.getNormalizedBoneNode(bone)) missing.add(bone);
   }
-  if (missing.length) {
-    console.debug(
-      '[vrm] clip', name, 'skips missing humanoid bones:', missing.join(', ')
-    );
+  if (missing.size) {
+    noteMissingBones('clip', [...missing], { name });
   }
 
   const clip = createVRMAnimationClip(animation, vrm);
@@ -2596,21 +2936,32 @@ function animate(now) {
   lastFrameAt = now;
   stepViewTween(now);
   const poseStart = perfEnabled ? performance.now() : 0;
-  if (activeClipAction) applyAnimatedFrame(dt);
-  else applyPoseFrame(dt);
-  clampHeadRelativeToChest();
-  clampArmJoints();
-  const poseEnd = perfEnabled ? performance.now() : 0;
-  if (vrm) vrm.update(dt);
-  const updateEnd = perfEnabled ? performance.now() : 0;
-  renderer.render(scene, camera);
-  const renderEnd = perfEnabled ? performance.now() : 0;
-  if (vrm) captureSilhouette(now);
+  let updateEnd = poseStart;
+  let renderEnd = poseStart;
+  if (!preparingModel) {
+    if (activeClipAction) applyAnimatedFrame(dt);
+    else applyPoseFrame(dt);
+    clampHeadRelativeToChest();
+    clampArmJoints();
+    const poseEnd = perfEnabled ? performance.now() : 0;
+    if (vrm) vrm.update(dt);
+    updateEnd = perfEnabled ? performance.now() : poseEnd;
+    renderer.render(scene, camera);
+    renderEnd = perfEnabled ? performance.now() : updateEnd;
+    if (vrm) captureSilhouette(now);
+    if (perfEnabled) {
+      perfWindow.applyMs += poseEnd - poseStart;
+      perfWindow.updateMs += updateEnd - poseEnd;
+      perfWindow.renderMs += renderEnd - updateEnd;
+    }
+  } else {
+    // Hold the old scene still while the replacement model's shaders compile;
+    // its state was cleared before its rest baseline was captured.
+    renderer.render(scene, camera);
+    renderEnd = perfEnabled ? performance.now() : poseStart;
+  }
   if (perfEnabled) {
     perfWindow.frames += 1;
-    perfWindow.applyMs += poseEnd - poseStart;
-    perfWindow.updateMs += updateEnd - poseEnd;
-    perfWindow.renderMs += renderEnd - updateEnd;
   }
 
   frames += 1;

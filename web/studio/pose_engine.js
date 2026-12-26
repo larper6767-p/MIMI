@@ -309,7 +309,21 @@ export function validatePose(pose, spec, options = {}) {
   return { pose: clean, warnings };
 }
 
-function handBoneDegrees(curls, side, handLibrary, available) {
+function emitMissingBoneNotices(missing, notices) {
+  if (!missing.length) return;
+  if (Array.isArray(notices)) {
+    notices.push(...missing);
+    return;
+  }
+  if (typeof console !== 'undefined' && console.warn) {
+    console.warn(
+      '[pose] skips humanoid bone(s) missing from this model: ' +
+        missing.join('; '),
+    );
+  }
+}
+
+function handBoneDegrees(curls, side, handLibrary, available, missing) {
   const out = {};
   const axis = handLibrary.axis || 'z';
   const sign = Number(handLibrary.sign ?? 1);
@@ -317,7 +331,15 @@ function handBoneDegrees(curls, side, handLibrary, available) {
     const curl = Number(curls[finger] || 0);
     for (const [jointKey, suffix] of joints) {
       const bone = `${side}${finger}${suffix}`;
-      if (available && !available.has(bone)) continue;
+      if (available && !available.has(bone)) {
+        if (Array.isArray(missing)) {
+          missing.push(
+            `hands.${side}.${finger}: humanoid bone '${bone}' ` +
+              'missing from this model; skipped',
+          );
+        }
+        continue;
+      }
       const degrees = curl * Number((handLibrary.joint_max_deg || {})[jointKey] || 0);
       if (degrees === 0) continue;
       const radians = (sign * degrees * Math.PI) / 180;
@@ -334,6 +356,8 @@ function handBoneDegrees(curls, side, handLibrary, available) {
 export function poseToBoneDegrees(pose, spec, options = {}) {
   const handLibrary = options.handLibrary;
   const available = options.available || null;
+  const notices = Array.isArray(options.notices) ? options.notices : null;
+  const missing = [];
   const table = controlTable(spec);
   const bones = {};
   const joints = pose.joints || {};
@@ -346,7 +370,13 @@ export function poseToBoneDegrees(pose, spec, options = {}) {
       const bone = String(mapping.bone || '');
       const axis = String(mapping.axis || 'x');
       if (!bone || !['x', 'y', 'z'].includes(axis)) continue;
-      if (available && !available.has(bone)) continue;
+      if (available && !available.has(bone)) {
+        missing.push(
+          `joints.${key}: humanoid bone '${bone}' ` +
+            'missing from this model; skipped',
+        );
+        continue;
+      }
       const amount =
         value * Number(mapping.sign ?? 1) * Number(mapping.weight ?? 1);
       const axes = bones[bone] || (bones[bone] = { x: 0, y: 0, z: 0 });
@@ -358,7 +388,7 @@ export function poseToBoneDegrees(pose, spec, options = {}) {
     const curls = hands[side];
     if (!curls || typeof curls !== 'object') continue;
     for (const [bone, axes] of Object.entries(
-      handBoneDegrees(curls, side, handLibrary, available),
+      handBoneDegrees(curls, side, handLibrary, available, missing),
     )) {
       const out = bones[bone] || (bones[bone] = { x: 0, y: 0, z: 0 });
       out.x += (axes.x * 180) / Math.PI;
@@ -366,6 +396,7 @@ export function poseToBoneDegrees(pose, spec, options = {}) {
       out.z += (axes.z * 180) / Math.PI;
     }
   }
+  emitMissingBoneNotices(missing, notices);
   return bones;
 }
 
@@ -385,11 +416,23 @@ function restAxes(restPose) {
 
 export function composeBoneDegrees(pose, restPose, spec, options = {}) {
   const offsets = poseToBoneDegrees(pose, spec, options);
+  const available = options.available || null;
+  const notices = Array.isArray(options.notices) ? options.notices : null;
   const rest = restAxes(restPose);
   const limits = spec.arm_limits || {};
   const out = {};
+  const missingRest = [];
   const bones = new Set([...Object.keys(offsets), ...Object.keys(rest)]);
   for (const bone of bones) {
+    if (available && !available.has(bone)) {
+      if (Object.prototype.hasOwnProperty.call(rest, bone)) {
+        missingRest.push(
+          `rest_pose: humanoid bone '${bone}' ` +
+            'missing from this model; skipped',
+        );
+      }
+      continue;
+    }
     const axes = { x: 0, y: 0, z: 0 };
     for (const axis of ['x', 'y', 'z']) {
       axes[axis] =
@@ -410,6 +453,7 @@ export function composeBoneDegrees(pose, restPose, spec, options = {}) {
     }
     out[bone] = axes;
   }
+  emitMissingBoneNotices(missingRest.sort(), notices);
   return out;
 }
 

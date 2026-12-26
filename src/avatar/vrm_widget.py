@@ -71,6 +71,7 @@ class VrmWidget(QWebEngineView):
     clip_finished = Signal(str)
     pose_started = Signal(str)
     pose_stopped = Signal()
+    pose_notice = Signal(dict)
     view_state = Signal(dict)
     # Step 16h: a decoded SilhouetteMask, or None while the page has no model.
     silhouette_mask = Signal(object)
@@ -410,6 +411,8 @@ class VrmWidget(QWebEngineView):
             self.pose_started.emit(str(event.payload.get("name", "")))
         elif event.kind == "pose_stopped":
             self.pose_stopped.emit()
+        elif event.kind == "pose_notice":
+            self.pose_notice.emit(dict(event.payload))
         elif event.kind == "view_state":
             self.view_state.emit(dict(event.payload))
         elif event.kind == "silhouette_mask":
