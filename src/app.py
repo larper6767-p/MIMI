@@ -60,6 +60,9 @@ from core.config import Config
 from core.model import parse_mood_tag, split_sentences
 from core.notices import RateLimitedWarner, read_json_state, write_json_state
 from core.recording import InterruptMonitor
+from core.win_resources import debug_enabled as _win_debug_enabled
+from core.win_resources import debug_interval_s as _win_debug_interval_s
+from core.win_resources import log_gui_resources as _log_gui_resources
 from body_tags import (
     StreamingTagParser,
     actions as body_actions,
@@ -162,6 +165,11 @@ from touch_reactions import (
 )
 
 logger = logging.getLogger(__name__)  # noqa: E402
+
+
+def _log_win_resources(stage: str, *, always: bool = True) -> None:
+    """Log Windows USER/GDI counts at one app lifecycle/action point."""
+    _log_gui_resources(stage, log=logger, always=always)
 
 
 def _model_error_text(exc: BaseException) -> str:
@@ -1713,6 +1721,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
     def __init__(self, on_click):
         super().__init__()
         self.on_click = on_click
+        self._notify_user = None  # For routing degraded-feature notices
         # Step 18a: main() installs the opener so the context menu can reach
         # the companion-owned settings bridge without making Pet own it.
         self._control_panel_opener = None
@@ -1960,6 +1969,37 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             self._sync_slot_visibility()
 
         self.face.update_art("idle", False, crossfade=False)
+
+    def stop_timers(self) -> None:
+        """Stop every GUI timer owned by the pet window before shutdown.
+
+        Qt parent destruction is the final backstop, but on Windows a timer
+        that keeps firing during teardown competes for USER objects while the
+        WebEngine child is being torn down.  Explicitly stop them in order.
+        """
+        for name in (
+            "tick", "_click_through_timer", "_turntable_timer",
+            "_vrm_view_timer", "_save_state_timer", "_touch_pat_timer",
+            "hide_timer", "_input_grace_timer", "idle_timer",
+            "_handle_debug_timer",
+        ):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                try:
+                    timer.stop()
+                except RuntimeError:
+                    pass
+        for indicator in ("typing_label", "status_indicator"):
+            widget = getattr(self, indicator, None)
+            if widget is None:
+                continue
+            try:
+                if indicator == "typing_label":
+                    widget.hide_indicator()
+                else:
+                    widget.set_state("idle")
+            except RuntimeError:
+                pass
 
     # ── Layout engine (THE single source of truth for all geometry) ──────────
 
@@ -2317,7 +2357,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             logger.exception("[vrm] swap failed for %s", imported.model_path)
             self.on_status(f"Couldn't load model: {exc}", False)
             self.hide_timer.start(8000)
+            _log_win_resources(f"vrm swap failed: {title}")
             return False
+        _log_win_resources(f"vrm swap requested: {title} ok={bool(ok)}")
         if not ok:
             self.on_status("Couldn't hand the model to the renderer.", False)
             self.hide_timer.start(8000)
@@ -2381,6 +2423,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             )
         self.on_status(message, False)
         self.hide_timer.start(max(5000, min(20000, 240 * len(message))))
+        _log_win_resources(f"vrm model loaded: {title}")
 
     def _on_vrm_load_progress(self, percent: float) -> None:
         """Show loader progress in the status bubble during a VRM load."""
@@ -3896,7 +3939,10 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             liv_menu = menu.addMenu(f"⏲  Liveliness  ({self._liveliness:.2f})")
             presets = [("Still (0.00)", 0.0), ("Calm (0.40)", 0.4),
                        ("Normal (0.70)", 0.7), ("Lively (1.00)", 1.0)]
-            group = QActionGroup(self)
+            # Parent the action group to the menu (not Pet) so it is disposed
+            # together with the per-open menu instead of accumulating as a
+            # permanent child on every right-click.
+            group = QActionGroup(menu)
             group.setExclusive(True)
             for label, val in presets:
                 act = liv_menu.addAction(label)
@@ -3917,7 +3963,28 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         menu.addSeparator()
         menu.addAction("❌ Quit", QApplication.quit)
 
-        menu.exec(global_pos)
+        def _wire_action_logs(submenu, prefix: str = "") -> None:
+            for action in submenu.actions():
+                if action.isSeparator():
+                    continue
+                label = f"{prefix} > {action.text()}" if prefix else action.text()
+                action.triggered.connect(
+                    lambda _checked=False, name=label: _log_win_resources(
+                        f"context menu action: {name}"
+                    )
+                )
+                child_menu = action.menu()
+                if child_menu is not None:
+                    _wire_action_logs(child_menu, label)
+
+        _wire_action_logs(menu)
+        chosen = None
+        try:
+            chosen = menu.exec(global_pos)
+        finally:
+            label = chosen.text() if chosen is not None else "dismissed"
+            menu.deleteLater()
+            _log_win_resources(f"context menu closed: {label}")
 
     @staticmethod
     def _body_action_label(key: str, cfg: dict) -> str:
@@ -4062,6 +4129,7 @@ def main():
         config_dir=Path(args.config_dir) if args.config_dir else None,
         state_dir=Path(args.state_dir) if args.state_dir else ROOT / "state",
     )
+    _log_win_resources("startup: QApplication/config ready")
     # Phase 2: runtime state lives in state/, not config/.  Keep the module-level
     # paths aligned with the selected state directory for Pet and thread storage.
     global STATE_FILE, RELATIONSHIP_FILE, _THREADS_STATE_PATH
@@ -4098,6 +4166,14 @@ def main():
 
     shutdown.add("companion", _stop_companion, 1.0)
 
+    name = re.sub(r"\W+", "_", config.persona["name"].lower())
+    # item 6: anchor to ROOT, not CWD
+    ART_DIR = Path(args.art) if args.art else ROOT / "characters" / name
+    _ui_art.configure(art_dir=ART_DIR)
+
+    pet = Pet(on_click=companion.start_turn)
+    _log_win_resources("startup: Pet created")
+
     # ── Restore persisted audio state (volume / mute) ─────────────────────────
     _restore_muted = False
     _saved = pet._read_pet_state()
@@ -4107,13 +4183,6 @@ def main():
         _restore_muted = bool(_saved.get("muted"))
     except (TypeError, ValueError) as e:
         logging.getLogger(__name__).warning(f"Could not restore audio state: {e}")
-
-    name = re.sub(r"\W+", "_", config.persona["name"].lower())
-    # item 6: anchor to ROOT, not CWD
-    ART_DIR = Path(args.art) if args.art else ROOT / "characters" / name
-    _ui_art.configure(art_dir=ART_DIR)
-
-    pet = Pet(on_click=companion.start_turn)
 
     # Route degraded-feature notices from the conversation layer to the
     # bubble/panel instead of a console that pythonw users never see.
@@ -4187,6 +4256,15 @@ def main():
 
     pet.restore_position(app.primaryScreen())
     pet.show()
+    _log_win_resources("startup: Pet shown")
+    if _win_debug_enabled():
+        _handle_debug_timer = QTimer(
+            pet,
+            interval=max(250, int(_win_debug_interval_s() * 1000)),
+            timeout=lambda: _log_win_resources("periodic", always=False),
+        )
+        _handle_debug_timer.start()
+        pet._handle_debug_timer = _handle_debug_timer
 
     # ── Proactive idle timer ──────────────────────────────────────────────────
     proactive = ProactiveTimer(companion, config.proactive_idle_minutes)
@@ -4683,6 +4761,8 @@ def main():
             open_studio()
         except Exception as exc:  # noqa: BLE001 - tray action must not crash
             logger.warning("could not open the Web Studio: %s", exc)
+        finally:
+            _log_win_resources("tray: Open Studio")
 
     def _open_photo_booth() -> None:
         try:
@@ -4691,6 +4771,8 @@ def main():
             open_studio(mode="photo-booth")
         except Exception as exc:  # noqa: BLE001 - tray action must not crash
             logger.warning("could not open Photo Booth: %s", exc)
+        finally:
+            _log_win_resources("tray: Open Photo Booth")
 
     tray_menu.addAction("Open Studio", _open_studio)
     tray_menu.addAction("Open Photo Booth", _open_photo_booth)
@@ -4831,7 +4913,9 @@ def main():
             log=logger,
         )
 
-    shutdown.add("face", _shutdown_face, 0.4)
+    # These are registered after "webengine" so they run before it (LIFO):
+    # stop GUI/render timers while the VRM widget and page are still alive,
+    # then let shutdown_webengine close and delete the WebEngine views.
     shutdown.add(
         "keyboard",
         lambda timeout: shutdown_keyboard(
@@ -4841,6 +4925,12 @@ def main():
     )
     shutdown.add("state", lambda timeout: _save_runtime_state(), 0.3)
     shutdown.add("webengine", _shutdown_webengine, 0.6)
+    shutdown.add(
+        "pet_timers",
+        lambda timeout: (pet.stop_timers(), True)[1],
+        0.1,
+    )
+    shutdown.add("face", _shutdown_face, 0.4)
 
     # ── Greeting ─────────────────────────────────────────────────────────────
     greeting = config.pick_greeting()
