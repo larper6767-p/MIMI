@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "renderer": "live2d",
+  "renderer": "vrm",
   "model": null,
   "common": {
     "size": 300,
@@ -31,27 +31,6 @@
       "mood_multiplier": 1.0
     },
     "idle_loop": true
-  },
-  "live2d": {
-    "scale": 2.014,
-    "offset_x": -0.11,
-    "offset_y": -0.763,
-    "frame": {
-      "x": 0.51,
-      "y": 1.714375,
-      "w": 0.2,
-      "h": 0.2
-    },
-    "invert_eye_x": false,
-    "invert_head_x": false,
-    "invert_head_y": false,
-    "wink_swap": false,
-    "look_invert_x": false,
-    "lean_param": "ParamBodyAngleY0",
-    "lean_sign": 1.0,
-    "scene1_hotkey": "ctrl+shift+s",
-    "scene1_loops": 1,
-    "idle_physics_enabled": true
   },
   "vrm": {
     "click_through": true,

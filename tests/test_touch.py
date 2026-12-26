@@ -252,7 +252,7 @@ def test_small_jitter_under_cancel_is_still_a_pat():
 
 def test_disabled_flag_makes_app_skip_classification():
     """Documented behaviour: the app never calls the classifier at all when
-    the config (or Live2D mode) is off; the classifier itself stays inert on
+    the config is off; the classifier itself stays inert on
     empty state regardless."""
     c = TouchClassifier()
     assert c.release(_cfg(), 5.0, 5.0, 0.0) is None

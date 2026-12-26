@@ -114,9 +114,11 @@ def test_mimi2_reports_real_capabilities_and_licence() -> None:
         "idle", "joyful", "excited", "embarrassed", "sad", "angry",
         "surprised", "curious", "relaxed", "love", "aroused",
     ]
-    # VRM has no raw writable parameters and no motion3 files.
-    assert caps.raw_params == set()
-    assert caps.supports_motion_files is False
+    # Simplified capabilities expose neither raw parameter sets nor motion-file
+    # flags.
+    assert not hasattr(caps, "raw_params")
+    assert not hasattr(caps, "fx")
+    assert not hasattr(caps, "supports_motion_files")
 
     license_info = caps.meta["license"]
     assert license_info["author"] == "BORI"
@@ -216,7 +218,7 @@ def test_mimi2_body_prompt_only_lists_supported_markers() -> None:
     lines = _marker_lines(build_body_prompt(actions(), caps))
 
     # MIMI2 has no blush/tears/face-dark/blood/hand/star/heart/white-eyes
-    # expressions and VRM exposes no raw ParamSwitch parameters.
+    # expressions and VRM exposes no native raw parameter namespace.
     assert lines["effect marker (one of)"] == "(none enabled)"
     for name in (
         "blush", "tears", "face_dark", "blood",

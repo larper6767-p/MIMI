@@ -30,8 +30,6 @@ logger = logging.getLogger(__name__)
 
 _here = Path(__file__).resolve().parent
 _DEFAULT_ACTIONS_PATH = _here.parent / "config" / "body_actions.json"
-# Default Live2D model dir used to resolve "expression" exp3 references.
-_DEFAULT_MODEL_DIR = _here.parent / "characters" / "marin" / "live2d"
 
 # Sentence terminator used by the app (kept in sync with core.model.SENTENCE_END).
 SENTENCE_END: Pattern[str] = re.compile(r"(?<=[.!?…])\s+")
@@ -61,99 +59,49 @@ _DEFAULT_ACTIONS: Dict = {
         "idle", "joyful", "excited", "embarrassed", "sad", "angry",
         "surprised", "curious", "relaxed", "love", "aroused")},
     "fx": {
-        "blush":      {"enabled": True, "duration": 4.0, "params": {"ParamSwitch2": 1.0}},
-        "tears":      {"enabled": True, "duration": 4.0, "params": {"ParamSwitch9": 1.0}},
-        "face_dark":  {"enabled": True, "duration": 2.5, "params": {"ParamSwitch1": 1.0}},
-        "blood":      {"enabled": True, "duration": 4.0, "params": {"ParamSwitch3": 1.0}},
-        # ParamSwitch10/11 (hands) stay DISABLED until the user describes them.
-        "hand_right": {"enabled": False, "duration": 2.5, "params": {"ParamSwitch10": 1.0}},
-        "hand_left":  {"enabled": False, "duration": 2.5, "params": {"ParamSwitch11": 1.0}},
-        # Phase 3c: expression-driven fx (expanded ONCE from .exp3.json at load,
-        # blended+clamped at apply time, never via SetExpression).
-        "star_eyes":  {"enabled": True, "duration": 4.0, "expression": "星星眼"},
-        "heart_eyes": {"enabled": True, "duration": 4.0, "expression": "爱心眼"},
-        "white_eyes": {"enabled": True, "duration": 3.0, "expression": "白眼"},
+        "blush":      {"enabled": True, "duration": 4.0,
+                       "requires": {"expression_any": ["blush", "Fcl_ALL_Blush"]}},
+        "tears":      {"enabled": True, "duration": 4.0,
+                       "requires": {"expression_any": ["tears", "Fcl_ALL_Tears"]}},
+        "face_dark":  {"enabled": True, "duration": 2.5,
+                       "requires": {"expression_any": ["dark", "face_dark", "Fcl_ALL_FaceDark"]}},
+        "blood":      {"enabled": True, "duration": 4.0,
+                       "requires": {"expression_any": ["blood", "Fcl_ALL_Blood"]}},
+        "hand_right": {"enabled": True, "duration": 2.5,
+                       "requires": {"expression_any": ["right_hand", "hand_right", "Fcl_ALL_HandUp_R"]}},
+        "hand_left":  {"enabled": True, "duration": 2.5,
+                       "requires": {"expression_any": ["left_hand", "hand_left", "Fcl_ALL_HandUp_L"]}},
+        "star_eyes":  {"enabled": True, "duration": 4.0,
+                       "requires": {"expression_any": ["star_eyes", "Fcl_ALL_StarEyes"]}},
+        "heart_eyes": {"enabled": True, "duration": 4.0,
+                       "requires": {"expression_any": ["heart_eyes", "Fcl_ALL_HeartEyes"]}},
+        "white_eyes": {"enabled": True, "duration": 3.0,
+                       "requires": {"expression_any": ["eyeroll", "white_eyes", "Fcl_ALL_WhiteEyes"]}},
     },
-    "look": {d: {"enabled": True, "duration": 0.8, "params": {}} for d in ("left", "right", "up", "down")},
+    "look": {
+        "left":  {"enabled": True, "duration": 0.8, "intents": {"head.yaw": 8.0, "eyes.x": 0.4}},
+        "right": {"enabled": True, "duration": 0.8, "intents": {"head.yaw": -8.0, "eyes.x": -0.4}},
+        "up":    {"enabled": True, "duration": 0.8, "intents": {"head.pitch": 6.0, "eyes.y": 0.3}},
+        "down":  {"enabled": True, "duration": 0.8, "intents": {"head.pitch": -6.0, "eyes.y": -0.3}},
+    },
     "gestures": {
-        "nod": {"enabled": True, "duration": 0.8, "params": {}},
-        "shake": {"enabled": True, "duration": 0.8, "params": {}},
-        "tilt": {"enabled": True, "duration": 0.8, "params": {}},
-        "wink": {"enabled": True, "duration": 0.5,
-                  "sides": ["left", "right"], "default_side": "right", "params": {}},
+        "nod":   {"enabled": True, "duration": 0.6, "intents": {"head.pitch": 6.0}},
+        "shake": {"enabled": True, "duration": 0.6, "intents": {"head.yaw": 8.0}},
+        "tilt":  {"enabled": True, "duration": 0.8, "intents": {"head.roll": 9.0}},
+        "wink":  {"enabled": True, "duration": 0.6,
+                  "sides": ["left", "right"], "default_side": "right",
+                  "requires": {"intents": ["eye.left.open", "eye.right.open"]}},
     },
     "limits": {"max_tags_per_reply": 4, "max_simultaneous_fx": 3},
 }
 
 
-# ── Phase 3c: exp3 expression expansion ─────────────────────────────────────
-# An action may carry an optional "expression" key naming an .exp3.json file
-# (by id, e.g. "星星眼", or a filename with/without .exp3.json).  These files are
-# expanded ONCE into plain parameter ops at config load (not per apply).  The
-# apply path afterwards blends each op against the model's real default and
-# clamps to its real range.  SetExpression is never called.
-
-def _resolve_exp3_paths(expression: str, model_dir: Optional[Path] = None) -> List[Path]:
-    base = Path(model_dir) if model_dir else _DEFAULT_MODEL_DIR
-    candidates: List[Path] = []
-    p = Path(expression)
-    if p.is_absolute():
-        candidates.append(p)
-    else:
-        candidates.append(base / expression)
-        candidates.append(base / f"{expression}.exp3.json")
-        # if they passed just an id or a name with trailing dots, try the stem
-        candidates.append(base / f"{Path(expression).stem}.json")
-    return candidates
-
-
-def _load_exp3_ops(expression: str, model_dir: Optional[Path] = None) -> List[Dict]:
-    """Read an exp3 file once and return its plain param ops.
-
-    Returns a list of ``{"id", "value", "blend"}``.  Any failure (missing file,
-    bad shape) yields an empty list, so a typo'd expression is a silent no-op
-    rather than a crash at load.
-    """
-    if not expression:
-        return []
-    for cand in _resolve_exp3_paths(expression, model_dir):
-        try:
-            if not cand.exists():
-                continue
-            data = json.loads(cand.read_text(encoding="utf-8"))
-            params = data.get("Parameters") or []
-            ops = []
-            for prm in params:
-                if not isinstance(prm, dict) or not prm.get("Id"):
-                    continue
-                ops.append({
-                    "id": str(prm["Id"]),
-                    "value": float(prm.get("Value", 0.0)),
-                    "blend": str(prm.get("Blend") or "Add"),
-                })
-            if ops:
-                return ops
-        except Exception:
-            continue
-    return []
-
-
-def _expand_expression_actions(pool: Dict, model_dir: Optional[Path] = None) -> None:
-    """Inline-expand each action that carries an "expression" key into
-    ``expression_ops`` (plain param ops) so the apply path never re-reads JSON."""
-    for cfg in pool.values():
-        if not isinstance(cfg, dict):
-            continue
-        if cfg.get("expression"):
-            cfg["expression_ops"] = _load_exp3_ops(cfg["expression"], model_dir)
-
-
-# ── Config loading ─────────────────────────────────────────────────────────────
+# ?? Config loading ?????????????????????????????????????????????????????????????
 
 class BodyActions:
     """Loaded body_actions.json with helpers for resolving actions."""
 
-    def __init__(self, data: Optional[Dict] = None, model_dir: Optional[Path] = None):
+    def __init__(self, data: Optional[Dict] = None):
         d = data if data is not None else _DEFAULT_ACTIONS
         self.raw: Dict = d
         self.aliases: Dict[str, str] = d.get("mood_aliases", {})
@@ -164,10 +112,6 @@ class BodyActions:
         lim = d.get("limits", {})
         self.max_tags_per_reply: int = int(lim.get("max_tags_per_reply", 4))
         self.max_simultaneous_fx: int = int(lim.get("max_simultaneous_fx", 3))
-        # Phase 3c: expand any "expression" refs into plain param ops once here.
-        _expand_expression_actions(self.fx, model_dir)
-        _expand_expression_actions(self.look, model_dir)
-        _expand_expression_actions(self.gestures, model_dir)
 
     def mood_names(self) -> List[str]:
         """All enabled real mood names (canonical)."""
@@ -300,14 +244,20 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     Include this ONLY when a renderer with body control is active (the caller
     decides).  The vocabulary (moods, fx, look, gestures) and the per-reply
     limit all come from body_actions.json so the prompt and the parser can
-    never drift apart.  Disabled actions are omitted.  When ``caps`` is
-    supplied, drop actions that renderer cannot perform; ``caps=None`` keeps
-    the exact legacy prompt for an unchanged table.
+    never drift apart.  Disabled actions and actions the renderer cannot
+    perform (per ``caps``) are omitted.
+
+    No-capabilities default: ``caps=None`` means no renderer capabilities are
+    known (the sprite fallback, or before VRM reports capabilities).  Since no
+    body action can be verified, the BODY section is empty (``""``).  This
+    replaces the legacy-prompt fallback.
 
     Phrasing deliberately avoids the word ``tag`` (it is an internal mechanism):
     the model is told to put a short direction marker at the start of a sentence
     and encouraged to use it sparingly.
     """
+    if caps is None:
+        return ""
     ba = ba or actions()
     mood_names = ba.mood_names()
     fx_names = [
@@ -319,27 +269,20 @@ def build_body_prompt(ba: Optional[BodyActions] = None, caps=None) -> str:
     gesture_names = [
         name for name, cfg in ba.gestures.items() if cfg.get("enabled", True)
     ]
-    if caps is not None:
-        mood_names = [m for m in mood_names if m in caps.moods]
-        fx_names = [
-            name for name in fx_names
-            if action_available(ba.fx.get(name), caps)
-        ]
-        look_names = [
-            name for name in look_names
-            if action_available(ba.look.get(name), caps)
-        ]
-        gesture_names = [
-            name for name in gesture_names
-            if action_available(ba.gestures.get(name), caps)
-        ]
-    else:
-        # Step 16e: motion-gated gestures (VRM clips) cannot be confirmed
-        # without caps, so leave them out of the legacy prompt.
-        gesture_names = [
-            name for name in gesture_names
-            if not action_motion_requires(ba.gestures.get(name))
-        ]
+    available_moods = set(getattr(caps, "moods", ()) or ())
+    mood_names = [m for m in mood_names if m in available_moods]
+    fx_names = [
+        name for name in fx_names
+        if action_available(ba.fx.get(name), caps)
+    ]
+    look_names = [
+        name for name in look_names
+        if action_available(ba.look.get(name), caps)
+    ]
+    gesture_names = [
+        name for name in gesture_names
+        if action_available(ba.gestures.get(name), caps)
+    ]
     moods  = ", ".join(mood_names) or "(none enabled)"
     fx     = ", ".join(fx_names) or "(none enabled)"
     looks  = ", ".join(look_names) or "(none enabled)"
@@ -478,7 +421,7 @@ def _norm_name(value) -> str:
 
 
 def _name_stem(value) -> str:
-    """First dotted component, so ``x.exp3.json`` and ``x`` both yield ``x``."""
+    """First dotted component of a file name (``x.json`` and ``x`` both yield ``x``)."""
     return _norm_name(Path(value).name.split(".")[0])
 
 
@@ -505,10 +448,6 @@ def _expression_available(name: str, caps) -> bool:
 
 
 def _intent_available(name: str, caps) -> bool:
-    if name.startswith("raw."):
-        return name[len("raw."):] in (
-            getattr(caps, "raw_params", set()) or set()
-        )
     return name in (getattr(caps, "intents", set()) or set())
 
 
@@ -516,9 +455,9 @@ def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
     """Return ``(intents, expression_any)`` for one action config.
 
     An explicit ``requires`` wins.  Otherwise derive from the entry's own
-    intents/params; an ``expression`` entry requires that expression.  The two
-    lists are renderer alternatives (native intents vs named expressions), as
-    described in :func:`action_available`.
+    semantic ``intents`` and optional named ``expression``.  The two lists are
+    renderer alternatives (native intents vs named expressions), as described
+    in :func:`action_available`.
     """
     explicit = cfg.get("requires")
     if isinstance(explicit, dict):
@@ -532,12 +471,6 @@ def action_requires(cfg: Dict) -> Tuple[List[str], List[str]]:
         intents = [str(k) for k in own]
     else:
         intents = _as_list(own)
-    if not intents:
-        params = cfg.get("params") or {}
-        if params:
-            from avatar.live2d_map import builtin_map
-            intents = list(builtin_map().params_to_intents(params))
-
     expression_any = [str(cfg["expression"])] if cfg.get("expression") else []
     return intents, expression_any
 
@@ -555,27 +488,20 @@ def action_motion_requires(cfg: Optional[Dict]) -> List[str]:
 def action_available(cfg: Optional[Dict], caps) -> bool:
     """Whether an action's requirements are met by this renderer.
 
-    ``intents`` are the action's native targets (semantic intents such as
-    ``head.yaw``, or Live2D ``raw.<Param>`` names).  ``expression_any`` lists
-    equivalent model expressions (Live2D expression keys and/or VRM expression
-    names such as ``Fcl_ALL_Blush``).  The two are alternatives, not a
-    conjunction: a Live2D model may expose blush as ``ParamSwitch2`` or as the
-    registered ``blush`` expression, while a VRM model exposes it only as an
-    expression.  An action with no requirements at all stays available for
-    backwards compatibility.
+    ``intents`` are the action's semantic targets (for example ``head.yaw``,
+    ``eyes.x``, ``eye.left.open``).  ``expression_any`` lists equivalent model
+    expression names (for example ``blush`` or ``Fcl_ALL_Blush``).  The two
+    are alternatives, not a conjunction: an action is available when every
+    intent matches a capability or any one expression alias is registered.
 
-    ``motion_any`` (Step 16e) gates a gesture on a VRMA clip name or tag
-    reported in ``caps.gestures``.  With no caps we cannot know whether the
-    clip exists, so a motion-gated action is hidden: that keeps the legacy
-    ``caps=None`` prompt byte-identical.
+    ``motion_any`` gates a gesture on a clip/gesture name reported in
+    ``caps.gestures``.  ``caps=None`` means no capabilities are known (sprite
+    fallback / pre-load), so no body action is assumed available ? including
+    actions with no explicit requirements.
     """
-    if cfg is None:
+    if cfg is None or caps is None:
         return False
     motion_any = action_motion_requires(cfg)
-    if motion_any and caps is None:
-        return False
-    if caps is None:
-        return True
     if motion_any:
         available_motions = getattr(caps, "gestures", set()) or set()
         if not any(name in available_motions for name in motion_any):
@@ -639,9 +565,7 @@ def extract_tags(text: str, ba: Optional[BodyActions] = None,
         if tag.kind == "clear":
             honours.append(tag)
             return ""
-        if caps is not None and not action_available(
-            _tag_action_cfg(ba, tag), caps
-        ):
+        if not action_available(_tag_action_cfg(ba, tag), caps):
             logger.debug(
                 "Dropping unavailable body action %s:%s", tag.kind, tag.name
             )

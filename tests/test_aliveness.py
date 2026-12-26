@@ -241,7 +241,7 @@ def test_vector_collection_is_evelyn_not_marin():
 
 def test_user_visible_config_text_uses_evelyn():
     for rel in ("config/text_input.yaml", "config/vision.yaml",
-                "config/emotions.yaml", "config/memory.yaml"):
+                "config/body_actions.json", "config/memory.yaml"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "Marin" not in text, rel
 

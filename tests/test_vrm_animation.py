@@ -374,7 +374,7 @@ def test_loaded_conflicts_and_override_policy_are_adopted():
 def test_mood_change_command_stream_golden():
     """Golden: idle -> joyful for five 30 fps ticks.
 
-    Values are hard-coded from Live2D's ``1 - exp(-4.9*dt)`` smoothing, not
+    Values are hard-coded from the configured ``1 - exp(-4.9*dt)`` smoothing, not
     re-derived with the production helper in the assertion.
     """
     renderer, widget, clock = _mood_renderer()

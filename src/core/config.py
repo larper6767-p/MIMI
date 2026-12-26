@@ -520,7 +520,7 @@ class Config:
                 # Feature 23: large-v3-turbo — same encoder as large-v3
                 # (English accuracy within noise of it) with 4 decoder layers
                 # instead of 32: several times faster transcription at about
-                # half the VRAM, which matters next to Live2D on a 4 GB card.
+                # half the VRAM, which matters next to the avatar renderer on a 4 GB card.
                 # Pin "whisper_model" in personality.json to override.
                 self.whisper_model = "large-v3-turbo"
                 self.whisper_compute_type = "float16"

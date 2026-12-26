@@ -1,5 +1,5 @@
 {
-  "_comment": "Behavior-state model for the Live2D director (Phase 2a). Pure state axes: valence [-1,1], arousal [0,1], engagement [0,1]. Mood tags are pulses that apply fully on a mood CHANGE and with diminishing returns on repeats (idle = 0), then decay exponentially toward baseline using half-lives. Loaded by src/behavior_state.py; the module ships matching defaults so it works standalone for tests.",
+  "_comment": "Behavior-state model for the behavior director (Phase 2a). Pure state axes: valence [-1,1], arousal [0,1], engagement [0,1]. Mood tags are pulses that apply fully on a mood CHANGE and with diminishing returns on repeats (idle = 0), then decay exponentially toward baseline using half-lives. Loaded by src/behavior_state.py; the module ships matching defaults so it works standalone for tests.",
   "mood_impulses": {
     "idle":        { "dvalence":  0.0,  "darousal":  0.0  },
     "joyful":      { "dvalence":  0.6,  "darousal":  0.3  },

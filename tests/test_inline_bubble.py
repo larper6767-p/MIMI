@@ -1,7 +1,7 @@
 """Feature 8B UI smoke: the inline text input sharing the speech-bubble slot.
 
 Runs offscreen (QT_QPA_PLATFORM=offscreen) on a LIGHT Pet harness that skips
-the heavy ``__init__`` (no Live2D, no audio hardware, no LLM) but runs the
+the heavy ``__init__`` (no Qt renderer, no audio hardware, no LLM) but runs the
 **real** bubble methods from ``app.Pet`` — so the slot flip, the tap, Esc and
 Enter are exercised on real Qt widgets.
 

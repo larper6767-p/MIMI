@@ -1,8 +1,8 @@
 # Evelyn
 
 Evelyn is a local-first desktop AI companion: you speak or type, a cloud or local
-LLM answers, her voice is synthesized, and a Live2D (or sprite) pet reacts in a
-frameless desktop window. She keeps a small, inspectable memory of facts,
+LLM answers, her voice is synthesized, and a VRM pet (with a clean sprite
+fallback) reacts in a frameless desktop window. She keeps a small, inspectable memory of facts,
 conversations, and daily summaries on your machine.
 
 This is the current entry point for the project. The original build log lives in
@@ -87,8 +87,8 @@ DuckDuckGo through `ddgs` and needs no key.
 - **Prompt budget** - per-turn size estimates by section, optional rolling
   history cap, provider usage reporting, `/stats`, and
   `tools/measure_prompt.py`; see [PROMPT_BUDGET.md](PROMPT_BUDGET.md).
-- **Desktop pet** - Live2D renderer with sprite fallback, mood crossfades, idle
-  movement, gaze, drag physics, touch reactions, speech bubble, tray menu, and
+- **Desktop pet** - VRM renderer with sprite fallback, mood crossfades, idle
+  movement, cursor gaze, touch reactions, speech bubble, tray menu, and
   proactive idle messages.
 - **Tool-like senses** - on-demand screen vision (disabled by default), web
   search (enabled), and a circadian/agenda/thread layer that gives her a
@@ -109,7 +109,7 @@ never reads the old `marin_memories` vector collection.
 | Menu | Right-click the pet; tray icon has show/hide, mute, quit |
 | Control panel | Right-click the pet or use the tray menu -> **Control panel**. A normal window opens with every setting, light/dark pastel themes, per-setting and per-tab reset, undo, and a local-only `127.0.0.1` server. |
 | Screen vision | `Ctrl+Alt+S` when enabled in `config/vision.yaml` |
-| Resize / frame | `Ctrl+wheel` resizes.  **Live2D:** `Alt+wheel` zooms and `Alt`/`Shift` drag pans.  **VRM:** the wheel zooms toward the cursor, `Shift`-drag pans, `Ctrl`/`Alt`-drag orbits, and tray **View** has Full body / Upper body / Face / Hands and Reset view |
+| Resize / frame | `Ctrl+wheel` resizes the window. **VRM:** the wheel zooms toward the cursor, `Shift`-drag pans, `Ctrl`/`Alt`-drag orbits, and tray **View** has Full body / Upper body / Face / Hands and Reset view. Sprite fallback ignores camera gestures |
 | CLI commands | `/remember`, `/forget`, `/mute`, `/volume`, `/speed`, `/reload`, `/stats`, `/t`, `/quit` |
 
 The speech bubble stays on the left of the model, with a 2 px gap. It never
@@ -130,12 +130,11 @@ moves or resizes the model window.
 │   ├── emotion/               expressions, mood delivery, sound scripts
 │   ├── vision/                on-demand screen capture
 │   ├── avatar/                renderer protocol, semantic intents, VRM map/renderer/protocol/widget
-│   ├── live2d_face.py         Live2D renderer
 │   ├── behavior_state.py      pure internal-state model
 │   └── behavior_director.py   motion/gaze/blink director
 ├── web/                       offline three.js / three-vrm renderer assets and the control panel UI
 ├── config/                    personality, feature YAML/JSON, episodes, archive
-├── characters/                character art and Live2D model assets
+├── characters/                author-owned VRM model asset (MIMI2.vrm)
 ├── tools/                     backup, memory doctor, cadence, preview, diagnostics
 ├── tests/                     automated suite
 ├── READMES/                   setup guide, architecture, behavior notes, changelog
@@ -143,11 +142,12 @@ moves or resizes the model window.
 ├── memory_store/              local vector database (created when enabled)
 ├── .env                       private API keys (never commit)
 ├── setup.bat / run.bat        Windows setup and launcher (`run.bat --doctor`)
-└── diagnose.bat               writes diagnose_out.txt
+└── diagnose.bat               runs the read-only doctor report
 ```
 
-The `characters/marin/` directory name is retained for compatibility with the
-installed Live2D assets. The character and all active data are Evelyn.
+The character and all active data are Evelyn. Live2D support, its assets, and
+the legacy `characters/marin/live2d/` folder were removed in Step 20; see
+[ADR 0001](../docs/adr/0001-renderer-support.md).
 
 ---
 
@@ -163,15 +163,13 @@ Feature behavior lives in separate, feature-owned files:
 |---|---|
 | `config/aliveness.yaml` | Turn shape, listening, narration, self-notes, opinions |
 | `config/memory.yaml` | Vector memory, collection, embedding, `top_k` |
-| `config/avatar.json` | Renderer, face size/frame, body control, motion budget (created on first save; `avatar.example.json` is the template; legacy `live2d.json` is read-only fallback) |
+| `config/avatar.json` | Renderer (`vrm` or `sprite`), face size, body control, motion budget (created on first save; `avatar.example.json` is the template; legacy `live2d.json` is ignored) |
 | `config/settings_schema.json` | Single source of truth for the control panel: groups, settings, ranges, defaults, storage, descriptions, apply mode |
 | `web/panel/` | Offline control-panel page, pastel styles, inline SVG icons, vendored Nunito font |
 | `state/` | Runtime state: memory, episodes, relationship, pet geometry, caches |
 | `config/behavior_state.json` | Behavior-state tuning |
-| `config/body_actions.json` | Mood/body-action vocabulary |
+| `config/body_actions.json` | Semantic mood/body-action vocabulary and renderer expression requirements |
 | `config/touch_reactions.json` | Touch zones and reactions |
-| `config/drag_physics.json` | Drag inertia and limits |
-| `config/emotions.yaml` | Expression mapping |
 | `config/emotion_styles.json` | Emotion style rules |
 | `config/mood_delivery.json` | Mood-to-delivery mapping |
 | `config/sound_scripts.json` | Sound-script vocabulary |
@@ -248,9 +246,7 @@ than deleting them.
 | `tools/measure_prompt.py` | Prompt-size and provider-usage summary from logs (supports `--since`) |
 | `tools/provider_smoke.py` | Live `.env` check: one streamed Gemini reply and one `s3-pro-free` Fish synthesis, with time-to-first-token/audio-byte |
 | `tools/stt_bench.py` | Benchmark Whisper models (`large-v3-turbo`, `distil-large-v3.5`, `small.en`) x beam sizes `1/2/5/10`, with latency and optional WER |
-| `tools/live2d_preview.py` | Tune framing, liveliness, and body behavior |
 | `tools/vrm_preview.py` | Render one `.vrm` on a transparent standalone window through `VrmRenderer` (includes the configured rest pose) |
-| `tools/debug/diagnose_live2d.py` | Live2D/system diagnostics (`diagnose.bat`) |
 | `tools/gen_sfx.py` | Generate SFX clips in her voice |
 | `tools/gen_sfx_foley.py` | Generate foley clips |
 | `tools/behavior_state_table.py` | Print behavior-state response tables |
@@ -266,9 +262,11 @@ VRM renderer smoke test (Phase 2, Step 11):
 The preview is frameless and transparent; press Escape to close.  It uses
 `VrmRenderer`, so the configured rest pose (upper arms down 65 degrees) is
 applied exactly as in the app.  To run the pet itself with the VRM renderer,
-set `"renderer": "vrm"` in the local (git-ignored) `config/avatar.json` and
-launch `run.bat`.  The author-owned `characters/MIMI2.vrm` is included in this
-open-source repository for free distribution.
+the local (git-ignored) `config/avatar.json` defaults to `"renderer": "vrm"`
+(`"sprite"` forces the fallback). Launch `run.bat`; if the model is missing or
+the VRM runtime cannot start, the app uses sprites cleanly. The author-owned
+`characters/MIMI2.vrm` is included in this open-source repository for free
+distribution.
 
 Cadence check:
 
@@ -321,7 +319,7 @@ checklist for anything that needs a real window, microphone, or speakers.
 | Memory seems inconsistent | Run `tools/memory_doctor.py`; back up before restoring |
 | TTS fails | The reply stays in the bubble with a one-time voice-unavailable note |
 | Voice id rejected | Use 1–128 chars from `A-Z a-z 0-9 _ -`; a fish.audio URL is accepted |
-| No Live2D model | The sprite fallback is intentional; check `renderer` in `config/avatar.json` |
+| No VRM model | The sprite fallback is intentional; check `renderer` and `model` in `config/avatar.json` |
 
 ---
 
@@ -329,7 +327,7 @@ checklist for anything that needs a real window, microphone, or speakers.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) - current runtime/module/data-flow map.
 - [BEHAVIOR_DIRECTOR.md](BEHAVIOR_DIRECTOR.md) - behavior state, motion budget,
-  gaze, and Live2D integration.
+  gaze, and semantic VRM intent integration.
 - [PROMPT_BUDGET.md](PROMPT_BUDGET.md) - prompt-size observability, budgets,
   logs, and `/stats`.
 - [CHANGELOG.md](CHANGELOG.md) - the historical feature-by-feature build log.

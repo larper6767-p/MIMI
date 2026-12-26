@@ -3,7 +3,7 @@
 resolve_whisper_settings() now picks large-v3-turbo on CUDA: the same
 encoder as large-v3 (English accuracy within noise of it) with 4 decoder
 layers instead of 32 — several times faster transcription at about half
-the VRAM, which matters next to Live2D on a 4 GB card.  The no-GPU
+the VRAM, which matters on a 4 GB card. The no-GPU
 fallback (small / cpu / int8) is unchanged, and personality.json may pin
 whisper_model / whisper_device / whisper_compute_type explicitly.
 """

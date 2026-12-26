@@ -13,13 +13,6 @@ pycaw                     # Windows audio ducking (optional but recommended)
 # ── GUI ───────────────────────────────────────────────────────────────────────
 PySide6                   # Qt6 GUI framework
 keyboard                  # Global hotkey listener
-PyOpenGL                  # OpenGL bindings (required by live2d-py)
-
-# ── Live2D renderer ───────────────────────────────────────────────────────────
-# live2d-py renders Cubism v3 models in any OpenGL context.
-# Wheel is abi3 (cp311+) — compatible with Python 3.11 through 3.14+.
-# Install:  .venv\Scripts\pip install live2d-py
-live2d-py                 # Native Live2D Cubism v3 renderer for Python
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
 python-dotenv             # Load .env API keys
@@ -58,8 +51,3 @@ pillow                    # In-memory PNG encoding + downscale
 # No new dependency: the zones/classifier/escalation/voice gating are pure
 # Python (json + dataclasses only), the debug overlay reuses Qt, and spoken
 # lines go through the existing Speaker stack (nothing extra to install).
-
-# ============ Drag physics (Feature 14) ============
-# No new dependency: the drag-physics inertia overlay is pure Python
-# (json + dataclasses); it drives the model's own Cubism physics rig through
-# the existing live2d-py runtime.

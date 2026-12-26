@@ -12,7 +12,7 @@
 enabled: false
 
 # Global hotkey.  Deliberately NOT ctrl+shift+s (that is scene1_hotkey in
-# config/live2d.json).  A startup warning is logged if this collides with any
+# config/avatar.json).  A startup warning is logged if this collides with any
 # other configured hotkey.
 hotkey: "ctrl+alt+s"
 

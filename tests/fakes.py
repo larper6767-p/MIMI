@@ -1,8 +1,8 @@
 """Reusable test doubles for the avatar renderer protocol.
 
 Deliberately pure Python: importing this module must not pull in Qt, OpenGL or
-the Live2D runtime.  Later Phase 1 steps can use ``FakeRenderer`` to test the
-factory, body actions and capability-aware prompt without loading a model.
+a browser runtime.  ``FakeRenderer`` tests the factory, body actions and
+capability-aware prompt without loading a model.
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ class FakeRenderer:
             model_id="fake-model",
             moods=["idle", "joyful"],
             expressions=["blush"],
-            intents={"head.yaw", "head.pitch", "mouth.open"},
-            raw_params={"ParamSwitch2"},
-            gestures={"look:left", "gesture:nod", "wink:right"},
-            fx={"blush", "tears"},
+            intents={
+                "head.yaw", "head.pitch", "head.roll", "eyes.x", "eyes.y",
+                "eye.left.open", "eye.right.open", "mouth.open",
+            },
+            gestures={"nod", "shake", "tilt"},
             has_lookat=True,
-            supports_motion_files=True,
             meta={"source": "tests.fakes"},
         )
         self._scale = 1.0
@@ -166,9 +166,6 @@ class FakeRenderer:
         self, callback: Callable[[], None] | None
     ) -> None:
         self._snapshot_publisher = callback
-
-    def set_drag_physics_enabled(self, on: bool) -> None:
-        self._record("set_drag_physics_enabled", on)
 
     def dispose(self) -> None:
         self._disposed = True

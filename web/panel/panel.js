@@ -434,7 +434,6 @@
       settingsCard(
         "Motion",
         [
-          "avatar.drag_physics",
           "avatar.fps",
           "avatar.idle_clips_enabled",
           "avatar.idle_clip_min_s",
@@ -443,12 +442,12 @@
           "avatar.talking_gesture_gain",
         ],
         "pink",
-        "How she moves when idle, dragged and speaking."
+        "How she moves when idle and speaking."
       ),
       advancedCard("avatar", [
         "avatar.load_model", "avatar.recent_model", "avatar.load_recent", "avatar.model",
         "avatar.renderer", "avatar.view_preset", "avatar.turntable", "avatar.size",
-        "avatar.click_through", "avatar.click_through_margin_px", "avatar.drag_physics",
+        "avatar.click_through", "avatar.click_through_margin_px",
         "avatar.fps", "avatar.idle_clips_enabled", "avatar.idle_clip_min_s",
         "avatar.idle_clip_max_s", "avatar.talking_gestures_enabled",
         "avatar.talking_gesture_gain",

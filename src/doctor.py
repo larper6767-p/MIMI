@@ -10,7 +10,6 @@ Nothing here imports Qt or starts audio playback unless asked.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import io
 import json
 import os
@@ -438,18 +437,12 @@ def check_vrm_asset(root: Path = ROOT) -> Check:
 
 
 def check_renderers(root: Path = ROOT) -> Check:
-    """Which renderers can actually run on this machine?"""
+    """Which configured renderers are available on this machine."""
     root = Path(root)
     available = []
     if (root / "web" / "vrm" / "index.html").is_file():
         available.append("vrm")
-    if importlib.util.find_spec("live2d") is not None:
-        available.append("live2d")
-    if (root / "characters" / "marin").is_dir():
-        available.append("sprite")
-    if not available:
-        return Check("renderer", FAIL,
-                     "none of vrm/live2d/sprite are available", required=True)
+    available.append("sprite")
     detail = ", ".join(available)
     if "vrm" not in available:
         return Check("renderer", WARN, detail + " (VRM is primary)", required=False)

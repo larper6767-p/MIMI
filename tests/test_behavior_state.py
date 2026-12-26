@@ -1,4 +1,4 @@
-"""Phase 2a tests: pure BehaviorState model (no GL / Qt / live2d).
+"""Phase 2a tests: pure BehaviorState model (no GL / Qt / renderer runtime).
 
 Run with:
     $env:QT_QPA_PLATFORM="offscreen"; $env:SDL_AUDIODRIVER="dummy"

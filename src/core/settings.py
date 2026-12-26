@@ -7,7 +7,7 @@ this module owns the validation and the atomic writers for every storage kind:
 * ``avatar``      - ``config/avatar.json`` (via the existing avatar writer)
 * ``personality`` - ``config/personality.json`` (or ``personality.local.json``)
 * ``state``       - ``state/pet_state.json`` runtime overrides
-* ``json``        - another small config file (e.g. ``config/drag_physics.json``)
+* ``json``        - another small config file (e.g. ``config/mood_delivery.json``)
 * ``env``         - ``.env`` secrets/text (never echoed back by the panel)
 * ``none``        - live previews that are not persisted
 * ``action``      - a button with no stored value

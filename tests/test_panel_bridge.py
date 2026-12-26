@@ -116,7 +116,7 @@ def test_state_lists_every_setting_and_keeps_secrets_blank(tmp_path, monkeypatch
 
     state = bridge.state()
 
-    assert len(state["settings"]) == 71
+    assert len(state["settings"]) == 70
     assert [group["id"] for group in state["groups"]][:3] == ["home", "avatar", "face"]
     assert state["home_quick"]
     secret = _public(bridge, "voice.voice_id")
@@ -153,14 +153,14 @@ def test_select_values_with_value_type_int_stay_numeric(tmp_path):
 def test_restart_settings_are_saved_without_calling_live_setters(tmp_path):
     bridge, _seen, calls, root = _bridge(tmp_path)
 
-    result = bridge.apply("avatar.renderer", "vrm")
+    result = bridge.apply("avatar.renderer", "sprite")
 
     assert result["needs_restart"] is True
     assert result["applied"] is False
     assert calls == []
     assert _public(bridge, "avatar.renderer")["needs_restart"] is True
     config = json.loads((root / "config" / "avatar.json").read_text(encoding="utf-8"))
-    assert config["renderer"] == "vrm"
+    assert config["renderer"] == "sprite"
 
 
 def test_secret_is_written_to_env_and_never_echoed(tmp_path):

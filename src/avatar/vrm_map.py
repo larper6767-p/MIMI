@@ -393,9 +393,6 @@ class VrmMap:
 
         expression_contributions: dict[str, float] = {}
         for name, raw_value in merged.items():
-            if intents.is_raw(name):
-                logger.debug("dropping raw VRM intent %r", name)
-                continue
             entry = self.entries.get(name)
             if entry is None:
                 logger.debug("dropping unknown VRM intent %r", name)

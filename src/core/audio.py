@@ -263,8 +263,8 @@ class Speaker:
 
         # Optional hook fired from the playback thread at the moment a sentence's
         # audio actually STARTS (cached or freshly synthesised).  Used by the GUI
-        # to reveal the bubble text, apply body-control tags on the Live2D
-        # model, and install the lip-sync loudness envelope.  Signature:
+        # to reveal the bubble text, apply body-control tags on the avatar
+        # renderer, and install the lip-sync loudness envelope.  Signature:
         #     on_sentence_start(gen, text, mood, tags, envelope=None, frame_ms=None, t0=None, played_at=None, has_audio=False)
         # ``envelope`` is a 0..1 RMS loudness profile (Phase 4a) or None when
         # decode failed / disabled; ``frame_ms`` is the ms per envelope frame.

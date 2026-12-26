@@ -1,6 +1,6 @@
 """Feature 13 Stage A: touch-reaction zones + input classification (pure).
 
-No Qt, no OpenGL, no live2d, no clock reads — every decision takes an explicit
+No Qt, no OpenGL, no renderer runtime, no clock reads — every decision takes an explicit
 timestamp so tests can drive it with a fake clock.
 
 Three pieces:
@@ -53,8 +53,7 @@ DEFAULTS = {
 
 # Frame-relative zone defaults (fractions of the visible frame, y up): the
 # head is the top of the frame, the cheeks sit in the middle of the face,
-# the shoulders are the lower band.  tools/live2d_preview.py lets you
-# re-place them on the model.
+# the shoulders are the lower band.  Override them in config/touch_reactions.json.
 DEFAULT_ZONES: Tuple[Tuple[str, Tuple[float, float, float, float]], ...] = (
     ("head",      (0.30, 0.62, 0.40, 0.38)),
     ("face",      (0.38, 0.40, 0.24, 0.26)),

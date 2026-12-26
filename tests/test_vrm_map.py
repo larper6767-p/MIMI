@@ -165,7 +165,7 @@ def test_unavailable_targets_are_omitted_from_the_pose() -> None:
 
 def test_raw_and_unknown_intents_are_dropped() -> None:
     pose = _map().intents_to_pose(
-        {"raw.ParamAngleX": 20.0, "not.an.intent": 1.0, "body.yaw": 2.0}
+        {"nonsense.intent": 20.0, "not.an.intent": 1.0, "body.yaw": 2.0}
     )
     assert pose.bones["spine"]["y"] == pytest.approx(math.radians(2.0))
 

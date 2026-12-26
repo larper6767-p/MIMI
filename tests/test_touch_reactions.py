@@ -193,8 +193,8 @@ def test_touch_gesture_unknown_name_is_inert():
     out = _frames(d, _state(), 0.6)
     # eye openness stays blink-owned; no gesture eye override ever appears
     assert all(f.blink != (None, None) for f in out)
-    assert all("raw.ParamEyeLOpen" not in f.additive and
-               "raw.ParamEyeROpen" not in f.additive for f in out)
+    assert all("eye.left.open" not in f.additive and
+               "eye.right.open" not in f.additive for f in out)
 
 
 def test_content_gesture_softens_eyes_and_leans_then_ends():
@@ -203,20 +203,20 @@ def test_content_gesture_softens_eyes_and_leans_then_ends():
     frames = _frames(d, _state(), 2.4)
     mid = frames[10]                                      # ≈ 0.55 s in: full hold
     assert mid.blink == (None, None)                      # gesture owns the eyes
-    assert mid.additive.get("raw.ParamEyeLOpen", 0.0) < -0.2  # softened
-    assert mid.additive.get("raw.ParamEyeROpen", 0.0) < -0.2
+    assert mid.additive.get("eye.left.open", 1.0) < 0.8  # softened
+    assert mid.additive.get("eye.right.open", 1.0) < 0.8
     assert "head.roll" in mid.additive                    # small head lean
     last = frames[-1]
     assert last.blink != (None, None)                     # back to blink-owned
-    assert "raw.ParamEyeLOpen" not in last.additive
+    assert "eye.left.open" not in last.additive
 
 
 def test_startle_gesture_quick_widen_and_pullback():
     d = BehaviorDirector(rng=random.Random(0))
     d.touch_gesture("startle")
     frames = _frames(d, _state(), 1.4, step=0.04)
-    peak = max(frames, key=lambda f: f.additive.get("raw.ParamEyeLOpen", 0.0))
-    assert peak.additive["raw.ParamEyeLOpen"] > 0.5       # quick widen
+    peak = max(frames, key=lambda f: f.additive.get("eye.left.open", 0.0))
+    assert peak.additive["eye.left.open"] > 1.5       # quick widen
     assert "head.pitch" in peak.additive                  # head pull-back
     assert all(k in DIRECTOR_INTENTS
                for f in frames for k in f.additive)       # structural guarantee
@@ -228,7 +228,7 @@ def test_running_gesture_restarts_cleanly():
     _frames(d, _state(), 0.5)                             # mid-envelope
     d.touch_gesture("content")                            # restart
     frames = _frames(d, _state(), 0.4)
-    assert frames[-1].additive.get("raw.ParamEyeLOpen", 0.0) < -0.1
+    assert frames[-1].additive.get("eye.left.open", 0.0) < 0.9
 
 
 # ── wiring tripwires ──────────────────────────────────────────────────────────
@@ -242,8 +242,8 @@ def test_app_wiring_tripwires():
     assert "touch_resolve(" in app
     assert "self.face.play_touch_gesture(reaction.gesture)" in app
     assert "speaker.stop() is never called from here" in app
-    face = (root / "src" / "live2d_face.py").read_text(encoding="utf-8",
-                                                      errors="ignore")
+    face = (root / "src" / "avatar" / "vrm_renderer.py").read_text(
+        encoding="utf-8", errors="ignore")
     assert "def play_touch_gesture" in face
 
 

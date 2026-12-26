@@ -222,28 +222,14 @@ def _src(name: str) -> str:
         encoding="utf-8", errors="ignore")
 
 
-def test_widget_measures_the_runtime():
-    face = _src("src/live2d_face.py")
-    assert "def visible_frame" in face
-    assert "def apply_frame" in face
-    assert "GetCanvasSize" in face          # model units
-    assert "GetCanvasSizePixel" in face     # pixels -> the exact px/unit
-
-
-def test_app_uses_the_frame():
+def test_live2d_frame_editor_glue_is_removed():
     app = _src("src/app.py")
-    assert "def _init_frame" in app
-    assert "def _apply_frame" in app
-    assert "def _open_frame_editor" in app
-    assert "def _reset_frame" in app
-    # the continuous resize (2% per notch, no 5% quantisation)
-    assert "step * 0.02" in app
-    assert "step * 0.05" not in app.split("def wheelEvent")[1][:2000]
-    # the pan works on the frame, not on a guessed px-per-unit constant
-    assert "self.face.px_per_unit()" in app
-    # the frame is persisted in the nested config/avatar.json schema
-    assert 'live2d["frame"]' in app
-    assert 'raw.get("face")' not in app
+    for old in ("def _init_frame", "def _apply_frame",
+                "def _open_frame_editor", "def _reset_frame",
+                'live2d["frame"]', 'raw.get("face")'):
+        assert old not in app
+    assert not (Path(__file__).parent.parent / "src" / "live2d_face.py").exists()
+    assert not (Path(__file__).parent.parent / "tools" / "live2d_preview.py").exists()
 
 
 def test_window_size_customisation():
@@ -259,21 +245,11 @@ def test_window_size_customisation():
     assert "step * 0.02" in app
 
 
-def test_window_height_follows_the_frame_aspect():
-    """A tall frame = a tall window (her body cropped vertically), and the
-    height is DERIVED - never a second stored size."""
+def test_window_height_follows_the_face_widget_height():
+    """The face widget is square; its height is derived, never separately
+    stored, after the Live2D arbitrary-aspect frame was removed."""
     app = _src("src/app.py")
     assert "def _face_height" in app
-    assert "frame.h / frame.w" in app
-    # the canvas is a rectangle now
+    assert "def _face_height_px" in app
     assert "self._face_widget().setGeometry(face_x, ft, s, fh)" in app
-    # the height is a property (derived), not an assigned attribute
     assert "self._face_height_px = " not in app
-
-
-def test_preview_has_the_frame_editor():
-    tool = _src("tools/live2d_preview.py")
-    assert "def _toggle_frame_mode" in tool
-    assert "def _save_frame" in tool
-    assert "def _save_pet_size" in tool
-    assert "def _reset_frame" in tool

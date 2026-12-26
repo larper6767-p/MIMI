@@ -2,7 +2,7 @@
 #
 # Windows full-suite CI also installs requirements.txt + requirements-dev.txt.
 # This file is intentionally smaller: it omits Windows-only packages
-# (live2d-py, pycaw) and optional heavy packages (chromadb) that tests skip.
+# (pycaw) and optional heavy packages (chromadb) that tests skip.
 google-genai
 faster-whisper
 fish-audio-sdk

@@ -1,8 +1,8 @@
-"""Pure internal-state model for the Live2D behavior director (Phase 2a).
+"""Pure internal-state model for the behavior director (Phase 2a).
 
-This module is deliberately PURE and testable with no GL/Qt/live2d:
+This module is deliberately PURE and testable with no GL/Qt/renderer runtime:
   - no clock reads — all time is passed in as ``dt`` to :meth:`BehaviorState.update`
-  - no Qt, no OpenGL, no live2d imports
+  - no Qt, no OpenGL, no renderer imports
   - deterministic when given a seeded ``random.Random``
   - step-size independent: decay is exponential, so 10 x 0.1 s == 1 x 1.0 s
     (the raw axes and state_factor are independent of how large each dt is)
