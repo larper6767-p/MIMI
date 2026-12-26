@@ -4684,7 +4684,16 @@ def main():
         except Exception as exc:  # noqa: BLE001 - tray action must not crash
             logger.warning("could not open the Web Studio: %s", exc)
 
+    def _open_photo_booth() -> None:
+        try:
+            from avatar.studio_server import open_studio
+
+            open_studio(mode="photo-booth")
+        except Exception as exc:  # noqa: BLE001 - tray action must not crash
+            logger.warning("could not open Photo Booth: %s", exc)
+
     tray_menu.addAction("Open Studio", _open_studio)
+    tray_menu.addAction("Open Photo Booth", _open_photo_booth)
     mute_act = QAction("Mute voice", checkable=True)
     mute_act.toggled.connect(lambda on: setattr(companion.speaker, "enabled", not on))
     mute_act.setChecked(_restore_muted)

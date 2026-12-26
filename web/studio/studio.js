@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMAnimationLoaderPlugin } from '@pixiv/three-vrm-animation';
 import {
   validatePose,
   validateTimeline,
@@ -16,21 +17,32 @@ import {
   collisionViolations,
   bodySpecPrompt,
 } from './pose_engine.js';
+import {
+  measureExpressionConflicts,
+  normalizeExpressionOverrides,
+} from '../vrm/expression_conflicts.js';
+import { createPhotoBooth } from './photo_booth.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const deg2rad = THREE.MathUtils.degToRad;
 const rad2deg = THREE.MathUtils.radToDeg;
+const requestedMode = new URLSearchParams(window.location.search).get('mode') === 'photo-booth'
+  ? 'photo-booth'
+  : 'studio';
 
 const canvas = $('studio-canvas');
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
-  alpha: false,
+  // Photo Booth composites a transparent WebGL layer over an uploaded image.
+  // Studio mode keeps an opaque scene background and clear alpha.
+  alpha: true,
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 1);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#1b2030');
@@ -75,6 +87,7 @@ transform.addEventListener('mouseUp', onGizmoUp);
 
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
+loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
 const state = {
   spec: null,
@@ -82,6 +95,10 @@ const state = {
   specPrompt: '',
   restPoseDeg: {},
   ready: false,
+  mode: 'studio',
+  modelId: 0,
+  expressionConflicts: {},
+  expressionOverridePolicy: null,
   vrm: null,
   humanoidNames: [],
   expressionNames: [],
@@ -210,7 +227,10 @@ async function boot() {
     await loadLibrary();
     renderTimeline();
     await loadModelUrl('/characters/MIMI2.vrm', 'MIMI2.vrm');
-    setStatus('Ready — drop a .vrm or edit a pose');
+    if (requestedMode === 'photo-booth' && state.mode !== 'photo-booth') {
+      setMode('photo-booth');
+    }
+    if (state.mode !== 'photo-booth') setStatus('Ready — drop a .vrm or edit a pose');
   } catch (err) {
     setStatus(`Startup error: ${err.message}`);
     console.error('[studio] startup', err);
@@ -431,6 +451,7 @@ function mappingValue(control, mapping, boneName, axis) {
 }
 
 function onGizmoUp() {
+  if (state.mode !== 'studio') return;
   const boneName = state.selectedBone;
   const node = state.vrm?.humanoid.getNormalizedBoneNode(boneName);
   if (!node || !state.spec) return;
@@ -480,6 +501,7 @@ function onGizmoUp() {
 }
 
 function onModelClick(event) {
+  if (state.mode !== 'studio') return;
   if (!state.vrm || transform.dragging || transform.axis || state.gizmoMoved) return;
   const rect = renderer.domElement.getBoundingClientRect();
   if (
@@ -514,7 +536,7 @@ function onModelClick(event) {
   }
 }
 
-function applyModelPose() {
+function applyModelPose(dt = 0) {
   if (!state.vrm || !state.spec) return;
   const started = performance.now();
   const source = state.modelPose || state.pose;
@@ -553,6 +575,9 @@ function applyModelPose() {
       manager.setValue(name, weight);
     }
   }
+  // Photo Booth layers (VRMA clip mixer and additive mood) write after the
+  // Studio base pose/expression pass; in Studio mode this is a no-op.
+  photoBooth.applyFrameLayers(dt);
   state.applyMs = performance.now() - started;
 }
 
@@ -609,10 +634,16 @@ function disposeCurrentModel() {
   state.vrm = null;
   state.humanoidNames = [];
   state.expressionNames = [];
+  state.expressionConflicts = {};
+  state.expressionOverridePolicy = null;
 }
 
 function loadModelUrl(url, label, attempt = 0) {
   return new Promise((resolve, reject) => {
+    if (!attempt) {
+      photoBooth.beforeModelLoad();
+      if (state.mode === 'photo-booth') studioSnapshot = null;
+    }
     disposeCurrentModel();
     setStatus(`Loading ${label}…`);
     loader.load(
@@ -643,6 +674,11 @@ function loadModelUrl(url, label, attempt = 0) {
         state.expressionNames = [...new Set(
           expressions.map((expression) => expression.expressionName),
         )].sort();
+        // Same expression conflict measurement / override normalization as the
+        // main VRM page, shared via web/vrm/expression_conflicts.js.
+        state.expressionConflicts = measureExpressionConflicts(vrm);
+        state.expressionOverridePolicy = normalizeExpressionOverrides(vrm);
+        state.modelId += 1;
         $('drop-hint').classList.add('hidden');
         state.pose = {
           version: 1,
@@ -667,10 +703,17 @@ function loadModelUrl(url, label, attempt = 0) {
           state.timeline.duration = Math.max(Number(state.timeline.duration) || 4, 1);
           renderTimeline();
         }
-        applyModelPose();
+        applyModelPose(0);
         vrm.update(0);
-        frameModel();
-        setStatus(`${label} loaded — ${state.expressionNames.length} expressions`);
+        if (state.mode === 'photo-booth') {
+          photoBooth.afterModelLoad();
+          setStatus(
+            `${label} loaded in Photo Booth — ${state.expressionNames.length} expressions`,
+          );
+        } else {
+          frameModel();
+          setStatus(`${label} loaded — ${state.expressionNames.length} expressions`);
+        }
         resolve(vrm);
       },
       (progress) => {
@@ -1048,8 +1091,11 @@ function bindUi() {
   $('close-spec').addEventListener('click', () => $('spec-modal').classList.add('hidden'));
   $('screenshot').addEventListener('click', screenshot);
   $('bg-color').addEventListener('input', () => {
-    scene.background = new THREE.Color($('bg-color').value);
+    if (state.mode === 'photo-booth') photoBooth.onTopbarColorChange();
+    else refreshStudioBackground();
   });
+  $('mode-studio').addEventListener('click', () => setMode('studio'));
+  $('mode-photo-booth').addEventListener('click', () => setMode('photo-booth'));
   $('gizmo-mode').addEventListener('click', () => {
     transform.setMode(transform.mode === 'rotate' ? 'translate' : 'rotate');
     $('gizmo-mode').textContent = transform.mode === 'rotate' ? 'Rotate' : 'Translate';
@@ -1081,6 +1127,7 @@ function bindUi() {
   $('save-pose').addEventListener('click', () => saveDocument('pose'));
   renderer.domElement.addEventListener('pointerup', onModelClick);
   window.addEventListener('keydown', (event) => {
+    if (state.mode !== 'studio') return;
     const tag = event.target?.tagName;
     const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     if (event.ctrlKey && event.key.toLowerCase() === 'z') {
@@ -1101,8 +1148,212 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  photoBooth?.onResize?.();
 }
 window.addEventListener('resize', resize);
+
+// ---------------------------------------------------------------------------
+// Step 22: mode switching / Studio snapshot restoration
+
+let studioSnapshot = null;
+
+function refreshStudioBackground() {
+  const color = /^#[0-9a-fA-F]{6}$/.test($('bg-color')?.value || '')
+    ? $('bg-color').value
+    : '#1b2030';
+  scene.background = new THREE.Color(color);
+  renderer.setClearColor(0x000000, 1);
+  renderer.setClearAlpha(1);
+  $('photo-backdrop')?.classList.add('hidden');
+}
+
+function neutralPoseDocument() {
+  return {
+    version: 1,
+    joints: {},
+    hands: {
+      left: state.spec?.hands?.poses?.[0] || 'relaxed',
+      right: state.spec?.hands?.poses?.[0] || 'relaxed',
+    },
+    expressions: {},
+    gaze: { yaw: 0, pitch: 0 },
+  };
+}
+
+// Photo Booth rest pose / clip stop: neutral semantic pose with a single rest
+// key so stopping any Studio playback actually returns the model to rest.
+function clearPose() {
+  stopPlayback();
+  state.dragBone = '';
+  state.gizmoMoved = false;
+  state.pose = neutralPoseDocument();
+  state.modelPose = null;
+  state.selectedKey = 0;
+  state.timeline = {
+    version: 1,
+    name: 'Photo Booth rest',
+    duration: 4,
+    keys: [{ t: 0, ease: 'smooth', pose: clone(state.pose) }],
+  };
+  setPlayhead(0);
+  renderTimeline();
+  refreshAllControls();
+}
+
+function applyPoseNow() {
+  if (!state.vrm) return;
+  applyModelPose(0);
+  state.vrm.update(0);
+}
+
+function startPhotoGesture(document, name) {
+  try {
+    const timeline = normalizeDoc(clone(document));
+    const lastT = timeline.keys[timeline.keys.length - 1]?.t || 0;
+    timeline.duration = Math.max(Number(timeline.duration) || 0, lastT, 0.1);
+    timeline.name = timeline.name || name;
+    state.timeline = timeline;
+    state.selectedKey = 0;
+    state.modelPose = null;
+    setPlayhead(0);
+    previewAt(0);
+    renderTimeline();
+    $('tl-duration').value = String(state.timeline.duration);
+    startPlayback();
+    return true;
+  } catch (err) {
+    console.warn('[studio] photo booth gesture', err);
+    return false;
+  }
+}
+
+function updateModeUi() {
+  const photo = state.mode === 'photo-booth';
+  $('mode-studio')?.classList.toggle('active', !photo);
+  $('mode-photo-booth')?.classList.toggle('active', photo);
+  $('photo-booth-panel')?.classList.toggle('hidden', !photo);
+  document.body.classList.toggle('mode-photo-booth', photo);
+}
+
+function captureStudioSnapshot() {
+  return {
+    modelId: state.modelId,
+    pose: clone(state.pose),
+    timeline: clone(state.timeline),
+    modelPose: state.modelPose ? clone(state.modelPose) : null,
+    playhead: state.playhead,
+    selectedKey: state.selectedKey,
+    selectedBone: state.selectedBone,
+    playing: state.playing,
+    cameraPosition: camera.position.clone(),
+    cameraQuaternion: camera.quaternion.clone(),
+    cameraNear: camera.near,
+    cameraFar: camera.far,
+    cameraAspect: camera.aspect,
+    cameraFov: camera.fov,
+    orbitTarget: orbit.target.clone(),
+  };
+}
+
+function restoreStudioSnapshot(snapshot) {
+  state.pose = clone(snapshot.pose);
+  state.timeline = clone(snapshot.timeline);
+  state.modelPose = snapshot.modelPose ? clone(snapshot.modelPose) : null;
+  state.playhead = snapshot.playhead;
+  state.selectedKey = snapshot.selectedKey;
+  state.dragBone = '';
+  state.gizmoMoved = false;
+  camera.position.copy(snapshot.cameraPosition);
+  camera.quaternion.copy(snapshot.cameraQuaternion);
+  camera.near = snapshot.cameraNear;
+  camera.far = snapshot.cameraFar;
+  camera.aspect = snapshot.cameraAspect;
+  camera.fov = snapshot.cameraFov;
+  camera.updateProjectionMatrix();
+  orbit.target.copy(snapshot.orbitTarget);
+  orbit.enabled = true;
+  orbit.update();
+  setPlayhead(snapshot.playhead);
+  renderTimeline();
+  refreshAllControls();
+  $('tl-duration').value = String(state.timeline.duration);
+  selectBone(snapshot.selectedBone || '');
+  if (snapshot.playing) {
+    state.playing = true;
+    state.playStartedAt = performance.now() - snapshot.playhead * 1000;
+    state.lastPreviewAt = 0;
+    $('tl-play').textContent = 'Pause';
+  } else {
+    stopPlayback();
+  }
+}
+
+function drainOrbitMomentum() {
+  // OrbitControls' damping keeps residual spherical/pan velocity between
+  // frames.  Running one non-damped update consumes and clears it; callers
+  // re-pin the saved camera immediately afterwards.
+  const damping = orbit.enableDamping;
+  orbit.enableDamping = false;
+  orbit.update();
+  orbit.enableDamping = damping;
+}
+
+function enterPhotoBooth() {
+  studioSnapshot = captureStudioSnapshot();
+  stopPlayback();
+  selectBone('');
+  state.dragBone = '';
+  state.gizmoMoved = false;
+  orbit.enabled = false;
+  if (orbit.enableDamping) {
+    drainOrbitMomentum();
+    camera.position.copy(studioSnapshot.cameraPosition);
+    camera.quaternion.copy(studioSnapshot.cameraQuaternion);
+    orbit.target.copy(studioSnapshot.orbitTarget);
+  }
+  grid.visible = false;
+  state.mode = 'photo-booth';
+  updateModeUi();
+  resize();
+  $('spec-modal')?.classList.add('hidden');
+  photoBooth.enter();
+  setStatus('Photo Booth ready');
+}
+
+function leavePhotoBooth() {
+  photoBooth.exit();
+  state.mode = 'studio';
+  updateModeUi();
+  resize();
+  orbit.enabled = true;
+  grid.visible = true;
+  const snapshot = studioSnapshot;
+  const sameModel = Boolean(
+    snapshot && state.vrm && snapshot.modelId === state.modelId,
+  );
+  if (sameModel) {
+    restoreStudioSnapshot(snapshot);
+    refreshStudioBackground();
+    applyPoseNow();
+    setStatus('Studio restored');
+  } else {
+    state.modelPose = null;
+    if (state.vrm) frameModel();
+    renderTimeline();
+    refreshAllControls();
+    refreshStudioBackground();
+    applyPoseNow();
+    setStatus(state.vrm ? 'Studio ready' : 'Load a .vrm to begin');
+  }
+  studioSnapshot = null;
+}
+
+function setMode(mode) {
+  const wanted = mode === 'photo-booth' ? 'photo-booth' : 'studio';
+  if (state.mode === wanted) return;
+  if (wanted === 'photo-booth') enterPhotoBooth();
+  else leavePhotoBooth();
+}
 
 let lastFrameAt = performance.now();
 function animate(now) {
@@ -1110,8 +1361,17 @@ function animate(now) {
   const dt = Math.min((now - lastFrameAt) / 1000, 0.1);
   lastFrameAt = now;
   stepPlayback(now);
+  if (state.mode === 'photo-booth') {
+    if (state.vrm) {
+      applyModelPose(dt);
+      state.vrm.update(dt);
+    }
+    photoBooth.tick(now);
+    renderer.render(scene, camera);
+    return;
+  }
   if (state.vrm) {
-    applyModelPose();
+    applyModelPose(dt);
     state.vrm.update(dt);
   }
   orbit.update();
@@ -1177,16 +1437,67 @@ window.studio = {
   getTimeline: () => clone(state.timeline),
   getState: () => ({
     ready: state.ready,
+    mode: state.mode,
+    modelId: state.modelId,
     model: Boolean(state.vrm),
     expressions: [...state.expressionNames],
+    expressionConflicts: clone(state.expressionConflicts),
     collisions: clone(state.collisions),
     fps: state.fps,
     applyMs: state.applyMs,
+    playing: state.playing,
+    playhead: state.playhead,
   }),
+  getCameraState() {
+    return {
+      position: camera.position.toArray(),
+      quaternion: camera.quaternion.toArray(),
+      target: orbit.target.toArray(),
+      fov: camera.fov,
+      near: camera.near,
+      far: camera.far,
+      orbitEnabled: orbit.enabled,
+    };
+  },
   save: saveDocument,
   screenshot,
   captureDataURL,
+  getBoneWorldPosition(name) {
+    const node = state.vrm?.humanoid?.getNormalizedBoneNode(name);
+    if (!node) return null;
+    state.vrm.scene.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    node.getWorldPosition(v);
+    return v.toArray();
+  },
+  getBoneRotation(name) {
+    const node = state.vrm?.humanoid?.getNormalizedBoneNode(name);
+    return node ? [node.rotation.x, node.rotation.y, node.rotation.z] : null;
+  },
+  getExpressionWeight(name) {
+    return Number(state.vrm?.expressionManager?.getValue(name) || 0);
+  },
 };
+
+const photoBooth = createPhotoBooth({
+  canvas,
+  renderer,
+  scene,
+  camera,
+  state,
+  loader,
+  api,
+  setStatus,
+  getBgColor: () => $('bg-color')?.value || '#1b2030',
+  setBgColor: (color) => {
+    if ($('bg-color')) $('bg-color').value = color;
+  },
+  clearPose,
+  applyPoseNow,
+  startGesture: startPhotoGesture,
+  stopGesture: () => stopPlayback(),
+});
+window.studio.photoBooth = photoBooth;
 
 bindUi();
 resize();

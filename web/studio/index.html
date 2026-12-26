@@ -11,7 +11,8 @@
       "imports": {
         "three": "../vendor/three/build/three.module.js",
         "three/addons/": "../vendor/three/examples/jsm/",
-        "@pixiv/three-vrm": "../vendor/three-vrm/three-vrm.module.min.js"
+        "@pixiv/three-vrm": "../vendor/three-vrm/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "../vendor/three-vrm-animation/three-vrm-animation.module.min.js"
       }
     }
   </script>
@@ -19,23 +20,27 @@
 <body>
   <header id="topbar">
     <div class="brand">Evelyn <span>Body Studio</span> <em>v0</em></div>
+    <div class="mode-toggle" role="group" aria-label="Studio mode">
+      <button id="mode-studio" class="active" title="Author poses and timelines">Studio</button>
+      <button id="mode-photo-booth" title="Pose, frame and capture photos/video">Photo Booth</button>
+    </div>
     <div class="model-actions">
       <button id="load-mimi">Load MIMI2</button>
       <label class="file-button">Open .vrm<input id="vrm-file" type="file" accept=".vrm" /></label>
     </div>
     <div class="tool-actions">
-      <label class="check"><input id="mirror" type="checkbox" /> Mirror L/R</label>
-      <button id="undo" title="Ctrl+Z">Undo</button>
-      <button id="redo" title="Ctrl+Shift+Z">Redo</button>
-      <button id="export-spec">Export Body Spec</button>
-      <button id="screenshot">Screenshot</button>
-      <label class="bg">BG <input id="bg-color" type="color" value="#1b2030" /></label>
+      <label class="check studio-only"><input id="mirror" type="checkbox" /> Mirror L/R</label>
+      <button id="undo" class="studio-only" title="Ctrl+Z">Undo</button>
+      <button id="redo" class="studio-only" title="Ctrl+Shift+Z">Redo</button>
+      <button id="export-spec" class="studio-only">Export Body Spec</button>
+      <button id="screenshot" class="studio-only">Screenshot</button>
+      <label class="bg" title="Solid background color shared by both modes">BG <input id="bg-color" type="color" value="#1b2030" /></label>
     </div>
-    <div class="status" id="status">Starting…</div>
+    <div class="status" id="status">Starting...</div>
   </header>
 
   <main id="layout">
-    <aside id="left-panel">
+    <aside id="left-panel" class="studio-only">
       <section class="panel">
         <h2>Body controls</h2>
         <p class="hint">Sliders are degrees relative to the rest pose. Click a part name to attach the rotate gizmo to its bone.</p>
@@ -64,14 +69,91 @@
       </section>
     </aside>
 
+    <aside id="photo-booth-panel" class="hidden" aria-label="Photo Booth controls">
+      <div class="booth-tabs" role="tablist" aria-label="Photo Booth tools">
+        <button class="booth-tab active" data-tab="pose" role="tab" aria-selected="true">Pose</button>
+        <button class="booth-tab" data-tab="mood" role="tab" aria-selected="false">Mood</button>
+        <button class="booth-tab" data-tab="camera" role="tab" aria-selected="false">Camera</button>
+        <button class="booth-tab" data-tab="background" role="tab" aria-selected="false">Background</button>
+        <button class="booth-tab" data-tab="capture" role="tab" aria-selected="false">Capture</button>
+      </div>
+
+      <section class="booth-tab-panel active" data-panel="pose">
+        <h2>Pose &amp; gestures</h2>
+        <p class="hint">Click a gesture timeline to play it. Click again or Stop to return to rest.</p>
+        <div id="booth-gesture-list" class="booth-list"></div>
+        <h2 class="booth-subhead">VRMA clips</h2>
+        <p class="hint">Existing idle, nod, shake and tilt clips. Click again or Stop to return to rest.</p>
+        <div id="booth-clip-list" class="booth-grid"></div>
+        <div class="booth-now" id="booth-pose-status">Nothing playing</div>
+        <button id="booth-stop-pose" class="wide">Stop pose / clip</button>
+      </section>
+
+      <section class="booth-tab-panel" data-panel="mood">
+        <h2>Expression &amp; mood</h2>
+        <p class="hint">Uses config/vrm_moods.json presets and the same face-safe mapping and crossfade as the pet.</p>
+        <div id="booth-mood-list" class="booth-grid"></div>
+        <p id="booth-mood-status" class="hint">Current mood: idle</p>
+      </section>
+
+      <section class="booth-tab-panel" data-panel="camera">
+        <h2>Camera &amp; framing</h2>
+        <p class="hint">Drag to orbit, Shift-drag or right-drag to pan, wheel to zoom, double-click to reset.</p>
+        <div id="booth-view-buttons" class="booth-grid">
+          <button data-view="full_body">Full body</button>
+          <button data-view="upper_body">Upper body</button>
+          <button data-view="face">Face</button>
+          <button data-view="hands">Hands</button>
+          <button data-view="reset">Reset view</button>
+        </div>
+        <div id="booth-view-readout" class="booth-readout"></div>
+      </section>
+
+      <section class="booth-tab-panel" data-panel="background">
+        <h2>Background</h2>
+        <p class="hint">Solid swatches or an uploaded image sit behind the model and are baked into captures. The topbar BG color stays in sync.</p>
+        <div id="booth-swatches" class="booth-swatches"></div>
+        <div class="booth-bg-actions">
+          <label class="file-button">Upload image<input id="booth-bg-image" type="file" accept="image/*" /></label>
+          <button id="booth-bg-use-image" class="hidden">Use image</button>
+          <button id="booth-bg-remove" class="hidden">Remove image</button>
+        </div>
+        <p id="booth-bg-status" class="hint">Solid color background.</p>
+      </section>
+
+      <section class="booth-tab-panel" data-panel="capture">
+        <h2>Capture</h2>
+        <div class="booth-field">
+          <label for="booth-aspect">Frame / aspect ratio</label>
+          <select id="booth-aspect">
+            <option value="native">Viewport (native)</option>
+            <option value="square">Square (1:1)</option>
+            <option value="portrait">Portrait (3:4)</option>
+            <option value="widescreen">Widescreen (16:9)</option>
+          </select>
+        </div>
+        <p class="hint">Photos are cropped onto an offscreen canvas; the live viewport is never resized.</p>
+        <button id="booth-screenshot" class="primary wide">Take photo (PNG)</button>
+        <hr />
+        <button id="booth-record" class="wide">Start recording</button>
+        <p id="booth-video-status" class="hint"></p>
+        <p class="hint">Client-side WebM via canvas.captureStream + MediaRecorder, saved when stopped or at the hard 15 second cap.</p>
+      </section>
+    </aside>
+
     <section id="viewport">
+      <div id="photo-backdrop" class="hidden"></div>
       <canvas id="studio-canvas"></canvas>
-      <div id="drop-hint">Drop a .vrm here — validated by the local server</div>
+      <div id="drop-hint">Drop a .vrm here - validated by the local server</div>
       <div id="collision-badge" class="badge hidden">Collision guard: clear</div>
-      <div id="perf-badge">–</div>
+      <div id="recording-indicator" class="recording hidden">
+        <span class="rec-dot"></span>
+        <span id="recording-text">REC 0:00 / 0:15</span>
+      </div>
+      <div id="perf-badge">-</div>
     </section>
 
-    <aside id="right-panel">
+    <aside id="right-panel" class="studio-only">
       <section class="panel">
         <h2>Timeline</h2>
         <div class="timeline-controls">

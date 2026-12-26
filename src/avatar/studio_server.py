@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import tempfile
 import threading
@@ -32,15 +33,32 @@ from avatar.body_spec import (
     validate_pose,
     validate_timeline,
 )
+from avatar.vrm_animations import VrmAnimationError, load_animation_manifest
+from avatar.vrm_gestures import VrmGestureError, load_gesture_manifest
 from avatar.vrm_hands import HandPoseError, load_hand_poses
+from avatar.vrm_map import load_vrm_map
 from avatar.vrm_models import MAX_VRM_BYTES, VrmValidationError, validate_vrm
+from avatar.vrm_moods import face_safe_weights, load_vrm_moods
 
-__all__ = ["StudioServer", "open_studio", "StudioError"]
+__all__ = [
+    "StudioServer",
+    "open_studio",
+    "StudioError",
+    "PHOTO_BOOTH_MODE",
+]
 
 logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _POSE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
 _MAX_JSON_BYTES = 2 * 1024 * 1024
+PHOTO_BOOTH_MODE = "photo-booth"
+_MODE_ALIASES = {
+    "studio": "studio",
+    "": "studio",
+    "photo-booth": PHOTO_BOOTH_MODE,
+    "photo_booth": PHOTO_BOOTH_MODE,
+    "photobooth": PHOTO_BOOTH_MODE,
+}
 
 
 class StudioError(ValueError):
@@ -77,6 +95,130 @@ def _pose_library(root: Path) -> list[dict[str, Any]]:
     return entries
 
 
+def _clip_label(name: str) -> str:
+    return " ".join(part.capitalize() for part in name.replace("-", "_").split("_"))
+
+
+def _root_body_inputs(root: Path) -> tuple[dict[str, Any], Any]:
+    spec_path = root / "config" / "body_spec.json"
+    hand_path = root / "config" / "vrm_hand_poses.json"
+    spec = load_body_spec(spec_path if spec_path.is_file() else None)
+    hands = load_hand_poses(hand_path if hand_path.is_file() else None)
+    return spec, hands
+
+
+def _photo_booth_catalog(root: Path) -> dict[str, Any]:
+    """Validated Photo Booth data: gesture timelines, VRMA clips and moods."""
+    gestures: list[dict[str, Any]] = []
+    gesture_manifest = root / "assets" / "poses" / "gestures" / "manifest.json"
+    if gesture_manifest.is_file():
+        try:
+            spec, hands = _root_body_inputs(root)
+            for gesture in load_gesture_manifest(
+                gesture_manifest, spec=spec, hand_library=hands
+            ):
+                document = gesture.timeline
+                gestures.append(
+                    {
+                        "name": gesture.name,
+                        "file": gesture.path.name,
+                        "display_name": str(document.get("name") or gesture.name),
+                        "description": str(document.get("description") or ""),
+                        "kind": gesture.kind,
+                        "tags": list(gesture.tags),
+                        "aliases": list(gesture.aliases),
+                        "duration": float(gesture.duration),
+                        "timeline": document,
+                    }
+                )
+        except (VrmGestureError, BodySpecError, HandPoseError, OSError) as exc:
+            logger.warning("[studio] could not load gesture catalog: %s", exc)
+
+    clips: list[dict[str, Any]] = []
+    animation_manifest = root / "assets" / "animations" / "manifest.json"
+    if animation_manifest.is_file():
+        try:
+            for clip in load_animation_manifest(animation_manifest):
+                clips.append(
+                    {
+                        "name": clip.name,
+                        "label": _clip_label(clip.name),
+                        "file": clip.path.name,
+                        "url": f"/assets/animations/{clip.path.name}",
+                        "tags": list(clip.tags),
+                        "source": clip.source,
+                        "author": clip.author,
+                        "license": clip.license,
+                    }
+                )
+        except (VrmAnimationError, OSError) as exc:
+            logger.warning("[studio] could not load animation catalog: %s", exc)
+
+    mood_map = load_vrm_moods(root / "config" / "vrm_moods.json")
+    moods = [
+        {
+            "name": mood.name,
+            "expressions": dict(mood.expressions),
+            "intents": dict(mood.intents),
+            "speaking_max_weight": float(mood.speaking_max_weight),
+        }
+        for mood in mood_map.moods.values()
+    ]
+    return {
+        "gestures": gestures,
+        "clips": clips,
+        "moods": moods,
+        "crossfade_k": float(mood_map.crossfade_k),
+        "face_safe": {
+            "eye_open_floor": float(mood_map.eye_open_floor),
+            "speaking_mouth_budget": float(mood_map.speaking_mouth_budget),
+            "idle_mouth_budget": float(mood_map.idle_mouth_budget),
+        },
+    }
+
+
+def _optional_string_set(raw: Any, field: str) -> set[str] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)) or len(raw) > 256:
+        raise StudioError(f"{field} must be an array of at most 256 names")
+    out: set[str] = set()
+    for item in raw:
+        if isinstance(item, str) and 0 < len(item) <= 64:
+            out.add(item)
+    return out
+
+
+def _sanitize_conflicts(raw: Any) -> dict[str, dict[str, float]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise StudioError("conflicts must be a JSON object")
+    if len(raw) > 128:
+        raise StudioError("too many conflict entries")
+    out: dict[str, dict[str, float]] = {}
+    for expression, values in raw.items():
+        if (
+            not isinstance(expression, str)
+            or not expression.strip()
+            or len(expression) > 64
+            or not isinstance(values, Mapping)
+        ):
+            continue
+        try:
+            eye = float(values.get("eye", 0.0))
+            mouth = float(values.get("mouth", 0.0))
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(eye) and math.isfinite(mouth)):
+            continue
+        out[expression.strip()] = {
+            "eye": min(10.0, max(0.0, eye)),
+            "mouth": min(10.0, max(0.0, mouth)),
+        }
+    return out
+
+
 class StudioServer:
     """A tiny local HTTP server with a bounded, validated API."""
 
@@ -97,8 +239,19 @@ class StudioServer:
 
     @property
     def url(self) -> str:
+        return self.url_for("studio")
+
+    def url_for(self, mode: str = "studio") -> str:
         port = self._httpd.server_address[1] if self._httpd else self.port
-        return f"http://{self.host}:{port}/web/studio/index.html"
+        base = f"http://{self.host}:{port}/web/studio/index.html"
+        canonical = _MODE_ALIASES.get(str(mode or "studio").strip().lower())
+        if canonical is None:
+            raise ValueError("mode must be 'studio' or 'photo-booth'")
+        return f"{base}?mode={canonical}" if canonical == PHOTO_BOOTH_MODE else base
+
+    @property
+    def photo_booth_url(self) -> str:
+        return self.url_for(PHOTO_BOOTH_MODE)
 
     def start(self) -> "StudioServer":
         if self._httpd is not None:
@@ -180,6 +333,18 @@ class StudioServer:
                     return True
                 if path == "/api/poses":
                     self._json(HTTPStatus.OK, {"poses": _pose_library(server.root)})
+                    return True
+                if path == "/api/photo_booth":
+                    try:
+                        payload = _photo_booth_catalog(server.root)
+                    except (BodySpecError, HandPoseError, ValueError, OSError) as exc:
+                        logger.warning("[studio] photo booth catalog failed: %s", exc)
+                        self._json(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            {"error": "catalog_unavailable", "message": str(exc)},
+                        )
+                        return True
+                    self._json(HTTPStatus.OK, payload)
                     return True
                 if path.startswith("/api/poses/"):
                     filename = path[len("/api/poses/"):]
@@ -266,6 +431,26 @@ class StudioServer:
                         },
                     )
                     return True
+                if path == "/api/photo_booth/mood":
+                    try:
+                        body = json.loads(self._read_body(_MAX_JSON_BYTES))
+                    except (StudioError, json.JSONDecodeError) as exc:
+                        self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return True
+                    try:
+                        result = server._resolve_photo_booth_mood(body)
+                    except StudioError as exc:
+                        self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return True
+                    except (OSError, ValueError) as exc:
+                        logger.warning("[studio] mood resolve failed: %s", exc)
+                        self._json(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            {"error": "mood_unavailable", "message": str(exc)},
+                        )
+                        return True
+                    self._json(HTTPStatus.OK, result)
+                    return True
                 if path == "/api/poses":
                     try:
                         body = json.loads(self._read_body(_MAX_JSON_BYTES))
@@ -316,6 +501,53 @@ class StudioServer:
             if converted:
                 out[bone] = converted
         return out
+
+    def _photo_booth_mood_path(self) -> Path:
+        return self.root / "config" / "vrm_moods.json"
+
+    def _resolve_photo_booth_mood(self, body: Any) -> dict[str, Any]:
+        """Reuse the main app's mood -> face-safe weights -> intent pose path."""
+        if not isinstance(body, Mapping):
+            raise StudioError("body must be a JSON object")
+        raw_name = body.get("mood")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            raise StudioError("mood must be a non-empty name")
+        name = raw_name.strip().lower()
+        if len(name) > 64:
+            raise StudioError("mood name is too long")
+        mood_map = load_vrm_moods(self._photo_booth_mood_path())
+        spec = mood_map.spec(name)
+        if spec is None:
+            raise StudioError(f"unknown mood: {name}")
+        conflicts = _sanitize_conflicts(body.get("conflicts"))
+        weights = face_safe_weights(
+            spec,
+            conflicts,
+            speaking=False,
+            eye_open_floor=mood_map.eye_open_floor,
+            speaking_mouth_budget=mood_map.speaking_mouth_budget,
+            idle_mouth_budget=mood_map.idle_mouth_budget,
+        )
+        expressions = _optional_string_set(body.get("expressions"), "expressions")
+        bones = _optional_string_set(
+            body.get("humanoid_bones", body.get("bones")), "humanoid_bones"
+        )
+        has_lookat = bool(body.get("has_lookat", False))
+        vrm_map = load_vrm_map(self.root / "config" / "avatar_maps" / "vrm.json")
+        pose = vrm_map.intents_to_pose(
+            additive=spec.intents,
+            humanoid_bones=bones,
+            expressions=expressions,
+            has_lookat=has_lookat,
+            expression_layer=weights,
+        )
+        return {
+            "ok": True,
+            "mood": spec.name,
+            "pose": pose.to_dict(),
+            "face_safe_expressions": dict(weights),
+            "crossfade_k": float(mood_map.crossfade_k),
+        }
 
     def _save_pose(self, body: Any) -> dict[str, Any]:
         if not isinstance(body, Mapping):
@@ -392,11 +624,13 @@ def open_studio(
     *,
     browse: bool = True,
     port: int = 0,
+    mode: str = "studio",
 ) -> StudioServer:
     """Start (or reuse) the local Studio server and open the system browser."""
     global _SERVER
     if _SERVER is None:
         _SERVER = StudioServer(root, port=port).start()
+    url = _SERVER.url_for(mode)
     if browse:
-        webbrowser.open(_SERVER.url)
+        webbrowser.open(url)
     return _SERVER
