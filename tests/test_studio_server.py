@@ -16,7 +16,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from avatar.studio_server import StudioServer  # noqa: E402
 
-MODEL = ROOT / "characters" / "MIMI2.vrm"
+# Use a regular-byte committed fixture instead of characters/MIMI2.vrm: the
+# latter is Git LFS-backed and is only an unvalidated pointer in plain CI
+# checkouts, which the server (correctly) rejects with 400.
+MODEL = ROOT / "tests" / "fixtures" / "synthetic_vrm1_reduced.vrm"
 
 
 @pytest.fixture()
@@ -143,7 +146,7 @@ def test_save_rejects_bad_filename(studio):
     assert "filename" in result["error"]
 
 
-@pytest.mark.skipif(not MODEL.is_file(), reason="MIMI2.vrm is not present")
+@pytest.mark.skipif(not MODEL.is_file(), reason="synthetic VRM fixture is not present")
 def test_upload_validates_vrm_and_streams_it_back(studio):
     port = studio._httpd.server_address[1]
     raw = MODEL.read_bytes()
@@ -152,12 +155,12 @@ def test_upload_validates_vrm_and_streams_it_back(studio):
         raw,
         {
             "Content-Type": "application/octet-stream",
-            "X-Filename": "MIMI2.vrm",
+            "X-Filename": MODEL.name,
         },
     )
     assert status == 200
     assert result["ok"] is True
-    assert result["filename"] == "MIMI2.vrm"
+    assert result["filename"] == MODEL.name
     assert result["size"] == len(raw)
     assert result["sha1"]
     status, body = _get(
