@@ -18,6 +18,23 @@ import {
   VRMAnimationLoaderPlugin,
   createVRMAnimationClip,
 } from '@pixiv/three-vrm-animation';
+import {
+  VIEW_ZOOM_MIN,
+  VIEW_ZOOM_MAX,
+  VIEW_TWEEN_MS,
+  clampNumber,
+  wrapDegrees,
+  clampViewObject,
+  lerpAngle,
+  presetViewTarget,
+  updateViewBasis as syncViewBasis,
+  computeViewTarget,
+  placeCameraForView,
+} from './view_engine.js';
+import {
+  measureExpressionConflicts,
+  normalizeExpressionOverrides,
+} from './expression_conflicts.js';
 
 const canvas = document.getElementById('vrm-canvas');
 const pageParams = new URLSearchParams(window.location.search);
@@ -328,11 +345,6 @@ scene.background = null;
 const viewState = {
   yaw: 11, pitch: 3, zoom: 1, panX: 0, panY: 0, panZ: 0,
 };
-const VIEW_PITCH_LIMIT = 80.0;
-const VIEW_ZOOM_MIN = 0.08;
-const VIEW_ZOOM_MAX = 2.2;
-const VIEW_PAN_LIMIT = 0.4;
-const VIEW_TWEEN_MS = 320;
 // Step 16c: the final look-at clamp.  The neck+head chain is allowed to turn
 // this far relative to the chest; anything beyond is clamped after clips and
 // intents are composed (a clip can add head motion the Python intent map
@@ -565,68 +577,26 @@ function frameModel(model, calibration = calibrationState) {
   return calibrationState;
 }
 
-function clampNumber(value, lo, hi) {
-  return value < lo ? lo : value > hi ? hi : value;
-}
-
-function wrapDegrees(value) {
-  return ((value + 180) % 360 + 360) % 360 - 180;
-}
-
 function updateViewBasis() {
-  const yaw = THREE.MathUtils.degToRad(viewState.yaw);
-  const pitch = THREE.MathUtils.degToRad(viewState.pitch);
-  const cosPitch = Math.cos(pitch);
-  viewDirection.set(
-    Math.sin(yaw) * cosPitch,
-    Math.sin(pitch),
-    Math.cos(yaw) * cosPitch,
-  );
-  viewRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
-  viewUp.crossVectors(viewDirection, viewRight).normalize();
+  syncViewBasis(viewState, viewDirection, viewRight, viewUp);
 }
 
 function viewTargetFromState(state = viewState) {
   updateViewBasis();
-  return viewTarget.copy(modelCenter)
-    .addScaledVector(viewRight, (state.panX || 0) * baseDistance)
-    .addScaledVector(viewUp, (state.panY || 0) * baseDistance)
-    .addScaledVector(viewDirection, (state.panZ || 0) * baseDistance);
+  return computeViewTarget(
+    state,
+    modelCenter,
+    baseDistance,
+    viewDirection,
+    viewRight,
+    viewUp,
+    viewTarget,
+  );
 }
 
 function applyView() {
-  const distance = baseDistance * viewState.zoom;
   const target = viewTargetFromState();
-  camera.position.copy(target).addScaledVector(viewDirection, distance);
-  camera.up.set(0, 1, 0);
-  camera.lookAt(target);
-  // Close focus needs a proportional near plane; the old fixed 0.05 clipped
-  // the face at the new 0.08x minimum distance.
-  camera.near = Math.max(distance / 100.0, 0.005);
-  camera.far = Math.max(distance * 10.0, 10.0);
-  camera.updateProjectionMatrix();
-}
-
-function clampViewObject(state) {
-  const next = { ...state };
-  if (Number.isFinite(Number(next.yaw))) {
-    next.yaw = wrapDegrees(Number(next.yaw));
-  }
-  if (Number.isFinite(Number(next.pitch))) {
-    next.pitch = clampNumber(Number(next.pitch), -VIEW_PITCH_LIMIT, VIEW_PITCH_LIMIT);
-  }
-  if (Number.isFinite(Number(next.zoom))) {
-    next.zoom = clampNumber(Number(next.zoom), VIEW_ZOOM_MIN, VIEW_ZOOM_MAX);
-  }
-  const panX = Number(next.panX) || 0;
-  const panY = Number(next.panY) || 0;
-  const panZ = Number(next.panZ) || 0;
-  const length = Math.hypot(panX, panY, panZ);
-  const scale = length > VIEW_PAN_LIMIT ? VIEW_PAN_LIMIT / length : 1;
-  next.panX = panX * scale;
-  next.panY = panY * scale;
-  next.panZ = panZ * scale;
-  return next;
+  placeCameraForView(camera, viewState, target, baseDistance, viewDirection);
 }
 
 function setView(yaw, pitch, zoom, panX, panY, panZ, easeMs) {
@@ -647,11 +617,6 @@ function setView(yaw, pitch, zoom, panX, panY, panZ, easeMs) {
     Object.assign(viewState, next);
     if (vrm) applyView();
   }
-}
-
-function lerpAngle(from, to, t) {
-  let delta = wrapDegrees(to - from);
-  return from + delta * t;
 }
 
 function startViewTween(target, durationMs) {
@@ -1002,45 +967,17 @@ function applyViewPreset(name) {
   const leftHand = boneWorldPositionByName('leftHand');
   const rightHand = boneWorldPositionByName('rightHand');
 
-  let target = modelCenter.clone();
-  let radius = 0.0;
-  if (name === 'upper_body' && head && hips) {
-    target = head.clone().add(hips).multiplyScalar(0.5);
-    radius = head.distanceTo(hips) * 0.75;
-  } else if (name === 'face' && head) {
-    target = head.clone();
-    const headSize = neck ? head.distanceTo(neck) : 0.11;
-    radius = Math.max(headSize * 1.25, 0.06);
-  } else if (name === 'hands' && (leftHand || rightHand)) {
-    if (leftHand && rightHand) {
-      target = leftHand.clone().add(rightHand).multiplyScalar(0.5);
-      radius = Math.max(leftHand.distanceTo(rightHand) * 0.7, 0.12);
-    } else {
-      target = (leftHand || rightHand).clone();
-      radius = 0.14;
-    }
-  }
-
-  const fov = THREE.MathUtils.degToRad(camera.fov);
-  const tanHalf = Math.max(Math.tan(fov / 2), 1e-3);
-  let zoom = 1.0;
-  if (radius > 0) {
-    const fitHeight = radius / tanHalf;
-    const fitWidth = radius / (tanHalf * Math.max(camera.aspect, 0.01));
-    zoom = (Math.max(fitHeight, fitWidth) * 1.15) / Math.max(baseDistance, 1e-6);
-  }
-  updateViewBasis();
-  const offset = target
-    .clone()
-    .sub(modelCenter)
-    .divideScalar(Math.max(baseDistance, 1e-6));
-  const next = clampViewObject({
-    yaw: viewState.yaw,
-    pitch: viewState.pitch,
-    zoom,
-    panX: offset.dot(viewRight),
-    panY: offset.dot(viewUp),
-    panZ: offset.dot(viewDirection),
+  const next = presetViewTarget(name, {
+    state: viewState,
+    head,
+    neck,
+    hips,
+    leftHand,
+    rightHand,
+    center: modelCenter,
+    baseDistance,
+    cameraAspect: camera.aspect,
+    fovDeg: camera.fov,
   });
   lastViewChangeAt = performance.now();
   startViewTween(next, VIEW_TWEEN_MS);
@@ -1715,8 +1652,8 @@ function loadModel(command) {
       modelCenter.copy(framing.center);
       modelBoundsCache = preciseBox;
       scene.add(vrm.scene);
-      expressionOverridePolicy = normalizeExpressionOverrides();
-      expressionConflictCache = measureExpressionConflicts();
+      expressionOverridePolicy = normalizeExpressionOverrides(vrm);
+      expressionConflictCache = measureExpressionConflicts(vrm);
       applyAutoBlink(intentPose.auto_blink);
       applyView();
       renderer.render(scene, camera);
@@ -1956,109 +1893,6 @@ window.vrmModelState = () => ({
 // full aa".  This is measured from the loaded model, never a hard-coded name.
 let expressionConflictCache = {};
 let expressionOverridePolicy = { normalized: 0, expressions: [] };
-
-function buildMorphReference(names) {
-  const refs = new Map();
-  const manager = vrm && vrm.expressionManager;
-  if (!manager) return refs;
-  for (const name of names) {
-    const e = manager.getExpression(name);
-    if (!e) continue;
-    for (const bind of e.binds) {
-      if (!Array.isArray(bind.primitives) || typeof bind.index !== 'number') {
-        continue;
-      }
-      for (const mesh of bind.primitives) {
-        const attr = (mesh.geometry.morphAttributes.position || [])[bind.index];
-        if (!attr) continue;
-        let entry = refs.get(mesh.uuid);
-        if (!entry) {
-          entry = { mesh, vectors: new Float32Array(attr.count * 3) };
-          refs.set(mesh.uuid, entry);
-        }
-        for (let v = 0; v < attr.count; v += 1) {
-          entry.vectors[v * 3] += attr.getX(v) * bind.weight;
-          entry.vectors[v * 3 + 1] += attr.getY(v) * bind.weight;
-          entry.vectors[v * 3 + 2] += attr.getZ(v) * bind.weight;
-        }
-      }
-    }
-  }
-  return refs;
-}
-
-function projectionRatio(mesh, index, weight, refs) {
-  const entry = refs.get(mesh.uuid);
-  if (!entry) return 0;
-  const attr = (mesh.geometry.morphAttributes.position || [])[index];
-  if (!attr) return 0;
-  let numerator = 0;
-  let denominator = 0;
-  for (let v = 0; v < attr.count; v += 1) {
-    const rx = entry.vectors[v * 3];
-    const ry = entry.vectors[v * 3 + 1];
-    const rz = entry.vectors[v * 3 + 2];
-    if (!rx && !ry && !rz) continue;
-    numerator += weight * (attr.getX(v) * rx + attr.getY(v) * ry + attr.getZ(v) * rz);
-    denominator += rx * rx + ry * ry + rz * rz;
-  }
-  return denominator ? numerator / denominator : 0;
-}
-
-function measureExpressionConflicts() {
-  const manager = vrm && vrm.expressionManager;
-  if (!manager) return {};
-  const blinkRefs = buildMorphReference(['blink']);
-  const mouthRefs = buildMorphReference(['aa']);
-  const out = {};
-  for (const e of manager.expressions) {
-    let eye = 0;
-    let mouth = 0;
-    for (const bind of e.binds) {
-      if (!Array.isArray(bind.primitives) || typeof bind.index !== 'number') {
-        continue;
-      }
-      for (const mesh of bind.primitives) {
-        eye = Math.max(eye, projectionRatio(mesh, bind.index, bind.weight, blinkRefs));
-        mouth = Math.max(mouth, projectionRatio(mesh, bind.index, bind.weight, mouthRefs));
-      }
-    }
-    out[e.expressionName] = {
-      eye: Math.round(Math.max(0, eye) * 1e4) / 1e4,
-      mouth: Math.round(Math.max(0, mouth) * 1e4) / 1e4,
-    };
-  }
-  return out;
-}
-
-// Blink and the visemes must never be suppressed by another expression.  VRM
-// 1.0 presets can carry overrideBlink/overrideMouth = 'block', which makes
-// three-vrm scale blink/mouth by (1 - weight) - the "eyes closed, mouth pinned"
-// report.  Keep overrideLookAt untouched (gaze is a separate feature).
-function normalizeExpressionOverrides() {
-  const manager = vrm && vrm.expressionManager;
-  if (!manager) return { normalized: 0, expressions: [] };
-  const protectedNames = new Set([
-    'blink', 'blinkLeft', 'blinkRight',
-    'aa', 'ih', 'ou', 'ee', 'oh',
-    'lookLeft', 'lookRight', 'lookUp', 'lookDown',
-  ]);
-  const changed = [];
-  for (const e of manager.expressions) {
-    if (protectedNames.has(e.expressionName)) continue;
-    let touched = false;
-    if (e.overrideBlink !== 'none') {
-      e.overrideBlink = 'none';
-      touched = true;
-    }
-    if (e.overrideMouth !== 'none') {
-      e.overrideMouth = 'none';
-      touched = true;
-    }
-    if (touched) changed.push(e.expressionName);
-  }
-  return { normalized: changed.length, expressions: changed };
-}
 
 function faceState() {
   const manager = vrm && vrm.expressionManager;
