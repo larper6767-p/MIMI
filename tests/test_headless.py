@@ -347,6 +347,12 @@ def test_click_through_adopts_and_clears_the_silhouette(monkeypatch, tmp_path):
     assert pet._click_through_active is False
 
 
+# click_through_supported() is intentionally Windows-only; the pure
+# controller policy is already covered cross-platform in test_click_through.py.
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="click-through window style is Windows-only",
+)
 def test_click_through_policy_uses_the_global_cursor(monkeypatch, tmp_path):
     from PySide6.QtCore import QPoint
 

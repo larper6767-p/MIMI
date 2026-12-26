@@ -71,7 +71,10 @@ def test_system_message_records_sections_in_order():
     assert obj._prompt_sections[0][1] in msg["content"]
 
 
-def test_build_messages_preserves_default_history_window():
+def test_build_messages_preserves_default_history_window(monkeypatch):
+    # Exercise the default cloud (Gemini) budget.  Without a key, CI falls back
+    # to Ollama's smaller local cap and trims the history window.
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test-fake-123456789")
     VoiceCompanion, obj = _companion()
     history = [
         {"role": "user" if i % 2 == 0 else "assistant",
@@ -96,7 +99,10 @@ def test_web_block_is_appended_at_the_same_place_and_counted():
 
 # ── budget enforcement is per-turn, never destructive ────────────────────────
 
-def test_hard_budget_trims_outgoing_copy_only(tmp_path):
+def test_hard_budget_trims_outgoing_copy_only(monkeypatch, tmp_path):
+    # The hard cap under test is the cloud max_prompt_tokens setting; pin the
+    # Gemini primary so CI's no-key Ollama fallback cannot bypass it.
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test-fake-123456789")
     VoiceCompanion, obj = _companion()
     obj.config.prompt_budget_file = tmp_path / "prompt_budget.yaml"
     _write_budget(
