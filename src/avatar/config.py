@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from core.atomic import atomic_write_text
+from avatar.lighting import DEFAULT_LIGHTING
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ DEFAULT_AVATAR_CONFIG: dict[str, Any] = {
         "talking_gesture_min_s": 3.0,
         "talking_gesture_max_s": 8.0,
         "talking_gesture_gain": 1.0,
+        # VRoid Photo Booth-style directional key light plus support fills.
+        "lighting": copy.deepcopy(DEFAULT_LIGHTING),
     },
 }
 

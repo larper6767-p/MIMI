@@ -4,13 +4,14 @@
   "groups": [
     {"id": "home", "label": "Home", "icon": "home", "blurb": "How she is doing right now, with the switches you reach for most."},
     {"id": "avatar", "label": "Avatar", "icon": "sparkles", "blurb": "Model, framing, view, click-through, motion and size."},
+    {"id": "lighting", "label": "Lighting", "icon": "sun", "blurb": "Shape the VRoid-style key light and studio fill on her model."},
     {"id": "face", "label": "Face", "icon": "smile", "blurb": "Moods, lip sync and the gaze that follows your cursor."},
     {"id": "voice", "label": "Voice", "icon": "mic", "blurb": "Her Fish Audio voice, playback level, speed and microphone."},
     {"id": "behaviour", "label": "Behaviour", "icon": "heart", "blurb": "Liveliness, the behaviour director and proactive messages."},
     {"id": "brain", "label": "Brain", "icon": "brain", "blurb": "Provider status and the local memory she keeps about you."},
     {"id": "calibration", "label": "Calibration", "icon": "sliders", "blurb": "Frame her body and preview each expression on this model."},
     {"id": "system", "label": "System", "icon": "wrench", "blurb": "Doctor table, folders, versions and the model licence."},
-    {"id": "studio", "label": "Studio", "icon": "layers", "blurb": "Reserved for the animation Studio."}
+    {"id": "studio", "label": "Studio", "icon": "layers", "blurb": "Open Body Studio and Photo Booth in your browser."}
   ],
   "home_quick": [
     "voice.mute",
@@ -95,6 +96,56 @@
       "apply": "live"
     },
     {
+      "id": "avatar.view_front",
+      "label": "Front",
+      "group": "avatar",
+      "type": "button",
+      "default": null,
+      "description": "Turn the camera to face her from the front.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.view_left",
+      "label": "Left",
+      "group": "avatar",
+      "type": "button",
+      "default": null,
+      "description": "Turn the camera to her left side.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.view_back",
+      "label": "Back",
+      "group": "avatar",
+      "type": "button",
+      "default": null,
+      "description": "Turn the camera behind her.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.view_right",
+      "label": "Right",
+      "group": "avatar",
+      "type": "button",
+      "default": null,
+      "description": "Turn the camera to her right side.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.reset_view",
+      "label": "Reset view",
+      "group": "avatar",
+      "type": "button",
+      "default": null,
+      "description": "Return the camera angle, zoom and pan to their defaults.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
       "id": "avatar.turntable",
       "label": "Turntable",
       "group": "avatar",
@@ -102,6 +153,16 @@
       "default": false,
       "description": "Slowly orbit the camera around her. Useful for checking a new model from every side.",
       "storage": {"kind": "state", "path": "turntable"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.show_performance",
+      "label": "Show performance",
+      "group": "avatar",
+      "type": "toggle",
+      "default": false,
+      "description": "Show the VRM page's live frame-rate and render performance counters.",
+      "storage": {"kind": "state", "path": "vrm_perf"},
       "apply": "live"
     },
     {
@@ -227,6 +288,96 @@
       "storage": {"kind": "avatar", "path": "vrm.talking_gesture_gain"},
       "apply": "live",
       "advanced": true
+    },
+    {
+      "id": "avatar.lighting.horizontal_angle",
+      "label": "Horizontal angle",
+      "group": "lighting",
+      "type": "slider",
+      "default": -32.0,
+      "min": -180.0,
+      "max": 180.0,
+      "step": 1.0,
+      "unit": "°",
+      "description": "Turn the key light left or right around her, like VRoid Photo Booth. 0° comes straight from the front; negative angles move toward the viewer's left.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.horizontal_angle"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.vertical_angle",
+      "label": "Vertical angle",
+      "group": "lighting",
+      "type": "slider",
+      "default": 32.0,
+      "min": -90.0,
+      "max": 90.0,
+      "step": 1.0,
+      "unit": "°",
+      "description": "Raise or lower the key light above the horizon. 90° is directly overhead; negative angles light her from below.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.vertical_angle"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.intensity",
+      "label": "Key light intensity",
+      "group": "lighting",
+      "type": "slider",
+      "default": 1.15,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.01,
+      "description": "Brightness of the directional key light. 0 turns it off; above 1 brightens without washing out until the support lights are raised too.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.intensity"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.color",
+      "label": "Key light color",
+      "group": "lighting",
+      "type": "color",
+      "default": "#ffffff",
+      "description": "Tint the key light. Slightly warm or cool colors shape the mood without flattening her materials.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.color"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.ambient_intensity",
+      "label": "Ambient light",
+      "group": "lighting",
+      "type": "slider",
+      "default": 0.4,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.01,
+      "description": "Soft room light filling the shadow side. Keep it low so MToon's toon shading and shadow colors stay visible.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.ambient_intensity"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.fill_intensity",
+      "label": "Front fill",
+      "group": "lighting",
+      "type": "slider",
+      "default": 0.12,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.01,
+      "description": "Gentle light from the opposite front side to lift dark shadow details. Too much flattens the face and clothes.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.fill_intensity"},
+      "apply": "live"
+    },
+    {
+      "id": "avatar.lighting.rim_intensity",
+      "label": "Rim light",
+      "group": "lighting",
+      "type": "slider",
+      "default": 0.35,
+      "min": 0.0,
+      "max": 2.0,
+      "step": 0.01,
+      "description": "Edge light from behind that separates her hair and silhouette from the desktop. Keep it subtle on pale materials.",
+      "storage": {"kind": "avatar", "path": "vrm.lighting.rim_intensity"},
+      "apply": "live"
     },
     {
       "id": "face.mood",
@@ -881,6 +1032,26 @@
       "type": "button",
       "default": null,
       "description": "Open this same panel in your default browser (local URL with this session's token).",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "studio.open_studio",
+      "label": "Open Studio",
+      "group": "studio",
+      "type": "button",
+      "default": null,
+      "description": "Open the local Body Studio in your browser to author and test VRM poses and gesture timelines.",
+      "storage": {"kind": "action"},
+      "apply": "live"
+    },
+    {
+      "id": "studio.open_photo_booth",
+      "label": "Open Photo Booth",
+      "group": "studio",
+      "type": "button",
+      "default": null,
+      "description": "Open Photo Booth mode in your browser to pose, choose a mood and camera framing, set a backdrop and capture photos or short videos.",
       "storage": {"kind": "action"},
       "apply": "live"
     }

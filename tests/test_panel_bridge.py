@@ -87,6 +87,9 @@ def _bridge(tmp_path: Path):
         "avatar.fps": lambda v: seen.__setitem__("fps", v),
         "voice.voice_id": lambda v: seen.__setitem__("voice_id", v),
         "avatar.view_preset": lambda v: seen.__setitem__("view_preset", v),
+        "avatar.show_performance": lambda v: seen.__setitem__("show_performance", v),
+        "avatar.lighting.intensity": lambda v: seen.__setitem__("lighting_intensity", v),
+        "avatar.lighting.color": lambda v: seen.__setitem__("lighting_color", v),
         "avatar.renderer": lambda v: calls.append("renderer"),
     }
     actions = {
@@ -116,8 +119,10 @@ def test_state_lists_every_setting_and_keeps_secrets_blank(tmp_path, monkeypatch
 
     state = bridge.state()
 
-    assert len(state["settings"]) == 70
-    assert [group["id"] for group in state["groups"]][:3] == ["home", "avatar", "face"]
+    assert len(state["settings"]) == 85
+    assert [group["id"] for group in state["groups"]][:4] == [
+        "home", "avatar", "lighting", "face"
+    ]
     assert state["home_quick"]
     secret = _public(bridge, "voice.voice_id")
     assert secret["type"] == "secret"
@@ -224,6 +229,74 @@ def test_none_storage_applies_without_persisting(tmp_path):
 
     assert seen["view_preset"] == "face"
     assert _public(bridge, "avatar.view_preset")["value"] == "full_body"
+
+
+def test_view_and_studio_controls_are_registered(tmp_path):
+    bridge, seen, _calls, root = _bridge(tmp_path)
+    settings = {item["id"]: item for item in bridge.state()["settings"]}
+
+    view_actions = [
+        "avatar.view_front",
+        "avatar.view_left",
+        "avatar.view_back",
+        "avatar.view_right",
+        "avatar.reset_view",
+    ]
+    for setting_id in view_actions:
+        assert settings[setting_id]["type"] == "button"
+        assert settings[setting_id]["group"] == "avatar"
+        assert settings[setting_id]["storage"] == "action"
+
+    for setting_id in ("studio.open_studio", "studio.open_photo_booth"):
+        assert settings[setting_id]["type"] == "button"
+        assert settings[setting_id]["group"] == "studio"
+        assert settings[setting_id]["storage"] == "action"
+
+    result = bridge.apply("avatar.show_performance", True)
+    assert result["applied"] is True
+    assert seen["show_performance"] is True
+    state = json.loads((root / "state" / "pet_state.json").read_text(encoding="utf-8"))
+    assert state["vrm_perf"] is True
+    assert _public(bridge, "avatar.show_performance")["value"] is True
+
+
+def test_lighting_settings_apply_live_and_persist_as_a_rig(tmp_path):
+    bridge, seen, _calls, root = _bridge(tmp_path)
+    settings = {item["id"]: item for item in bridge.state()["settings"]}
+
+    for setting_id in (
+        "avatar.lighting.horizontal_angle",
+        "avatar.lighting.vertical_angle",
+        "avatar.lighting.intensity",
+        "avatar.lighting.color",
+        "avatar.lighting.ambient_intensity",
+        "avatar.lighting.fill_intensity",
+        "avatar.lighting.rim_intensity",
+    ):
+        assert settings[setting_id]["group"] == "lighting"
+        assert settings[setting_id]["storage"] == "avatar"
+
+    assert settings["avatar.lighting.color"]["type"] == "color"
+    assert bridge.apply("avatar.lighting.intensity", 0.65)["applied"] is True
+    assert seen["lighting_intensity"] == 0.65
+    assert bridge.apply("avatar.lighting.color", "#FFCCAA")["applied"] is True
+    assert seen["lighting_color"] == "#ffccaa"
+
+    config = json.loads((root / "config" / "avatar.json").read_text(encoding="utf-8"))
+    lighting = config["vrm"]["lighting"]
+    assert lighting["intensity"] == 0.65
+    assert lighting["color"] == "#ffccaa"
+    assert lighting["horizontal_angle"] == -32.0
+    assert _public(bridge, "avatar.lighting.color")["value"] == "#ffccaa"
+
+    with pytest.raises(SettingsError):
+        bridge.apply("avatar.lighting.color", "red")
+
+    result = bridge.reset_group("lighting")
+    assert "avatar.lighting.intensity" in result["changed"]
+    config = json.loads((root / "config" / "avatar.json").read_text(encoding="utf-8"))
+    assert config["vrm"]["lighting"]["intensity"] == 1.15
+    assert config["vrm"]["lighting"]["color"] == "#ffffff"
 
 
 def test_invalid_values_are_rejected_before_any_write(tmp_path):

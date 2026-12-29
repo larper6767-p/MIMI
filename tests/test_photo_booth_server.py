@@ -321,3 +321,11 @@ def test_tray_wires_open_photo_booth_callback():
     assert 'open_studio(mode="photo-booth")' in source
     assert 'tray_menu.addAction("Open Studio", _open_studio)' in source
     assert 'tray_menu.addAction("Open Photo Booth", _open_photo_booth)' in source
+
+
+def test_control_panel_wires_studio_and_photo_booth_actions():
+    source = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
+    assert '"studio.open_studio": open_studio_workspace("studio", "Studio")' in source
+    assert '"studio.open_photo_booth": open_studio_workspace(' in source
+    assert '"photo-booth", "Photo Booth"' in source
+    assert "open_studio(ROOT, mode=mode)" in source

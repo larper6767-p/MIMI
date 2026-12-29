@@ -7,7 +7,7 @@ it can be tested without Qt, a browser, or a VRM model.
 Python -> JS commands:
     load_model, hit_test, set_intents, set_mood, set_expression,
     play_gesture, play_clip, stop_clip, play_pose_timeline, stop_pose,
-    set_frame, set_fps, set_view, zoom_at, view_preset, set_perf, dispose
+    set_frame, set_fps, set_view, set_lighting, zoom_at, view_preset, set_perf, dispose
 
 JS -> Python events:
     ready, loaded, error, hit, frame_info, model_bounds, load_progress, perf,
@@ -21,6 +21,7 @@ import base64
 import binascii
 import json
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -119,6 +120,22 @@ def _ratio(value: Any) -> float:
     if not 0.0 <= number <= 1.0:
         raise ValueError("must be between 0 and 1")
     return number
+
+
+def _number_in_range(low: float, high: float) -> Callable[[Any], float]:
+    def check(value: Any) -> float:
+        number = _number(value)
+        if not low <= number <= high:
+            raise ValueError(f"must be between {low:g} and {high:g}")
+        return number
+
+    return check
+
+
+def _hex_color(value: Any) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ValueError("must be a #rrggbb hex color")
+    return value.lower()
 
 
 def _mapping(value: Any) -> dict[str, Any]:
@@ -343,6 +360,18 @@ _COMMAND_SCHEMA: dict[
     ),
     "set_perf": (
         {"enabled": _bool},
+        {},
+    ),
+    "set_lighting": (
+        {
+            "horizontal_angle": _number_in_range(-180.0, 180.0),
+            "vertical_angle": _number_in_range(-90.0, 90.0),
+            "intensity": _number_in_range(0.0, 2.0),
+            "color": _hex_color,
+            "ambient_intensity": _number_in_range(0.0, 2.0),
+            "fill_intensity": _number_in_range(0.0, 2.0),
+            "rim_intensity": _number_in_range(0.0, 2.0),
+        },
         {},
     ),
     "dispose": (

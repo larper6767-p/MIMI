@@ -52,6 +52,15 @@
     "talking_gestures_enabled": true,
     "talking_gesture_min_s": 3.0,
     "talking_gesture_max_s": 8.0,
-    "talking_gesture_gain": 1.0
+    "talking_gesture_gain": 1.0,
+    "lighting": {
+      "horizontal_angle": -32.0,
+      "vertical_angle": 32.0,
+      "intensity": 1.15,
+      "color": "#ffffff",
+      "ambient_intensity": 0.4,
+      "fill_intensity": 0.12,
+      "rim_intensity": 0.35
+    }
   }
 }

@@ -13,8 +13,10 @@ MIMI2 rig. No network service is involved and no LLM is wired yet.
 or use **Open Studio** in the VRM tray menu. The server binds to
 `127.0.0.1` on a free port; the page is
 `http://127.0.0.1:<port>/web/studio/index.html`. Pass `--photo-booth` to
-`tools\studio.py` (or use **Open Photo Booth** in the tray) to open straight
-into Photo Booth mode, `?mode=photo-booth`.
+`tools\studio.py` (or use **Open Photo Booth** in the tray or **Open Photo
+Booth** in the control panel's Studio tab) to open straight into Photo Booth
+mode, `?mode=photo-booth`. The control panel's Studio tab also has **Open
+Studio** for the editor mode.
 
 ## What is in the box
 

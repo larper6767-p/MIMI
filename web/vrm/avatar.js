@@ -401,19 +401,92 @@ try {
   reportError('WebGL is unavailable; cannot render the VRM.', err.message || String(err));
 }
 
-// Lower ambient so MToon's toon ramp and shading are visible; the key light
-// comes from the upper-left-front (viewer's left = -X) and a rim light
-// separates her from the transparent background.
-scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 0.9));
-const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
-keyLight.position.set(-2.2, 3.5, 3.0);
+// VRoid Photo Booth-style directional key light plus controlled support
+// lights.  The defaults are deliberately restrained: the old static rig
+// summed far above 1 and clipped pale MToon materials to flat white.
+const LIGHTING_DEFAULTS = Object.freeze({
+  horizontal_angle: -32.0,
+  vertical_angle: 32.0,
+  intensity: 1.15,
+  color: '#ffffff',
+  ambient_intensity: 0.40,
+  fill_intensity: 0.12,
+  rim_intensity: 0.35,
+});
+const ambientLight = new THREE.HemisphereLight(
+  0xffffff, 0x3b3f4d, LIGHTING_DEFAULTS.ambient_intensity,
+);
+scene.add(ambientLight);
+const keyLight = new THREE.DirectionalLight(0xffffff, LIGHTING_DEFAULTS.intensity);
 scene.add(keyLight);
-const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+const fillLight = new THREE.DirectionalLight(0xffffff, LIGHTING_DEFAULTS.fill_intensity);
 fillLight.position.set(2.0, 1.2, 1.0);
 scene.add(fillLight);
-const rimLight = new THREE.DirectionalLight(0xffffff, 1.4);
+const rimLight = new THREE.DirectionalLight(0xffffff, LIGHTING_DEFAULTS.rim_intensity);
 rimLight.position.set(1.5, 2.2, -3.0);
 scene.add(rimLight);
+
+let lightingState = { ...LIGHTING_DEFAULTS };
+
+function lightingNumber(value, fallback, low, high) {
+  const number = Number(value);
+  return Number.isFinite(number) ? clampNumber(number, low, high) : fallback;
+}
+
+function lightingColor(value, fallback) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
+function applyLighting(settings = {}) {
+  const raw = settings && typeof settings === 'object' ? settings : {};
+  const horizontal = lightingNumber(
+    raw.horizontal_angle, LIGHTING_DEFAULTS.horizontal_angle, -180, 180,
+  );
+  const vertical = lightingNumber(
+    raw.vertical_angle, LIGHTING_DEFAULTS.vertical_angle, -90, 90,
+  );
+  const intensity = lightingNumber(
+    raw.intensity, LIGHTING_DEFAULTS.intensity, 0, 2,
+  );
+  const color = lightingColor(raw.color, LIGHTING_DEFAULTS.color).toLowerCase();
+  const ambient = lightingNumber(
+    raw.ambient_intensity, LIGHTING_DEFAULTS.ambient_intensity, 0, 2,
+  );
+  const fill = lightingNumber(
+    raw.fill_intensity, LIGHTING_DEFAULTS.fill_intensity, 0, 2,
+  );
+  const rim = lightingNumber(
+    raw.rim_intensity, LIGHTING_DEFAULTS.rim_intensity, 0, 2,
+  );
+
+  const h = THREE.MathUtils.degToRad(horizontal);
+  const v = THREE.MathUtils.degToRad(vertical);
+  const cosV = Math.cos(v);
+  // Horizontal 0 is straight from the camera/front (+Z); negative moves the
+  // light toward the viewer's left (-X).  Vertical raises it above the floor.
+  keyLight.position.set(
+    Math.sin(h) * cosV * 5.0,
+    Math.sin(v) * 5.0,
+    Math.cos(h) * cosV * 5.0,
+  );
+  keyLight.intensity = intensity;
+  keyLight.color.set(color);
+  ambientLight.intensity = ambient;
+  fillLight.intensity = fill;
+  rimLight.intensity = rim;
+  lightingState = {
+    horizontal_angle: horizontal,
+    vertical_angle: vertical,
+    intensity,
+    color,
+    ambient_intensity: ambient,
+    fill_intensity: fill,
+    rim_intensity: rim,
+  };
+  return { ...lightingState };
+}
+
+applyLighting(LIGHTING_DEFAULTS);
 
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -2749,6 +2822,9 @@ function handleCommand(raw) {
         });
       }
       break;
+    case 'set_lighting':
+      applyLighting(command);
+      break;
     case 'dispose':
       loadGeneration += 1;
       loadingModel = false;
@@ -2831,6 +2907,12 @@ window.vrmModelBoundsCached = () => modelBoundsCache.clone();
 window.vrmBindPoseWorldBounds = () => new THREE.Box3().setFromObject(vrm.scene);
 window.vrmSetView = setView;
 window.vrmViewState = viewState;
+window.vrmLightingState = () => ({
+  ...lightingState,
+  key_position: keyLight.position.toArray(),
+  key_color: `#${keyLight.color.getHexString()}`,
+});
+window.vrmSetLighting = applyLighting;
 window.vrmPlayPoseTimeline = playPoseTimeline;
 window.vrmStopPose = stopPose;
 window.vrmPoseState = () => ({

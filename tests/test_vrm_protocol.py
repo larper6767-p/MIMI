@@ -100,6 +100,15 @@ def test_load_model_round_trips_as_json() -> None:
         ("stop_pose", {"immediate": True}),
         ("zoom_at", {"x": 300.0, "y": 220.0, "steps": 1}),
         ("view_preset", {"name": "face"}),
+        ("set_lighting", {
+            "horizontal_angle": -32.0,
+            "vertical_angle": 32.0,
+            "intensity": 1.15,
+            "color": "#ffccaa",
+            "ambient_intensity": 0.4,
+            "fill_intensity": 0.12,
+            "rim_intensity": 0.35,
+        }),
         ("dispose", {}),
     ],
 )
@@ -266,6 +275,34 @@ def test_expression_weight_is_ratio_limited() -> None:
     assert Command.create("set_expression", name="happy", weight=1.0)
     with pytest.raises(ProtocolError, match="between 0 and 1"):
         Command.create("set_expression", name="happy", weight=1.01)
+
+
+def test_lighting_command_validates_ranges_and_color() -> None:
+    payload = {
+        "horizontal_angle": -180.0,
+        "vertical_angle": 90.0,
+        "intensity": 2.0,
+        "color": "#AABBCC",
+        "ambient_intensity": 0.0,
+        "fill_intensity": 2.0,
+        "rim_intensity": 0.35,
+    }
+    command = Command.create("set_lighting", **payload)
+    assert command.to_dict()["color"] == "#aabbcc"
+    assert parse_command(command.to_json()) == command
+
+    for field, value, match in (
+        ("horizontal_angle", 181.0, "between -180 and 180"),
+        ("vertical_angle", -91.0, "between -90 and 90"),
+        ("intensity", 2.1, "between 0 and 2"),
+        ("color", "white", "#rrggbb"),
+        ("color", "#fff", "#rrggbb"),
+        ("ambient_intensity", -0.1, "between 0 and 2"),
+        ("fill_intensity", math.nan, "finite number"),
+        ("rim_intensity", 3.0, "between 0 and 2"),
+    ):
+        with pytest.raises(ProtocolError, match=match):
+            Command.create("set_lighting", **{**payload, field: value})
 
 
 def test_intent_maps_must_contain_numbers() -> None:

@@ -28,6 +28,7 @@ __all__ = [
     "POLL_MS",
     "TRANSPARENT_DELAY_S",
     "ClickThroughController",
+    "any_mouse_button_down",
     "apply_click_through",
     "click_through_supported",
     "next_ex_style",
@@ -47,6 +48,7 @@ _SWP_NOMOVE = 0x0002
 _SWP_NOZORDER = 0x0004
 _SWP_NOACTIVATE = 0x0010
 _SWP_FRAMECHANGED = 0x0020
+_MOUSE_BUTTON_VKS = (0x01, 0x02, 0x04, 0x05, 0x06)  # L, R, M, X1, X2
 
 _user32: object | None = None
 _signatures_ready = False
@@ -108,8 +110,32 @@ def _configure_user32():
         wintypes.UINT,
     ]
     user32.SetWindowPos.restype = wintypes.BOOL
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
     _signatures_ready = True
     return user32
+
+
+def any_mouse_button_down() -> bool:
+    """Whether a mouse button is physically held (Windows only).
+
+    ``QApplication.mouseButtons()`` can stay stuck on the last pressed button
+    when a transient Qt window is destroyed mid-click (e.g. closing the
+    control panel via its title-bar X).  The click-through policy latches on
+    that flag, so a stale ``True`` would leave the VRM permanently transparent.
+    Querying the OS state avoids depending on a release event being delivered
+    to the pet process.
+    """
+    if not click_through_supported():
+        return False
+    try:
+        user32 = _configure_user32()
+        for vk in _MOUSE_BUTTON_VKS:
+            if int(user32.GetAsyncKeyState(vk)) & 0x8000:
+                return True
+    except Exception as exc:  # noqa: BLE001 - never break the pet on win32 APIs
+        logger.debug("[vrm] mouse button query failed: %s", exc)
+    return False
 
 
 def apply_click_through(widget: object, enabled: bool) -> bool:

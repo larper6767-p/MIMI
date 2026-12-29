@@ -108,7 +108,23 @@ def test_panel_all_tabs_slider_and_secret_in_a_real_browser(tmp_path, monkeypatc
     seen: dict[str, object] = {}
     bridge = PanelBridge(
         root,
-        callbacks={"behaviour.liveliness": lambda v: seen.__setitem__("liveliness", v)},
+        callbacks={
+            "behaviour.liveliness": lambda v: seen.__setitem__("liveliness", v),
+            "avatar.view_preset": lambda v: seen.__setitem__("view_preset", v),
+            "avatar.lighting.intensity": lambda v: seen.__setitem__("lighting_intensity", v),
+            "avatar.lighting.color": lambda v: seen.__setitem__("lighting_color", v),
+        },
+        actions={
+            "avatar.view_left": lambda payload: (
+                seen.__setitem__("view_action", "left") or {"message": "View: Left."}
+            ),
+            "studio.open_studio": lambda payload: (
+                seen.__setitem__("studio_action", "studio") or {"message": "Opened Studio."}
+            ),
+            "studio.open_photo_booth": lambda payload: (
+                seen.__setitem__("studio_action", "photo-booth") or {"message": "Opened Photo Booth."}
+            ),
+        },
         status_provider=_status,
     )
     server = PanelServer(ROOT, bridge, token="playwright-token").start()
@@ -135,6 +151,7 @@ def test_panel_all_tabs_slider_and_secret_in_a_real_browser(tmp_path, monkeypatc
             expected = [
                 ("home", "Home"),
                 ("avatar", "Avatar"),
+                ("lighting", "Lighting"),
                 ("face", "Face"),
                 ("voice", "Voice"),
                 ("behaviour", "Behaviour"),
@@ -151,6 +168,92 @@ def test_panel_all_tabs_slider_and_secret_in_a_real_browser(tmp_path, monkeypatc
                     arg=title,
                 )
                 assert page.locator("#content .card, #content .placeholder").count() > 0
+
+            page.locator('#nav button[data-go="avatar"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#page-title').textContent === 'Avatar'"
+            )
+            for selector in (
+                '[data-action="avatar.view_front"]',
+                '[data-action="avatar.view_left"]',
+                '[data-action="avatar.view_back"]',
+                '[data-action="avatar.view_right"]',
+                '[data-view-preset="full_body"]',
+                '[data-view-preset="upper_body"]',
+                '[data-view-preset="face"]',
+                '[data-view-preset="hands"]',
+                '[data-action="avatar.reset_view"]',
+                '[data-toggle="avatar.show_performance"]',
+            ):
+                assert page.locator(selector).count() == 1, selector
+
+            page.locator('[data-action="avatar.view_left"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#toast').textContent.includes('View: Left')"
+            )
+            assert seen["view_action"] == "left"
+
+            page.locator('[data-view-preset="hands"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#toast').textContent.includes('Applied')"
+            )
+            assert seen["view_preset"] == "hands"
+
+            page.locator('#nav button[data-go="lighting"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#page-title').textContent === 'Lighting'"
+            )
+            for selector in (
+                '[data-slider="avatar.lighting.horizontal_angle"]',
+                '[data-slider="avatar.lighting.vertical_angle"]',
+                '[data-slider="avatar.lighting.intensity"]',
+                '[data-color="avatar.lighting.color"]',
+                '[data-slider="avatar.lighting.ambient_intensity"]',
+                '[data-slider="avatar.lighting.fill_intensity"]',
+                '[data-slider="avatar.lighting.rim_intensity"]',
+            ):
+                assert page.locator(selector).count() == 1, selector
+            page.locator('[data-slider="avatar.lighting.intensity"]').evaluate(
+                """el => {
+                    el.value = '0.65';
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }"""
+            )
+            page.wait_for_function(
+                "() => document.querySelector('#toast').textContent.includes('Applied')"
+            )
+            page.wait_for_timeout(100)
+            assert seen["lighting_intensity"] == 0.65
+            page.locator('[data-color="avatar.lighting.color"]').evaluate(
+                """el => {
+                    el.value = '#ffccaa';
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }"""
+            )
+            page.wait_for_timeout(250)
+            assert seen["lighting_color"] == "#ffccaa"
+            assert page.locator('[data-color-output="avatar.lighting.color"]').text_content() == "#ffccaa"
+
+            page.locator('#nav button[data-go="studio"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#page-title').textContent === 'Studio'"
+            )
+            assert page.locator("#content .placeholder").count() == 0
+            assert page.locator('[data-action="studio.open_studio"]').count() == 1
+            assert page.locator('[data-action="studio.open_photo_booth"]').count() == 1
+            page.locator('[data-action="studio.open_studio"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#toast').textContent.includes('Opened Studio')"
+            )
+            assert seen["studio_action"] == "studio"
+            page.wait_for_timeout(150)
+            page.locator('[data-action="studio.open_photo_booth"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#toast').textContent.includes('Opened Photo Booth')"
+            )
+            assert seen["studio_action"] == "photo-booth"
 
             page.locator('#nav button[data-go="behaviour"]').click()
             slider = page.locator('[data-slider="behaviour.liveliness"]')
