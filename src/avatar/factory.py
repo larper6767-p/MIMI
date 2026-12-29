@@ -82,6 +82,9 @@ def _build_vrm(
     budget_cfg = common.get("motion_budget") or {}
     vrm_cfg = cfg.get("vrm") or {}
     camera_cfg = vrm_cfg.get("camera") or {}
+    from avatar.lighting import VrmLighting
+
+    lighting = VrmLighting.from_config(vrm_cfg.get("lighting"))
     configured_view = VrmView(
         float(camera_cfg.get("yaw", DEFAULT_YAW)),
         float(camera_cfg.get("pitch", DEFAULT_PITCH)),
@@ -154,6 +157,7 @@ def _build_vrm(
             model_loaded_callback=cfg.get("vrm_model_loaded"),
             load_progress_callback=cfg.get("vrm_load_progress"),
             view_changed_callback=cfg.get("vrm_view_changed"),
+            lighting=lighting,
             perf_enabled=bool(cfg.get("vrm_perf", False)),
             animations_manifest=cfg.get("vrm_animations_manifest"),
             idle_clips_enabled=bool(

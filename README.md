@@ -78,4 +78,4 @@ run.bat --doctor
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 ```
 
-The VRM tray menu also has **Open Studio** and **Control panel**.
+The VRM tray menu also has **Open Studio**, **Open Photo Booth**, **View**, and **Control panel**; the control panel's Studio tab can launch both Studio modes, its Avatar tab gathers the View controls, and its Lighting tab exposes VRoid Photo Booth-style key-light horizontal/vertical angle, intensity and color plus ambient, front-fill and rim balance.

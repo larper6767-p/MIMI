@@ -376,6 +376,7 @@ def test_click_through_policy_uses_the_global_cursor(monkeypatch, tmp_path):
             return cls.point
 
     monkeypatch.setattr(APP, "QCursor", _FakeCursor)
+    monkeypatch.setattr(APP, "any_mouse_button_down", lambda: False)
     states = []
     monkeypatch.setattr(
         APP, "apply_click_through",

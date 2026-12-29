@@ -23,6 +23,7 @@ from PySide6.QtCore import QCoreApplication, QTimer, Qt
 from PySide6.QtGui import QCursor, QGuiApplication
 
 from avatar.renderer import AvatarRenderer, Capabilities
+from avatar.lighting import VrmLighting
 from avatar.view import DEFAULT_FOV, DEFAULT_PITCH, DEFAULT_YAW, DEFAULT_ZOOM, VrmView
 from avatar.vrm_map import VrmMap, load_vrm_map
 from avatar.vrm_gestures import (
@@ -299,6 +300,7 @@ class VrmRenderer:
         ) = None,
         load_progress_callback: Callable[[float], None] | None = None,
         view_changed_callback: Callable[[VrmView], None] | None = None,
+        lighting: VrmLighting | Mapping[str, Any] | None = None,
         perf_enabled: bool = False,
         animations_manifest: str | Path | None = None,
         idle_clips_enabled: bool = False,
@@ -534,6 +536,7 @@ class VrmRenderer:
         ).clamped()
         self._view_fov = float(view_fov)
         self._view_changed_callback = view_changed_callback
+        self._lighting = VrmLighting.from_config(lighting)
 
         # Timed body actions (look / gesture / wink) in semantic intents.
         self._actions: list[dict[str, Any]] = []
@@ -598,6 +601,28 @@ class VrmRenderer:
                 pass
         self._set_mood_target("idle", snap=True)
         self._widget.set_fps(self._fps)
+        self._send_lighting()
+
+    # ── lighting ──────────────────────────────────────────────────────────────
+
+    def _send_lighting(self) -> None:
+        setter = getattr(self._widget, "set_lighting", None)
+        if callable(setter):
+            try:
+                setter(self._lighting.to_command())
+            except (AttributeError, TypeError):
+                logger.debug("[vrm] widget does not support set_lighting yet")
+
+    def set_lighting(
+        self, lighting: VrmLighting | Mapping[str, Any] | None = None
+    ) -> None:
+        """Apply and store the live VRoid-style lighting rig."""
+        self._lighting = VrmLighting.from_config(lighting)
+        self._send_lighting()
+
+    @property
+    def lighting(self) -> VrmLighting:
+        return self._lighting
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
@@ -650,6 +675,7 @@ class VrmRenderer:
                 self._widget.set_perf(True)
             except (AttributeError, TypeError):
                 pass
+        self._send_lighting()
         logger.info("[vrm] page ready — loading model: %s", self._model_path)
         try:
             self._send_load_model()

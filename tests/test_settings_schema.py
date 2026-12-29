@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from avatar.config import load_avatar_config  # noqa: E402
 from core.settings import (  # noqa: E402
+    SettingsError,
     coerce_value,
     iter_settings,
     load_schema,
@@ -61,7 +62,7 @@ def test_schema_ids_groups_and_descriptions_are_unique():
 
     assert len(group_ids) == len(set(group_ids))
     assert len(setting_ids) == len(set(setting_ids))
-    assert len(group_ids) == 9
+    assert len(group_ids) == 10
     assert all(setting["group"] in group_ids for setting in schema["settings"])
     assert all(setting["label"].strip() for setting in schema["settings"])
     assert all(setting["description"].strip() for setting in schema["settings"])
@@ -155,6 +156,13 @@ def test_slider_ranges_and_select_defaults_are_valid():
         elif stype in ("text", "secret"):
             default = schema_default(setting)
             assert isinstance(default, str)
+        elif stype == "color":
+            default = schema_default(setting)
+            assert isinstance(default, str)
+            assert default.startswith("#") and len(default) == 7
+            assert coerce_value(setting, default.upper()) == default
+            with pytest.raises(SettingsError):
+                coerce_value(setting, "red")
 
 
 def test_secret_status_never_returns_the_secret():

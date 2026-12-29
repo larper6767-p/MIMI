@@ -62,6 +62,7 @@ SETTING_TYPES = (
     "select",
     "text",
     "secret",
+    "color",
     "button",
 )
 STORAGE_KINDS = (
@@ -74,6 +75,18 @@ STORAGE_KINDS = (
     "action",
 )
 _APPLY_MODES = ("live", "restart")
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _normalize_hex_color(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValueError("must be a hex color string")
+    text = value.strip()
+    if not _HEX_COLOR_RE.fullmatch(text):
+        raise ValueError("must be a #rgb or #rrggbb color")
+    if len(text) == 4:
+        text = "#" + "".join(ch * 2 for ch in text[1:])
+    return text.lower()
 
 
 class SettingsError(Exception):
@@ -248,6 +261,13 @@ def validate_schema(schema: Mapping[str, Any]) -> None:
                     raise SettingsSchemaError(
                         f"setting {sid!r} has an invalid regex: {exc}"
                     ) from exc
+        elif stype == "color":
+            try:
+                _normalize_hex_color(default)
+            except ValueError as exc:
+                raise SettingsSchemaError(
+                    f"setting {sid!r} color default must be #rgb or #rrggbb"
+                ) from exc
 
     home_quick = schema.get("home_quick")
     if home_quick is not None:
@@ -346,6 +366,11 @@ def coerce_value(setting: Mapping[str, Any], value: Any) -> Any:
             hint = str(setting.get("pattern_hint") or "the expected format")
             raise SettingsError(f"{sid!r} must match {hint}")
         return text
+    if stype == "color":
+        try:
+            return _normalize_hex_color(value)
+        except ValueError as exc:
+            raise SettingsError(f"{sid!r} must be a #rrggbb color") from exc
     raise SettingsError(f"unsupported setting type {stype!r}")
 
 

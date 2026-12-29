@@ -79,6 +79,8 @@ class FakeVrmWidget:
         self.calls.append((name, args, kwargs))
 
     def set_fps(self, fps): self._record("set_fps", fps)
+    def set_lighting(self, lighting):
+        self._record("set_lighting", dict(lighting))
     def load_model(self, path, profile=None):
         self._record("load_model", path, profile=profile)
     def probe_hit(self, x, y): self._record("probe_hit", x, y)
@@ -314,6 +316,48 @@ def test_fps_sent_on_construction():
     fps_calls = [c for c in widget.calls if c[0] == "set_fps"]
     assert fps_calls
     assert fps_calls[0][1][0] == 24
+
+
+def test_lighting_sent_on_construction_and_when_changed():
+    _, widget = _make_renderer(
+        lighting={
+            "horizontal_angle": 500.0,
+            "vertical_angle": -100.0,
+            "intensity": 9.0,
+            "color": "#AABBCC",
+            "ambient_intensity": -1.0,
+            "fill_intensity": 0.2,
+            "rim_intensity": 0.3,
+        }
+    )
+    calls = [c for c in widget.calls if c[0] == "set_lighting"]
+    assert calls and calls[0][1][0] == {
+        "horizontal_angle": 180.0,
+        "vertical_angle": -90.0,
+        "intensity": 2.0,
+        "color": "#aabbcc",
+        "ambient_intensity": 0.0,
+        "fill_intensity": 0.2,
+        "rim_intensity": 0.3,
+    }
+
+    renderer, widget = _make_renderer()
+    assert renderer.lighting.intensity == pytest.approx(1.15)
+    renderer.set_lighting({"intensity": 0.7, "color": "#FFEEDD"})
+    latest = [c for c in widget.calls if c[0] == "set_lighting"][-1][1][0]
+    assert latest["intensity"] == pytest.approx(0.7)
+    assert latest["color"] == "#ffeedd"
+    # Omitted fields fall back to defaults instead of carrying old values.
+    assert latest["horizontal_angle"] == pytest.approx(-32.0)
+    assert latest["rim_intensity"] == pytest.approx(0.35)
+
+
+def test_ready_signal_reapplies_lighting_before_load():
+    _, widget = _make_renderer()
+    widget.calls.clear()
+    widget.fire_ready()
+    names = [c[0] for c in widget.calls]
+    assert names.index("set_lighting") < names.index("load_model")
 
 
 # ── rest pose ─────────────────────────────────────────────────────────────────

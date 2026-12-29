@@ -243,6 +243,10 @@ class VrmWidget(QWebEngineView):
         """Enable/disable the page's performance counters and logging."""
         self._send(Command.create("set_perf", enabled=bool(enabled)))
 
+    def set_lighting(self, lighting: Mapping[str, Any]) -> None:
+        """Apply the full directional key/support light rig to the page."""
+        self._send(Command.create("set_lighting", **dict(lighting)))
+
     def play_clip(self, name: str, url: str, loops: int = 1) -> None:
         """Ask the page to crossfade to a VRMA clip."""
         self._send(

@@ -122,3 +122,33 @@ def test_next_ex_style_only_toggles_the_transparent_bit():
     assert on == base | WS_EX_TRANSPARENT
     assert next_ex_style(on, False) == base
     assert next_ex_style(on, True) == on
+
+
+def test_mouse_button_query_uses_async_key_state_not_qt_events(monkeypatch):
+    import gui.click_through as ct
+
+    class FakeUser32:
+        def __init__(self) -> None:
+            self.down: set[int] = set()
+            self.queried: list[int] = []
+
+        def GetAsyncKeyState(self, vk: int) -> int:
+            self.queried.append(vk)
+            return -32768 if vk in self.down else 0
+
+    fake = FakeUser32()
+    monkeypatch.setattr(ct, "click_through_supported", lambda: True)
+    monkeypatch.setattr(ct, "_configure_user32", lambda: fake)
+
+    assert ct.any_mouse_button_down() is False
+    assert set(fake.queried) == {0x01, 0x02, 0x04, 0x05, 0x06}
+    for vk in (0x01, 0x02, 0x04, 0x05, 0x06):
+        fake.down = {vk}
+        assert ct.any_mouse_button_down() is True
+
+    class BrokenUser32:
+        def GetAsyncKeyState(self, vk: int) -> int:
+            raise OSError("unavailable")
+
+    monkeypatch.setattr(ct, "_configure_user32", lambda: BrokenUser32())
+    assert ct.any_mouse_button_down() is False

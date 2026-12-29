@@ -315,6 +315,15 @@ The VRM path is a transparent Qt WebEngine page hosting a three.js scene:
   upper-body / face / hands presets and a reset.  Default yaw/pitch/zoom/FOV
   live in `avatar.json` under `vrm.camera`, while the last user view, including
   pan, is saved in `pet_state.json`.
+- Lighting lives in `avatar.json` under `vrm.lighting` and is represented by
+  the pure `avatar.lighting.VrmLighting` state (clamping, color normalization,
+  defaults). The key light follows VRoid Photo Booth's directional controls:
+  horizontal angle (`-180..180`), vertical angle (`-90..90`), intensity
+  (`0..2`), and hex color. Ambient, front-fill and rim intensities balance the
+  rig so pale MToon materials keep their toon shading instead of clipping to
+  white. The panel's **Lighting** tab writes these settings live through the
+  `set_lighting` VRM command; `VrmRenderer` sends the full rig at startup,
+  page-ready and after model swaps.
 - `tools/vrm_preview.py` constructs `VrmRenderer`, so the standalone preview
   shows the same rest pose as the app.
 
@@ -758,8 +767,14 @@ Data flow:
 
 Calibration reads the current model profile for framing and expression tags;
 preview uses `VrmRenderer.preview_expression`, and saving a tag writes back to
-the model profile, not tracked config. Studio is a placeholder; Step 18a does
-not modify animation code.
+the model profile, not tracked config. The Studio tab launches Body Studio and
+Photo Booth through the same local `studio_server`, and the Avatar tab's View
+card exposes the tray View angles, framing presets, reset, turntable,
+performance overlay and click-through controls in one place. The Lighting tab
+groups the VRoid-style key-light sliders/color picker and the ambient, fill and
+rim support lights; every change reaches the live VRM page and persists in
+`avatar.json`. Color settings use the `color` schema type and a native color
+input with a hex readout.
 
 Tests: `tests/test_settings_schema.py`, `tests/test_panel_bridge.py`,
 `tests/test_panel_server.py`, `tests/test_panel_playwright.py`. Screenshots:

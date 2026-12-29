@@ -76,6 +76,7 @@ from gui.bus import Bus
 from gui.click_through import (
     POLL_MS,
     ClickThroughController,
+    any_mouse_button_down,
     apply_click_through,
     click_through_supported,
     rect_union_contains,
@@ -227,6 +228,7 @@ from avatar.config import (
     load_avatar_config, write_avatar_config,
 )
 from avatar.factory import create_renderer
+from avatar.lighting import VrmLighting
 from avatar.renderer import AvatarRenderer
 from avatar.vrm_models import (
     DEFAULT_PROFILES_DIR,
@@ -2436,12 +2438,22 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         )
         self.hide_timer.start(8000)
 
-    def set_vrm_perf(self, enabled: bool) -> None:
+    def set_vrm_perf(self, enabled: bool, *, persist: bool = True) -> None:
         """Toggle the VRM page's performance counters (tray View menu)."""
         self._vrm_perf_enabled = bool(enabled)
         setter = getattr(self.face, "set_vrm_perf", None)
         if callable(setter):
             setter(self._vrm_perf_enabled)
+        action = getattr(self, "_vrm_perf_action", None)
+        if action is not None and action.isChecked() != self._vrm_perf_enabled:
+            action.blockSignals(True)
+            action.setChecked(self._vrm_perf_enabled)
+            action.blockSignals(False)
+        if persist:
+            state = self._read_pet_state()
+            if state.get("vrm_perf") != self._vrm_perf_enabled:
+                state["vrm_perf"] = self._vrm_perf_enabled
+                self._write_pet_state(state, "VRM performance setting")
         logger.info("[vrm] performance logging %s",
                     "enabled" if self._vrm_perf_enabled else "disabled")
 
@@ -2552,13 +2564,35 @@ class Pet(_PersistenceNoticeMixin, QWidget):
     def reset_vrm_view(self) -> None:
         self.set_vrm_view(_default_vrm_view(), ease_ms=260)
 
-    def set_vrm_turntable(self, enabled: bool) -> None:
+    def set_vrm_turntable(self, enabled: bool, *, persist: bool = True) -> None:
         self._vrm_turntable = bool(enabled)
         if self._vrm_turntable:
             self._turntable_timer.start()
         else:
             self._turntable_timer.stop()
+        action = getattr(self, "_vrm_turntable_action", None)
+        if action is not None and action.isChecked() != self._vrm_turntable:
+            action.blockSignals(True)
+            action.setChecked(self._vrm_turntable)
+            action.blockSignals(False)
+        if persist:
+            state = self._read_pet_state()
+            if state.get("turntable") != self._vrm_turntable:
+                state["turntable"] = self._vrm_turntable
+                self._write_pet_state(state, "VRM turntable setting")
+        if not self._vrm_turntable:
             self._save_state_debounced()
+
+    def set_vrm_lighting(self, lighting=None) -> None:
+        """Apply a lighting mapping/dataclass to the active VRM renderer."""
+        setter = getattr(self.face, "set_lighting", None)
+        if callable(setter):
+            setter(VrmLighting.from_config(lighting))
+
+    def reload_vrm_lighting(self) -> None:
+        """Re-read ``avatar.json`` and apply its current lighting rig live."""
+        config = load_avatar_config(CONFIG_DIR)
+        self.set_vrm_lighting((config.get("vrm") or {}).get("lighting"))
 
     # ── Step 16h: VRM click-through ──────────────────────────────────────────
 
@@ -2638,7 +2672,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             inside=inside,
             over_ui=bool(over_ui),
             over_body=bool(over_body),
-            buttons_down=QApplication.mouseButtons() != Qt.NoButton,
+            buttons_down=any_mouse_button_down(),
             enabled=True,
             mask_available=mask is not None and not mask.empty,
         )
@@ -2678,6 +2712,11 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         if not enabled:
             self._click_through_controller.reset()
             self._set_click_through_state(False)
+        action = getattr(self, "_vrm_click_through_action", None)
+        if action is not None and action.isChecked() != enabled:
+            action.blockSignals(True)
+            action.setChecked(enabled)
+            action.blockSignals(False)
         if persist:
             try:
                 raw = load_avatar_config(CONFIG_DIR)
@@ -2783,15 +2822,18 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         # actually is, so the saved x is valid for a resting window even when
         # the speech panel is open (that window sits further left than the
         # spot the user parked her, and could even be clipped off-screen).
+        # Merge into existing state so panel preferences (audio, view toggles,
+        # blink, etc.) survive a move/resize or clean shutdown.
         s       = int(self.face_size)
         wc      = int(s * 1.2)
         fpx     = (wc - s) // 2
         face_cx = self.x() + self._face_x_px + s // 2
-        data: dict = {
+        data: dict = self._read_pet_state()
+        data.update({
             "x": face_cx - fpx - s // 2, "y": self.y(),
             "face_size": self.face_size,
             "idle_enabled": self._idle_enabled,
-        }
+        })
         if self._is_vrm():
             data["vrm_view"] = self._vrm_view.to_dict()
         if self._has_renderer:
@@ -4347,6 +4389,14 @@ def main():
                 "set_talking_gesture_gain", float(v)
             ),
             "avatar.turntable": lambda v: pet.set_vrm_turntable(bool(v)),
+            "avatar.show_performance": lambda v: pet.set_vrm_perf(bool(v)),
+            "avatar.lighting.horizontal_angle": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.vertical_angle": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.intensity": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.color": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.ambient_intensity": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.fill_intensity": lambda _v: pet.reload_vrm_lighting(),
+            "avatar.lighting.rim_intensity": lambda _v: pet.reload_vrm_lighting(),
             "avatar.view_preset": lambda v: pet.focus_vrm_preset(str(v)),
             "face.lip_sync_enabled": lambda v: _face_call("set_lip_sync_enabled", bool(v)),
             "face.mouth_max": lambda v: _face_call("set_mouth_params", mouth_max=float(v)),
@@ -4566,6 +4616,36 @@ def main():
                 return {"message": "Camera framing reset."}
             return {"message": "VRM renderer is not active."}
 
+        def view_direction(label: str, yaw: float) -> Callable:
+            def apply_direction(_payload: Dict[str, object]) -> Dict[str, str]:
+                if not pet._is_vrm():
+                    return {"message": "VRM renderer is not active."}
+                pet.set_vrm_view(pet._vrm_view.with_yaw(yaw))
+                return {"message": f"View: {label}."}
+
+            return apply_direction
+
+        def reset_view(_payload: Dict[str, object]) -> Dict[str, str]:
+            if pet._is_vrm():
+                pet.reset_vrm_view()
+                return {"message": "View reset."}
+            return {"message": "VRM renderer is not active."}
+
+        def open_studio_workspace(mode: str, label: str) -> Callable:
+            def launch(_payload: Dict[str, object]) -> Dict[str, str]:
+                try:
+                    from avatar.studio_server import open_studio
+
+                    open_studio(ROOT, mode=mode)
+                except Exception as exc:  # noqa: BLE001 - action reports failure
+                    logger.warning(
+                        "could not open %s from control panel: %s", label, exc
+                    )
+                    return {"message": f"Could not open {label}: {exc}"}
+                return {"message": f"Opened {label} in your browser."}
+
+            return launch
+
         def test_voice(_payload: Dict[str, object]) -> Dict[str, str]:
             speaker = companion.speaker
             if not getattr(speaker, "enabled", True):
@@ -4578,6 +4658,11 @@ def main():
         return {
             "avatar.load_model": load_model,
             "avatar.load_recent": load_recent,
+            "avatar.view_front": view_direction("Front", 0.0),
+            "avatar.view_left": view_direction("Left", 90.0),
+            "avatar.view_back": view_direction("Back", 180.0),
+            "avatar.view_right": view_direction("Right", -90.0),
+            "avatar.reset_view": reset_view,
             "face.preview_mood": _preview_mood,
             "face.test_mouth": _test_mouth,
             "voice.test_voice": test_voice,
@@ -4585,6 +4670,10 @@ def main():
             "calibration.preview_expression": _preview_expression,
             "calibration.save_tag": _save_tag,
             "calibration.reset_framing": reset_framing,
+            "studio.open_studio": open_studio_workspace("studio", "Studio"),
+            "studio.open_photo_booth": open_studio_workspace(
+                "photo-booth", "Photo Booth"
+            ),
             "system.open_logs": lambda _p: _open_folder(ROOT / "logs"),
             "system.open_config": lambda _p: _open_folder(ROOT / "config"),
             "system.open_data": lambda _p: _open_folder(ROOT / "state"),
@@ -4676,8 +4765,11 @@ def main():
     try:
         if hasattr(pet.face, "set_blink_enabled"):
             pet.face.set_blink_enabled(bool(_saved.get("auto_blink", True)))
-        if pet._is_vrm() and bool(_saved.get("turntable", False)):
-            pet.set_vrm_turntable(True)
+        if pet._is_vrm():
+            if bool(_saved.get("turntable", False)):
+                pet.set_vrm_turntable(True, persist=False)
+            if "vrm_perf" in _saved:
+                pet.set_vrm_perf(bool(_saved.get("vrm_perf")), persist=False)
     except Exception as exc:  # noqa: BLE001 - a bad state file must not block startup
         logging.getLogger(__name__).warning(
             "Step 18a state restore failed: %s", exc)

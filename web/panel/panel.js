@@ -241,6 +241,7 @@
     const group = state.active;
     if (group === "home") content.innerHTML = renderHome();
     else if (group === "avatar") content.innerHTML = renderAvatar();
+    else if (group === "lighting") content.innerHTML = renderLighting();
     else if (group === "face") content.innerHTML = renderFace();
     else if (group === "voice") content.innerHTML = renderVoice();
     else if (group === "behaviour") content.innerHTML = renderBehaviour();
@@ -337,6 +338,14 @@
         : "";
       return `<select data-select="${esc(id)}" aria-label="${label}">${empty}${missing}${choices}</select>`;
     }
+    if (setting.type === "color") {
+      const value = String(valueOf(id) || "#ffffff").toLowerCase();
+      return `
+        <div class="color-wrap">
+          <input type="color" data-color="${esc(id)}" aria-label="${label}" value="${esc(value)}">
+          <output class="color-value" data-color-output="${esc(id)}">${esc(value)}</output>
+        </div>`;
+    }
     if (setting.type === "secret") {
       const note = setting.is_set ? `stored in .env · ${setting.masked}` : "not set in .env";
       return `
@@ -354,6 +363,8 @@
   }
 
   function actionIcon(id) {
+    if (id === "studio.open_studio") return "layers";
+    if (id === "studio.open_photo_booth") return "camera";
     if (id.includes("folder") || id.includes("open_")) return "folder";
     if (id.includes("preview") || id.includes("test")) return "play";
     if (id.includes("load")) return "camera";
@@ -411,6 +422,47 @@
 
   // ── Avatar ─────────────────────────────────────────────────────────────────
 
+  function viewActionButton(id, label) {
+    return `<button type="button" class="button secondary" data-action="${esc(id)}">${esc(label)}</button>`;
+  }
+
+  function renderViewCard() {
+    const activePreset = String(valueOf("avatar.view_preset") || "");
+    const presetButton = (preset, label) =>
+      `<button type="button" class="button secondary" data-view-preset="${esc(preset)}" aria-pressed="${activePreset === preset}">${esc(label)}</button>`;
+    const viewRows = ["avatar.turntable", "avatar.show_performance"]
+      .map(settingById)
+      .filter(Boolean)
+      .map(renderSetting)
+      .join("");
+    return card(
+      "View",
+      "Camera angles, framing and view overlays from the tray View menu, all in one place.",
+      `<div class="view-block">
+        <div class="view-label">Camera angle</div>
+        <div class="button-row">
+          ${viewActionButton("avatar.view_front", "Front")}
+          ${viewActionButton("avatar.view_left", "Left")}
+          ${viewActionButton("avatar.view_back", "Back")}
+          ${viewActionButton("avatar.view_right", "Right")}
+        </div>
+      </div>
+      <div class="view-block">
+        <div class="view-label">Framing preset</div>
+        <div class="button-row">
+          ${presetButton("full_body", "Full body")}
+          ${presetButton("upper_body", "Upper body")}
+          ${presetButton("face", "Face")}
+          ${presetButton("hands", "Hands")}
+          <button type="button" class="button peach" data-action="avatar.reset_view">${icon("reset")}<span>Reset view</span></button>
+        </div>
+      </div>
+      <div class="settings" style="margin-top: 14px">${viewRows}</div>
+      <p class="card-sub" style="margin-top: 12px">Alt/Ctrl-drag orbits, Shift-drag pans, and the mouse wheel zooms toward the cursor.</p>`,
+      "lavender"
+    );
+  }
+
   function renderAvatar() {
     return [
       settingsCard(
@@ -419,11 +471,12 @@
         "mint",
         "Hot-swap a VRM, choose a recent one, or change the renderer for the next start."
       ),
+      renderViewCard(),
       settingsCard(
-        "View & size",
-        ["avatar.view_preset", "avatar.turntable", "avatar.size"],
-        "lavender",
-        "Camera framing and the size of the pet on your desktop."
+        "Size",
+        ["avatar.size"],
+        "mint",
+        "The size of the pet on your desktop."
       ),
       settingsCard(
         "Click-through",
@@ -446,12 +499,42 @@
       ),
       advancedCard("avatar", [
         "avatar.load_model", "avatar.recent_model", "avatar.load_recent", "avatar.model",
-        "avatar.renderer", "avatar.view_preset", "avatar.turntable", "avatar.size",
+        "avatar.renderer", "avatar.view_preset", "avatar.view_front", "avatar.view_left",
+        "avatar.view_back", "avatar.view_right", "avatar.reset_view", "avatar.turntable",
+        "avatar.show_performance", "avatar.size",
         "avatar.click_through", "avatar.click_through_margin_px",
         "avatar.fps", "avatar.idle_clips_enabled", "avatar.idle_clip_min_s",
         "avatar.idle_clip_max_s", "avatar.talking_gestures_enabled",
         "avatar.talking_gesture_gain",
       ]),
+    ].join("");
+  }
+
+  // ── Lighting ───────────────────────────────────────────────────────────────
+
+  function renderLighting() {
+    return [
+      settingsCard(
+        "Key light",
+        [
+          "avatar.lighting.horizontal_angle",
+          "avatar.lighting.vertical_angle",
+          "avatar.lighting.intensity",
+          "avatar.lighting.color",
+        ],
+        "butter",
+        "VRoid Photo Booth-style directional light: move it around her, set its strength, and tint it."
+      ),
+      settingsCard(
+        "Studio balance",
+        [
+          "avatar.lighting.ambient_intensity",
+          "avatar.lighting.fill_intensity",
+          "avatar.lighting.rim_intensity",
+        ],
+        "sky",
+        "Low ambient and fill keep pale materials shaded instead of washed out; rim light separates her silhouette."
+      ),
     ].join("");
   }
 
@@ -755,12 +838,21 @@
   // ── Studio / fallback ──────────────────────────────────────────────────────
 
   function renderStudio() {
-    return `
-      <div class="placeholder">
-        <span class="big-icon">${ICONS.layers}</span>
-        <h2>Studio is coming later</h2>
-        <p>Animation and Studio work is paused for Step 18a. This tab is a placeholder so the control panel has a home for it later.</p>
-      </div>`;
+    const studio = settingById("studio.open_studio");
+    const photo = settingById("studio.open_photo_booth");
+    return card(
+      "Studio & Photo Booth",
+      "Both workspaces open in your browser on Evelyn's local 127.0.0.1 server. Nothing is uploaded.",
+      `<div class="button-row">
+        <button type="button" class="button" data-action="studio.open_studio">${icon("layers")}<span>${esc(studio ? studio.label : "Open Studio")}</span></button>
+        <button type="button" class="button peach" data-action="studio.open_photo_booth">${icon("camera")}<span>${esc(photo ? photo.label : "Open Photo Booth")}</span></button>
+      </div>
+      <div class="grid tight" style="margin-top: 14px">
+        <div class="notice"><strong>Body Studio</strong><br>Author and test VRM poses, hands and gesture timelines against the rig.</div>
+        <div class="notice"><strong>Photo Booth</strong><br>Pick a gesture, VRMA clip or mood, frame the camera, choose a backdrop, then save photos or short videos.</div>
+      </div>`,
+      "lavender"
+    );
   }
 
   function renderGeneric(groupId) {
@@ -949,6 +1041,12 @@
     });
 
     content.addEventListener("input", (event) => {
+      const color = event.target.closest("[data-color]");
+      if (color) {
+        const output = content.querySelector(`[data-color-output="${color.dataset.color}"]`);
+        if (output) output.textContent = String(color.value || "").toLowerCase();
+        return;
+      }
       const slider = event.target.closest("[data-slider]");
       if (!slider) return;
       const setting = settingById(slider.dataset.slider);
@@ -957,6 +1055,11 @@
     });
 
     content.addEventListener("change", (event) => {
+      const color = event.target.closest("[data-color]");
+      if (color) {
+        applySetting(color.dataset.color, String(color.value || "").toLowerCase());
+        return;
+      }
       const slider = event.target.closest("[data-slider]");
       if (slider) {
         applySetting(slider.dataset.slider, Number(slider.value));
