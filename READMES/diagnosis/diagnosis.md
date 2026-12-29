@@ -263,26 +263,28 @@ Raw measurements are saved in [`metrics.json`](metrics.json).
 
 ### Starter Poses & Remaining Gestures Audit (`step3/pose_audit.json`)
 
-| File | Classification | `L handZ-chestZ` | `R handZ-chestZ` | `headZ-hipsZ` | Max eye / mouth | Post-idle | Status |
-|---|---|---|---|---|---|---|---|
-| `poses/bow.json` | sign/axis only | `+0.129` | `+0.129` | **`+0.227`** (leans forward!) | `0.033 / 0.012` | `{}` | ✅ |
-| `poses/count_three.json` | sign/axis only | `[-0.076, -0.048]` | `[+0.073, +0.261]` | `-0.029` | `0.133 / 0.350` | `{}` | ✅ |
-| `poses/excited.json` | sign/axis only | `-0.122` (arms up/wide) | `-0.122` | `-0.078` | `0.074 / 0.350` | `{}` | ✅ |
-| `poses/explain.json` | sign/axis only | `+0.154` | `+0.290` | `-0.028` | `0.133 / 0.350` | `{}` | ✅ |
-| `poses/heart_hands.json` | sign/axis only | `+0.215` | `+0.215` | `-0.014` | `0.137 / 0.350` | `{}` | ✅ |
-| `poses/idle_sway.json` | sign/axis only | `[-0.008, 0.000]` | `[-0.008, 0.000]` | `-0.029` | `0.027 / 0.010` | `{}` | ✅ |
-| `poses/listen.json` | sign/axis only | `+0.098` | `+0.035` | `-0.029` | `0.038 / 0.015` | `{}` | ✅ |
-| `poses/shrug.json` | sign/axis only | `+0.257` | `+0.257` | `-0.044` | `0.033 / 0.245` | `{}` | ✅ |
-| `poses/shy.json` | sign/axis only | `+0.271` | `+0.312` | `+0.045` | `0.149 / 0.350` | `{}` | ✅ |
-| `poses/tease.json` | sign/axis only | `+0.020` | `+0.293` | `-0.028` | `0.139 / 0.350` | `{}` | ✅ |
-| `poses/think.json` | sign/axis only | `-0.028` | `+0.060` | `-0.033` | `0.027 / 0.010` | `{}` | ✅ |
-| `poses/wave.json` | sign/axis only | `-0.048` | `[+0.022, +0.078]` | `-0.029` | `0.133 / 0.350` | `{}` | ✅ |
-| `gestures/count.json` | facial re-authored | `[-0.076, -0.057]` | `[+0.084, +0.261]` | `-0.029` | `0.133 / 0.350` | `{}` | ✅ |
-| `gestures/explain.json` | facial re-authored | `[+0.154, +0.178]` | `[+0.290, +0.307]` | `-0.028` | `0.133 / 0.350` | `{}` | ✅ |
-| `gestures/heart.json` | facial re-authored | `[+0.201, +0.215]` | `[+0.201, +0.215]` | `-0.014` | `0.129 / 0.304` | `{}` | ✅ |
-| `gestures/point.json` | sign/axis only | `[-0.048, -0.028]` | `[+0.135, +0.176]` | `-0.029` | `0.125 / 0.331` | `{}` | ✅ |
-| `gestures/talking_2.json` | facial re-authored | `[+0.255, +0.334]` | `-0.057` | `-0.029` | `0.094 / 0.248` | `{}` | ✅ |
-| `gestures/talking_3.json` | facial re-authored | `-0.052` | `[+0.264, +0.332]` | `-0.029` | `0.094 / 0.248` | `{}` | ✅ |
+| File | Classification | `L handZ-chestZ` | `R handZ-chestZ` | `headZ-hipsZ` | Max eye / mouth | Cols | Post-idle | Status |
+|---|---|---|---|---|---|---|---|---|
+| `poses/bow.json` | sign/axis only | `+0.129` | `+0.129` | **`+0.227`** (leans forward!) | `0.033 / 0.012` | `0` | `{}` | ✅ |
+| `poses/count_three.json` | sign/axis only | `[-0.076, -0.048]` | `[+0.073, +0.261]` | `-0.029` | `0.133 / 0.350` | `0` | `{}` | ✅ |
+| `poses/excited.json` | sign/axis only | `-0.122` (arms up/wide) | `-0.122` | `-0.078` | `0.074 / 0.350` | `0` | `{}` | ✅ |
+| `poses/explain.json` | sign/axis only | `+0.154` | `+0.290` | `-0.028` | `0.133 / 0.350` | `0` | `{}` | ✅ |
+| `poses/heart_hands.json` | sign/axis only | `+0.215` | `+0.215` | `-0.014` | `0.137 / 0.350` | `0` | `{}` | ✅ |
+| `poses/idle_sway.json` | sign/axis only | `[-0.008, 0.000]` | `[-0.008, 0.000]` | `-0.029` | `0.027 / 0.010` | `0` | `{}` | ✅ |
+| `poses/listen.json` | sign/axis only | `+0.098` | `+0.035` | `-0.029` | `0.038 / 0.015` | `0` | `{}` | ✅ |
+| `poses/shrug.json` | sign/axis only | `+0.257` | `+0.257` | `-0.044` | `0.033 / 0.245` | `0` | `{}` | ✅ |
+| `poses/shy.json` | sign/axis only | `+0.271` | `+0.312` | `+0.045` | `0.149 / 0.350` | `0` | `{}` | ✅ |
+| `poses/tease.json` | sign/axis only | `+0.020` | `+0.293` | `-0.028` | `0.139 / 0.350` | `0` | `{}` | ✅ |
+| `poses/think.json` | sign/axis only | `-0.028` | `+0.060` | `-0.033` | `0.027 / 0.010` | `0` | `{}` | ✅ |
+| `poses/wave.json` | sign/axis only | `-0.048` | `[+0.022, +0.078]` | `-0.029` | `0.133 / 0.350` | `0` | `{}` | ✅ |
+| `gestures/count.json` | facial re-authored | `[-0.076, -0.057]` | `[+0.084, +0.261]` | `-0.029` | `0.133 / 0.350` | — | `{}` | ✅ |
+| `gestures/explain.json` | facial re-authored | `[+0.154, +0.178]` | `[+0.290, +0.307]` | `-0.028` | `0.133 / 0.350` | — | `{}` | ✅ |
+| `gestures/heart.json` | facial re-authored | `[+0.201, +0.215]` | `[+0.201, +0.215]` | `-0.014` | `0.129 / 0.304` | — | `{}` | ✅ |
+| `gestures/point.json` | sign/axis only | `[-0.048, -0.028]` | `[+0.135, +0.176]` | `-0.029` | `0.125 / 0.331` | — | `{}` | ✅ |
+| `gestures/talking_2.json` | facial re-authored | `[+0.255, +0.334]` | `-0.057` | `-0.029` | `0.094 / 0.248` | — | `{}` | ✅ |
+| `gestures/talking_3.json` | facial re-authored | `-0.052` | `[+0.264, +0.332]` | `-0.029` | `0.094 / 0.248` | — | `{}` | ✅ |
+
+Visual contact sheet of all 12 starter poses + rest reference: [`step3/starter_poses_step3.png`](step3/starter_poses_step3.png) (`0` collisions on all 12, raw counts in [`step3/starter_pose_collisions.json`](step3/starter_pose_collisions.json)).
 
 Note: `bow.json` leans strongly **forward** (`headZ - hipsZ = +0.227 m`, both hands `+0.129 m` in front of chest) with zero value edits needed after the Option A spec fix. All starter poses & gestures respect `eff_eye_close <= 0.15` and `eff_mouth_open <= 0.35` (at cap) and reset to `{}`.
 
