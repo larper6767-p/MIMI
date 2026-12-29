@@ -85,8 +85,8 @@
           "right": "relaxed"
         },
         "expressions": {
-          "relaxed": 0.4,
-          "happy": 0.25
+          "relaxed": 0.2,
+          "happy": 0.08
         },
         "gaze": {
           "yaw": 0.0,
@@ -128,8 +128,8 @@
           "right": "relaxed"
         },
         "expressions": {
-          "relaxed": 0.45,
-          "happy": 0.3
+          "relaxed": 0.22,
+          "happy": 0.08
         },
         "gaze": {
           "yaw": 0.0,
@@ -171,8 +171,8 @@
           "right": "relaxed"
         },
         "expressions": {
-          "relaxed": 0.4,
-          "happy": 0.25
+          "relaxed": 0.2,
+          "happy": 0.08
         },
         "gaze": {
           "yaw": 0.0,

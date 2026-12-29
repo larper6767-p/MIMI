@@ -72,7 +72,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.7
+          "happy": 0.12
         },
         "gaze": {
           "yaw": 0.0,
@@ -102,7 +102,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.8
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -132,7 +132,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.8
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -162,7 +162,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.8
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -192,7 +192,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.8
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -221,7 +221,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 0.4
+          "happy": 0.08
         },
         "gaze": {
           "yaw": 0.0,

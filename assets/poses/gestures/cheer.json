@@ -63,14 +63,14 @@
         "when_to_use": "",
         "joints": {
           "head.pitch": 8.0,
-          "chest.lean": -5.0,
-          "spine.lean": -3.0,
+          "chest.lean": 3.0,
+          "spine.lean": 2.0,
           "leftArm.raise": 118.0,
-          "leftArm.forward": 16.0,
+          "leftArm.forward": 26.0,
           "leftForearm.bend": 28.0,
           "leftWrist.bend": 10.0,
           "rightArm.raise": 118.0,
-          "rightArm.forward": 16.0,
+          "rightArm.forward": 26.0,
           "rightForearm.bend": 28.0,
           "rightWrist.bend": -10.0,
           "leftShoulder.raise": 12.0,
@@ -81,8 +81,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 1.0,
-          "surprised": 0.2
+          "happy": 0.18
         },
         "gaze": {
           "yaw": 0.0,
@@ -101,14 +100,14 @@
         "when_to_use": "",
         "joints": {
           "head.pitch": 10.0,
-          "chest.lean": -5.0,
-          "spine.lean": -3.0,
+          "chest.lean": 3.0,
+          "spine.lean": 2.0,
           "leftArm.raise": 108.0,
-          "leftArm.forward": 16.0,
+          "leftArm.forward": 26.0,
           "leftForearm.bend": 22.0,
           "leftWrist.bend": 10.0,
           "rightArm.raise": 108.0,
-          "rightArm.forward": 16.0,
+          "rightArm.forward": 26.0,
           "rightForearm.bend": 22.0,
           "rightWrist.bend": -10.0,
           "leftShoulder.raise": 10.0,
@@ -119,8 +118,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 1.0,
-          "surprised": 0.15
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -139,14 +137,14 @@
         "when_to_use": "",
         "joints": {
           "head.pitch": 8.0,
-          "chest.lean": -5.0,
-          "spine.lean": -3.0,
+          "chest.lean": 3.0,
+          "spine.lean": 2.0,
           "leftArm.raise": 118.0,
-          "leftArm.forward": 16.0,
+          "leftArm.forward": 26.0,
           "leftForearm.bend": 28.0,
           "leftWrist.bend": 10.0,
           "rightArm.raise": 118.0,
-          "rightArm.forward": 16.0,
+          "rightArm.forward": 26.0,
           "rightForearm.bend": 28.0,
           "rightWrist.bend": -10.0,
           "leftShoulder.raise": 12.0,
@@ -157,8 +155,7 @@
           "right": "open"
         },
         "expressions": {
-          "happy": 1.0,
-          "surprised": 0.2
+          "happy": 0.18
         },
         "gaze": {
           "yaw": 0.0,
