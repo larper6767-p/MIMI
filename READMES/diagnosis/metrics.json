@@ -1,0 +1,1005 @@
+{
+  "expressions": {
+    "vrmVersion": "1",
+    "boneCount": 54,
+    "hasUpperArm": {
+      "left": true,
+      "right": true
+    },
+    "policy": {
+      "normalized": 0,
+      "expressions": []
+    },
+    "expressions": [
+      {
+        "name": "happy",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Joy"
+        ],
+        "conflict": {
+          "eye": 0.6261,
+          "mouth": 1.6536
+        }
+      },
+      {
+        "name": "angry",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Angry"
+        ],
+        "conflict": {
+          "eye": 0.1295,
+          "mouth": 0
+        }
+      },
+      {
+        "name": "sad",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Sorrow"
+        ],
+        "conflict": {
+          "eye": 0.1922,
+          "mouth": 0.6425
+        }
+      },
+      {
+        "name": "relaxed",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Fun"
+        ],
+        "conflict": {
+          "eye": 0.1084,
+          "mouth": 0.0413
+        }
+      },
+      {
+        "name": "surprised",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Surprised"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 1.551
+        }
+      },
+      {
+        "name": "aa",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_MTH_A"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 1
+        }
+      },
+      {
+        "name": "ih",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_MTH_I"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 0.1974
+        }
+      },
+      {
+        "name": "ou",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_MTH_U"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 0.3194
+        }
+      },
+      {
+        "name": "ee",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_MTH_E"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 0.5067
+        }
+      },
+      {
+        "name": "oh",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_MTH_O"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 1.4047
+        }
+      },
+      {
+        "name": "blink",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_EYE_Close"
+        ],
+        "conflict": {
+          "eye": 1,
+          "mouth": 0.0001
+        }
+      },
+      {
+        "name": "blinkLeft",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_EYE_Close_L"
+        ],
+        "conflict": {
+          "eye": 0.5026,
+          "mouth": 0
+        }
+      },
+      {
+        "name": "blinkRight",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_EYE_Close_R"
+        ],
+        "conflict": {
+          "eye": 0.5026,
+          "mouth": 0
+        }
+      },
+      {
+        "name": "neutral",
+        "overrideBlink": "none",
+        "overrideMouth": "none",
+        "overrideLookAt": "none",
+        "morphs": [
+          "Fcl_ALL_Neutral"
+        ],
+        "conflict": {
+          "eye": 0,
+          "mouth": 0.0008
+        }
+      }
+    ]
+  },
+  "axis_probes": {
+    "rest_handZ_minus_chestZ": {
+      "left": -0.0475,
+      "right": -0.0475
+    },
+    "face_forward_axis_proof": {
+      "head_world_pos": [
+        0,
+        1.5567,
+        -0.0253
+      ],
+      "leftEye_world_pos": [
+        0.0167,
+        1.6213,
+        -0.0021
+      ],
+      "eye_minus_head_z": 0.0232,
+      "camera_pos": [
+        0,
+        1.35,
+        2.6
+      ],
+      "note": "eye_minus_head_z > 0 proves character faces +Z (toward camera)"
+    },
+    "leftUpperArm_x+60": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.1108,
+          -0.192
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.2214,
+          -0.3836
+        ],
+        "handZ_minus_chestZ": -0.4311
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    },
+    "leftUpperArm_x-60": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.1108,
+          0.1919
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.2215,
+          0.3835
+        ],
+        "handZ_minus_chestZ": 0.336
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    },
+    "rightUpperArm_x+60": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.1108,
+          -0.192
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.2214,
+          -0.3836
+        ],
+        "handZ_minus_chestZ": -0.4311
+      }
+    },
+    "rightUpperArm_x-60": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.1108,
+          0.1919
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.2215,
+          0.3835
+        ],
+        "handZ_minus_chestZ": 0.336
+      }
+    },
+    "leftLowerArm_y+90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          -0.0968,
+          0.2077,
+          -0.2292
+        ],
+        "handZ_minus_chestZ": -0.2767
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    },
+    "leftLowerArm_y-90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          -0.0968,
+          0.2077,
+          0.2291
+        ],
+        "handZ_minus_chestZ": 0.1816
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    },
+    "leftLowerArm_z-90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          -0.2889,
+          0.1536,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    },
+    "rightLowerArm_y+90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0968,
+          0.2077,
+          0.2291
+        ],
+        "handZ_minus_chestZ": 0.1816
+      }
+    },
+    "rightLowerArm_y-90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0968,
+          0.2077,
+          -0.2292
+        ],
+        "handZ_minus_chestZ": -0.2767
+      }
+    },
+    "rightLowerArm_z+90": {
+      "left": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      },
+      "right": {
+        "elbow_dxyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "hand_dxyz": [
+          0.2889,
+          0.1536,
+          0.0
+        ],
+        "handZ_minus_chestZ": -0.0475
+      }
+    }
+  },
+  "sequential_leak_repro": {
+    "talking_1": {
+      "pre_exprs": {},
+      "pre_eye_close": 0,
+      "pre_mouth_open": 0,
+      "post_exprs": {
+        "happy": 0.9437
+      },
+      "post_eye_close": 0.591,
+      "post_mouth_open": 1.561
+    },
+    "wave": {
+      "pre_exprs": {
+        "happy": 0.9437
+      },
+      "pre_eye_close": 0.591,
+      "pre_mouth_open": 1.561,
+      "post_exprs": {
+        "happy": 1
+      },
+      "post_eye_close": 0.626,
+      "post_mouth_open": 1.654
+    },
+    "shrug": {
+      "pre_exprs": {
+        "happy": 1
+      },
+      "pre_eye_close": 0.626,
+      "pre_mouth_open": 1.654,
+      "post_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 0.7999
+      },
+      "post_eye_close": 0.734,
+      "post_mouth_open": 2.936
+    },
+    "think": {
+      "pre_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 0.7999
+      },
+      "pre_eye_close": 0.734,
+      "pre_mouth_open": 2.936,
+      "post_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 0.7999
+      },
+      "post_eye_close": 0.734,
+      "post_mouth_open": 2.936
+    },
+    "cheer": {
+      "pre_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 0.7999
+      },
+      "pre_eye_close": 0.734,
+      "pre_mouth_open": 2.936,
+      "post_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 1
+      },
+      "post_eye_close": 0.734,
+      "post_mouth_open": 3.246
+    },
+    "hug": {
+      "pre_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 1
+      },
+      "pre_eye_close": 0.734,
+      "pre_mouth_open": 3.246,
+      "post_exprs": {
+        "happy": 1,
+        "relaxed": 1,
+        "surprised": 1
+      },
+      "post_eye_close": 0.734,
+      "post_mouth_open": 3.246
+    }
+  },
+  "cheer_timeseries": [
+    {
+      "t": 0.1,
+      "elapsed": 0.08,
+      "pose_active": true,
+      "pose_w": 0.283,
+      "aa": 0,
+      "blink": 0,
+      "happy": 0,
+      "surprised": 0,
+      "mouth_sum": 0,
+      "eff_eye_close": 0,
+      "eff_mouth_open": 0,
+      "override_flag": 0
+    },
+    {
+      "t": 0.35,
+      "elapsed": 0.35,
+      "pose_active": true,
+      "pose_w": 0.753,
+      "aa": 0,
+      "blink": 0,
+      "happy": 0.287,
+      "surprised": 0.0574,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.18,
+      "eff_mouth_open": 0.564,
+      "override_flag": 0
+    },
+    {
+      "t": 0.63,
+      "elapsed": 0.6,
+      "pose_active": true,
+      "pose_w": 0.909,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 0.5053,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 2.437,
+      "override_flag": 0
+    },
+    {
+      "t": 0.88,
+      "elapsed": 0.88,
+      "pose_active": true,
+      "pose_w": 0.971,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 1.14,
+      "elapsed": 1.13,
+      "pose_active": true,
+      "pose_w": 0.989,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 1.42,
+      "elapsed": 1.4,
+      "pose_active": true,
+      "pose_w": 0.996,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 1.71,
+      "elapsed": 1.67,
+      "pose_active": true,
+      "pose_w": 0.999,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 1.98,
+      "elapsed": 1.95,
+      "pose_active": true,
+      "pose_w": 1.0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 2.18,
+      "elapsed": 2.13,
+      "pose_active": true,
+      "pose_w": 1.0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 2.47,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 1.0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 2.75,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 0.322,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 3.06,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 0.104,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 3.33,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 0.033,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 3.62,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 0.012,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 3.88,
+      "elapsed": 2.4,
+      "pose_active": true,
+      "pose_w": 0.004,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 4.14,
+      "elapsed": 0,
+      "pose_active": false,
+      "pose_w": 0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 4.39,
+      "elapsed": 0,
+      "pose_active": false,
+      "pose_w": 0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    },
+    {
+      "t": 4.67,
+      "elapsed": 0,
+      "pose_active": false,
+      "pose_w": 0,
+      "aa": 0,
+      "blink": 0,
+      "happy": 1,
+      "surprised": 1,
+      "mouth_sum": 0,
+      "eff_eye_close": 0.626,
+      "eff_mouth_open": 3.205,
+      "override_flag": 0
+    }
+  ],
+  "calibration": {
+    "calib_a_forward90": {
+      "L_handZ_studio": -0.4905,
+      "L_handZ_runtime": -0.4905,
+      "R_handZ_studio": -0.4905,
+      "R_handZ_runtime": -0.4905,
+      "L_upperArm_rot_studio": [
+        90,
+        0,
+        -65
+      ],
+      "L_upperArm_rot_runtime": [
+        90,
+        0,
+        -65
+      ],
+      "R_upperArm_rot_studio": [
+        90,
+        0,
+        65
+      ],
+      "R_upperArm_rot_runtime": [
+        90,
+        0,
+        65
+      ]
+    },
+    "calib_b_chin": {
+      "L_handZ_studio": -0.2521,
+      "L_handZ_runtime": -0.2521,
+      "R_handZ_studio": -0.2521,
+      "R_handZ_runtime": -0.2521,
+      "L_upperArm_rot_studio": [
+        45,
+        0,
+        -65
+      ],
+      "L_upperArm_rot_runtime": [
+        45,
+        0,
+        -65
+      ],
+      "R_upperArm_rot_studio": [
+        45,
+        0,
+        65
+      ],
+      "R_upperArm_rot_runtime": [
+        45,
+        0,
+        65
+      ]
+    },
+    "calib_c_side90": {
+      "L_handZ_studio": -0.0475,
+      "L_handZ_runtime": -0.0475,
+      "R_handZ_studio": -0.0475,
+      "R_handZ_runtime": -0.0475,
+      "L_upperArm_rot_studio": [
+        0,
+        0,
+        25
+      ],
+      "L_upperArm_rot_runtime": [
+        0,
+        0,
+        25
+      ],
+      "R_upperArm_rot_studio": [
+        0,
+        0,
+        -25
+      ],
+      "R_upperArm_rot_runtime": [
+        0,
+        0,
+        -25
+      ]
+    },
+    "calib_d_mirror": {
+      "L_handZ_studio": -0.173,
+      "L_handZ_runtime": -0.173,
+      "R_handZ_studio": -0.173,
+      "R_handZ_runtime": -0.173,
+      "L_upperArm_rot_studio": [
+        30,
+        0,
+        -5
+      ],
+      "L_upperArm_rot_runtime": [
+        30,
+        0,
+        -5
+      ],
+      "R_upperArm_rot_studio": [
+        30,
+        0,
+        5
+      ],
+      "R_upperArm_rot_runtime": [
+        30,
+        0,
+        5
+      ]
+    }
+  },
+  "studio_vs_runtime": {
+    "wave": {
+      "studio_exprs": {
+        "happy": 0.7
+      },
+      "runtime_exprs": {
+        "happy": 1
+      },
+      "L_handZ_studio": -0.0475,
+      "L_handZ_runtime": -0.0475,
+      "R_handZ_studio": -0.1036,
+      "R_handZ_runtime": -0.1036
+    },
+    "think": {
+      "studio_exprs": {
+        "relaxed": 0.25
+      },
+      "runtime_exprs": {
+        "happy": 0.7,
+        "relaxed": 1
+      },
+      "L_handZ_studio": -0.028,
+      "L_handZ_runtime": -0.028,
+      "R_handZ_studio": -0.2037,
+      "R_handZ_runtime": -0.2037
+    },
+    "hug": {
+      "studio_exprs": {
+        "happy": 0.25,
+        "relaxed": 0.4
+      },
+      "runtime_exprs": {
+        "happy": 1,
+        "relaxed": 1
+      },
+      "L_handZ_studio": -0.1738,
+      "L_handZ_runtime": -0.1738,
+      "R_handZ_studio": -0.2403,
+      "R_handZ_runtime": -0.2403
+    },
+    "shrug": {
+      "studio_exprs": {
+        "relaxed": 0.3,
+        "surprised": 0.15
+      },
+      "runtime_exprs": {
+        "happy": 0.25,
+        "relaxed": 1,
+        "surprised": 0.75
+      },
+      "L_handZ_studio": -0.2182,
+      "L_handZ_runtime": -0.2182,
+      "R_handZ_studio": -0.2182,
+      "R_handZ_runtime": -0.2182
+    }
+  }
+}

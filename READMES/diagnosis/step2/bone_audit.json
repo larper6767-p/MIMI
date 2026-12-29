@@ -1,0 +1,680 @@
+{
+  "facing": {
+    "head_z": -0.0253,
+    "leftEye_z": -0.0021,
+    "eye_minus_head_z": 0.0232,
+    "character_faces": "+Z"
+  },
+  "controls": [
+    {
+      "control": "head.yaw",
+      "bones": "head.y(+1)",
+      "description": "+ turns her face to her left.",
+      "tip": "leftEye",
+      "pos_deg": 25.0,
+      "pos_dxyz": [
+        0.0082,
+        0.0,
+        -0.0092
+      ],
+      "neg_deg": -25.0,
+      "neg_dxyz": [
+        -0.0114,
+        0.0,
+        0.0049
+      ]
+    },
+    {
+      "control": "head.pitch",
+      "bones": "head.x(-1)",
+      "description": "+ lifts her chin and tips the head back; - nods down.",
+      "tip": "leftEye",
+      "pos_deg": 25.0,
+      "pos_dxyz": [
+        0.0,
+        0.0038,
+        -0.0294
+      ],
+      "neg_deg": -25.0,
+      "neg_dxyz": [
+        0.0,
+        -0.0158,
+        0.0251
+      ]
+    },
+    {
+      "control": "head.roll",
+      "bones": "head.z(-1)",
+      "description": "+ tilts the top of her head toward her left shoulder.",
+      "tip": "head",
+      "pos_deg": 25.0,
+      "pos_dxyz": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "neg_deg": -25.0,
+      "neg_dxyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "control": "neck.yaw",
+      "bones": "neck.y(+1)",
+      "description": "+ turns the neck to her left.",
+      "tip": "leftEye",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0103,
+        0.0,
+        -0.0077
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        -0.0123,
+        0.0,
+        0.0037
+      ]
+    },
+    {
+      "control": "neck.pitch",
+      "bones": "neck.x(-1)",
+      "description": "+ tips the neck back.",
+      "tip": "leftEye",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0,
+        0.0027,
+        -0.051
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.0,
+        -0.02,
+        0.047
+      ]
+    },
+    {
+      "control": "neck.roll",
+      "bones": "neck.z(-1)",
+      "description": "+ tilts the neck toward her left.",
+      "tip": "head",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0269,
+        -0.0047,
+        0.0
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        -0.0269,
+        -0.0047,
+        0.0
+      ]
+    },
+    {
+      "control": "chest.lean",
+      "bones": "chest.x(-1),upperChest.x(-1)",
+      "description": "+ leans the chest forward toward the viewer.",
+      "tip": "head",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0,
+        -0.0295,
+        -0.0968
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.0,
+        -0.002,
+        0.1012
+      ]
+    },
+    {
+      "control": "chest.twist",
+      "bones": "chest.y(+1),upperChest.y(+1)",
+      "description": "+ twists the chest to her left.",
+      "tip": "leftShoulder",
+      "pos_deg": 25.0,
+      "pos_dxyz": [
+        -0.0197,
+        0.0,
+        -0.0063
+      ],
+      "neg_deg": -25.0,
+      "neg_dxyz": [
+        0.0153,
+        0.0,
+        0.0134
+      ]
+    },
+    {
+      "control": "chest.bend",
+      "bones": "chest.z(-1),upperChest.z(-1)",
+      "description": "+ bends the chest toward her left.",
+      "tip": "head",
+      "pos_deg": 15.0,
+      "pos_dxyz": [
+        0.0748,
+        -0.0089,
+        0.0
+      ],
+      "neg_deg": -15.0,
+      "neg_dxyz": [
+        -0.0748,
+        -0.0089,
+        0.0
+      ]
+    },
+    {
+      "control": "spine.lean",
+      "bones": "spine.x(-1)",
+      "description": "+ leans the lower back forward.",
+      "tip": "head",
+      "pos_deg": 15.0,
+      "pos_dxyz": [
+        0.0,
+        -0.0267,
+        -0.1169
+      ],
+      "neg_deg": -15.0,
+      "neg_dxyz": [
+        0.0,
+        -0.0045,
+        0.1198
+      ]
+    },
+    {
+      "control": "spine.twist",
+      "bones": "spine.y(+1)",
+      "description": "+ twists the waist to her left.",
+      "tip": "leftShoulder",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        -0.0164,
+        0.0,
+        -0.0053
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.0136,
+        0.0,
+        0.0106
+      ]
+    },
+    {
+      "control": "spine.bend",
+      "bones": "spine.z(-1)",
+      "description": "+ bends the waist toward her left.",
+      "tip": "head",
+      "pos_deg": 15.0,
+      "pos_dxyz": [
+        0.1183,
+        -0.0156,
+        0.0
+      ],
+      "neg_deg": -15.0,
+      "neg_dxyz": [
+        -0.1183,
+        -0.0156,
+        0.0
+      ]
+    },
+    {
+      "control": "hips.shift",
+      "bones": "hips.z(-1)",
+      "description": "+ shifts her weight onto her left leg.",
+      "tip": "head",
+      "pos_deg": 10.0,
+      "pos_dxyz": [
+        0.0897,
+        -0.0078,
+        0.0
+      ],
+      "neg_deg": -10.0,
+      "neg_dxyz": [
+        -0.0897,
+        -0.0078,
+        0.0
+      ]
+    },
+    {
+      "control": "hips.turn",
+      "bones": "hips.y(+1)",
+      "description": "+ turns the hips to her left.",
+      "tip": "leftShoulder",
+      "pos_deg": 15.0,
+      "pos_dxyz": [
+        -0.0086,
+        0.0,
+        -0.005
+      ],
+      "neg_deg": -15.0,
+      "neg_dxyz": [
+        0.007,
+        0.0,
+        0.0071
+      ]
+    },
+    {
+      "control": "hips.lean",
+      "bones": "hips.x(-1)",
+      "description": "+ leans the pelvis forward.",
+      "tip": "head",
+      "pos_deg": 10.0,
+      "pos_dxyz": [
+        0.0,
+        -0.0129,
+        -0.0892
+      ],
+      "neg_deg": -10.0,
+      "neg_dxyz": [
+        0.0,
+        -0.0028,
+        0.0901
+      ]
+    },
+    {
+      "control": "leftShoulder.raise",
+      "bones": "leftShoulder.z(+1)",
+      "description": "+ shrugs her left shoulder up.",
+      "tip": "leftUpperArm",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        -0.0009,
+        0.0294,
+        0.0
+      ],
+      "neg_deg": -10.0,
+      "neg_dxyz": [
+        -0.0034,
+        -0.0144,
+        0.0
+      ]
+    },
+    {
+      "control": "leftShoulder.forward",
+      "bones": "leftShoulder.x(+1)",
+      "description": "+ rolls her left shoulder forward.",
+      "tip": "leftUpperArm",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0,
+        0.0007,
+        -0.0042
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.0,
+        0.0007,
+        0.0042
+      ]
+    },
+    {
+      "control": "rightShoulder.raise",
+      "bones": "rightShoulder.z(-1)",
+      "description": "+ shrugs her right shoulder up.",
+      "tip": "rightUpperArm",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0009,
+        0.0294,
+        0.0
+      ],
+      "neg_deg": -10.0,
+      "neg_dxyz": [
+        0.0034,
+        -0.0144,
+        0.0
+      ]
+    },
+    {
+      "control": "rightShoulder.forward",
+      "bones": "rightShoulder.x(+1)",
+      "description": "+ rolls her right shoulder forward.",
+      "tip": "rightUpperArm",
+      "pos_deg": 20.0,
+      "pos_dxyz": [
+        0.0,
+        0.0007,
+        -0.0042
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.0,
+        0.0007,
+        0.0042
+      ]
+    },
+    {
+      "control": "leftArm.raise",
+      "bones": "leftUpperArm.z(+1)",
+      "description": "+ lifts her left arm sideways/up.",
+      "tip": "leftHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        0.2631,
+        0.2506,
+        0.0
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        -0.1618,
+        -0.0318,
+        0.0
+      ]
+    },
+    {
+      "control": "leftArm.forward",
+      "bones": "leftUpperArm.x(+1)",
+      "description": "+ swings her left arm forward toward the viewer.",
+      "tip": "leftHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        0.0,
+        0.1297,
+        -0.3132
+      ],
+      "neg_deg": -45.0,
+      "neg_dxyz": [
+        0.0,
+        0.1297,
+        0.3132
+      ]
+    },
+    {
+      "control": "leftArm.twist",
+      "bones": "leftUpperArm.y(+1)",
+      "description": "+ rotates the upper arm toward the body.",
+      "tip": "leftHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        -0.0501,
+        0.0,
+        -0.1209
+      ],
+      "neg_deg": -45.0,
+      "neg_dxyz": [
+        -0.0501,
+        0.0,
+        0.1209
+      ]
+    },
+    {
+      "control": "rightArm.raise",
+      "bones": "rightUpperArm.z(-1)",
+      "description": "+ lifts her right arm sideways/up.",
+      "tip": "rightHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        -0.2631,
+        0.2506,
+        0.0
+      ],
+      "neg_deg": -20.0,
+      "neg_dxyz": [
+        0.1618,
+        -0.0318,
+        0.0
+      ]
+    },
+    {
+      "control": "rightArm.forward",
+      "bones": "rightUpperArm.x(+1)",
+      "description": "+ swings her right arm forward toward the viewer.",
+      "tip": "rightHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        0.0,
+        0.1297,
+        -0.3132
+      ],
+      "neg_deg": -45.0,
+      "neg_dxyz": [
+        0.0,
+        0.1297,
+        0.3132
+      ]
+    },
+    {
+      "control": "rightArm.twist",
+      "bones": "rightUpperArm.y(+1)",
+      "description": "+ rotates the upper arm toward the body.",
+      "tip": "rightHand",
+      "pos_deg": 45.0,
+      "pos_dxyz": [
+        0.0501,
+        0.0,
+        0.1209
+      ],
+      "neg_deg": -45.0,
+      "neg_dxyz": [
+        0.0501,
+        0.0,
+        -0.1209
+      ]
+    },
+    {
+      "control": "leftForearm.bend",
+      "bones": "leftLowerArm.z(-1)",
+      "description": "+ folds her left elbow, bringing the hand toward the shoulder.",
+      "tip": "leftHand",
+      "pos_deg": 60.0,
+      "pos_dxyz": [
+        -0.2255,
+        0.0521,
+        0.0
+      ],
+      "neg_deg": 0.0,
+      "neg_dxyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "control": "rightForearm.bend",
+      "bones": "rightLowerArm.z(+1)",
+      "description": "+ folds her right elbow, bringing the hand toward the shoulder.",
+      "tip": "rightHand",
+      "pos_deg": 60.0,
+      "pos_dxyz": [
+        0.2255,
+        0.0521,
+        0.0
+      ],
+      "neg_deg": 0.0,
+      "neg_dxyz": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "control": "leftWrist.bend",
+      "bones": "leftHand.x(+1)",
+      "description": "+ bends the left wrist so the fingers lift.",
+      "tip": "leftMiddleProximal",
+      "pos_deg": 40.0,
+      "pos_dxyz": [
+        -0.0031,
+        -0.0009,
+        0.0045
+      ],
+      "neg_deg": -40.0,
+      "neg_dxyz": [
+        -0.0004,
+        -0.0001,
+        -0.0055
+      ]
+    },
+    {
+      "control": "leftWrist.twist",
+      "bones": "leftHand.y(+1)",
+      "description": "+ rotates the left palm.",
+      "tip": "leftIndexProximal",
+      "pos_deg": 40.0,
+      "pos_dxyz": [
+        -0.0007,
+        0.0024,
+        -0.0487
+      ],
+      "neg_deg": -40.0,
+      "neg_dxyz": [
+        -0.0086,
+        0.0281,
+        0.0389
+      ]
+    },
+    {
+      "control": "rightWrist.bend",
+      "bones": "rightHand.x(+1)",
+      "description": "+ bends the right wrist so the fingers lift.",
+      "tip": "rightMiddleProximal",
+      "pos_deg": 40.0,
+      "pos_dxyz": [
+        0.0031,
+        -0.0009,
+        0.0045
+      ],
+      "neg_deg": -40.0,
+      "neg_dxyz": [
+        0.0004,
+        -0.0001,
+        -0.0055
+      ]
+    },
+    {
+      "control": "rightWrist.twist",
+      "bones": "rightHand.y(+1)",
+      "description": "+ rotates the right palm.",
+      "tip": "rightIndexProximal",
+      "pos_deg": 40.0,
+      "pos_dxyz": [
+        0.0086,
+        0.0281,
+        0.0389
+      ],
+      "neg_deg": -40.0,
+      "neg_dxyz": [
+        0.0007,
+        0.0024,
+        -0.0487
+      ]
+    }
+  ],
+  "confirmations": {
+    "tts_with_happy": {
+      "during_speech": {
+        "exprs": {
+          "happy": 0.15,
+          "aa": 0.45
+        },
+        "eye_close": 0.0939,
+        "mouth_open": 0.698
+      },
+      "after_speech": {
+        "exprs": {
+          "happy": 0.15
+        },
+        "eye_close": 0.0939,
+        "mouth_open": 0.248
+      }
+    },
+    "mood_survives_wave": {
+      "before_wave": {
+        "exprs": {
+          "happy": 0.15
+        },
+        "eye_close": 0.0939,
+        "mouth_open": 0.248
+      },
+      "after_wave": {
+        "exprs": {
+          "happy": 0.15
+        },
+        "eye_close": 0.0939,
+        "mouth_open": 0.248
+      }
+    }
+  },
+  "extended_sweep": {
+    "talking_2": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "talking_3": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "count": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "explain": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "heart": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "point": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:bow": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:excited": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:explain": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:heart_hands": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:listen": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:shrug": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:shy": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:tease": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    },
+    "pose:think": {
+      "exprs": {},
+      "eye_close": 0,
+      "mouth_open": 0
+    }
+  }
+}

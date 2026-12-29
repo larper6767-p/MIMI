@@ -1,0 +1,133 @@
+{
+  "fresh_clips": {
+    "talking_1": {
+      "max_happy": 0.1456,
+      "max_surprised": 0,
+      "max_relaxed": 0,
+      "max_eff_eye_close": 0.0911,
+      "max_eff_mouth_open": 0.2407,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    },
+    "wave": {
+      "max_happy": 0.1499,
+      "max_surprised": 0,
+      "max_relaxed": 0,
+      "max_eff_eye_close": 0.0939,
+      "max_eff_mouth_open": 0.2479,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    },
+    "shrug": {
+      "max_happy": 0,
+      "max_surprised": 0,
+      "max_relaxed": 0.1984,
+      "max_eff_eye_close": 0.0215,
+      "max_eff_mouth_open": 0.0082,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    },
+    "think": {
+      "max_happy": 0,
+      "max_surprised": 0,
+      "max_relaxed": 0,
+      "max_eff_eye_close": 0,
+      "max_eff_mouth_open": 0,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    },
+    "cheer": {
+      "max_happy": 0.1673,
+      "max_surprised": 0,
+      "max_relaxed": 0,
+      "max_eff_eye_close": 0.1047,
+      "max_eff_mouth_open": 0.2766,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    },
+    "hug": {
+      "max_happy": 0.08,
+      "max_surprised": 0,
+      "max_relaxed": 0.2165,
+      "max_eff_eye_close": 0.0734,
+      "max_eff_mouth_open": 0.1411,
+      "post_idle_exprs": {},
+      "post_idle_eye_close": 0,
+      "post_idle_mouth_open": 0,
+      "post_idle_mouth_sum": 0
+    }
+  },
+  "sequential_leak": {
+    "talking_1": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    },
+    "wave": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    },
+    "shrug": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    },
+    "think": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    },
+    "cheer": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    },
+    "hug": {
+      "pre_exprs": {},
+      "post_exprs": {},
+      "post_eye_close": 0,
+      "post_mouth_open": 0,
+      "post_mouth_sum": 0
+    }
+  },
+  "stack_test": {
+    "capped": {
+      "exprs": {
+        "happy": 0.0098,
+        "surprised": 0.0411,
+        "aa": 0.448,
+        "oh": 0.336
+      },
+      "mouth_sum": 0.784,
+      "eff_eye_close": 0.0062,
+      "eff_mouth_open": 1.0
+    },
+    "cleared": {
+      "exprs": {},
+      "mouth_sum": 0,
+      "eff_eye_close": 0,
+      "eff_mouth_open": 0
+    }
+  }
+}

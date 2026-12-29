@@ -682,3 +682,211 @@ FINGER_METRIC = r"""
   return out;
 }
 """
+
+
+def test_step3_facing_axes_caps_and_leaks():
+    """Regression suite from Step 16f diagnosis: +Z facing, arm/elbow/twist signs,
+    per-clip effective expression caps, sequential clip leak, and mood persistence.
+    """
+    spec = load_body_spec(ROOT / "config" / "body_spec.json")
+    hand_library = load_hand_poses()
+    manifest = load_gesture_manifest(
+        ROOT / "assets" / "poses" / "gestures" / "manifest.json"
+    )
+    by_name = {g.name: g for g in manifest}
+
+    conflicts = {
+        "happy": (0.6261, 1.6536),
+        "sad": (0.1922, 0.6425),
+        "relaxed": (0.1084, 0.0413),
+        "surprised": (0.0, 1.551),
+        "angry": (0.1295, 0.0),
+        "blink": (1.0, 0.0001),
+        "aa": (0.0, 1.0),
+        "ih": (0.0, 0.1974),
+        "ou": (0.0, 0.3194),
+        "ee": (0.0, 0.5067),
+        "oh": (0.0, 1.4047),
+    }
+
+    def eff(exprs: dict[str, float]) -> tuple[float, float]:
+        eye = sum(exprs.get(k, 0.0) * v[0] for k, v in conflicts.items())
+        mouth = sum(exprs.get(k, 0.0) * v[1] for k, v in conflicts.items())
+        return eye, mouth
+
+    def read_exprs(page) -> dict[str, float]:
+        return page.evaluate(
+            """() => {
+              const em = window.vrm.expressionManager;
+              const out = {};
+              if (em && em.expressions) {
+                for (const ex of em.expressions) {
+                  const v = em.getValue(ex.expressionName);
+                  if (Math.abs(v) > 0.001) out[ex.expressionName] = v;
+                }
+              }
+              return out;
+            }"""
+        )
+
+    def hand_pos(page, side: str) -> list[float]:
+        return page.evaluate(
+            """(side) => {
+              const vrm = window.vrm;
+              vrm.scene.updateMatrixWorld(true);
+              const e = vrm.humanoid.getNormalizedBoneNode(side + 'Hand').matrixWorld.elements;
+              return [e[12], e[13], e[14]];
+            }""",
+            side,
+        )
+
+    def hold_pose(page, joints: dict[str, float], name: str = "probe"):
+        bones = pose_to_bone_degrees(
+            {"joints": joints}, spec, hand_library=hand_library
+        )
+        _send(
+            page,
+            {
+                "type": "play_pose_timeline",
+                "keys": [
+                    {"t": 0.0, "ease": "smooth", "bones": bones, "expressions": {}, "gaze": {"yaw": 0.0, "pitch": 0.0}},
+                    {"t": 2.0, "ease": "smooth", "bones": bones, "expressions": {}, "gaze": {"yaw": 0.0, "pitch": 0.0}},
+                ],
+                "loops": 1,
+                "speed": 1.0,
+                "fade_in_ms": 0.0,
+                "fade_out_ms": 0.0,
+                "max_speed": 1080.0,
+                "name": name,
+            },
+        )
+        page.wait_for_timeout(120)
+        _frames(page, 4)
+
+    server = _serve_repo()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                args=[
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                ],
+            )
+            page = browser.new_page(viewport={"width": 640, "height": 640})
+            _load(page, base, _MIMI2, "characters/MIMI2.vrm")
+
+            # 1. Model-facing check: MIMI2 faces +Z toward camera.
+            facing = page.evaluate(
+                """() => {
+                  const vrm = window.vrm;
+                  vrm.scene.updateMatrixWorld(true);
+                  const hz = vrm.humanoid.getNormalizedBoneNode('head').matrixWorld.elements[14];
+                  const ez = vrm.humanoid.getNormalizedBoneNode('leftEye').matrixWorld.elements[14];
+                  return ez - hz;
+                }"""
+            )
+            assert facing > 0.0, f"Expected +Z facing (leftEye.z > head.z), got {facing}"
+
+            # 2. Rest hand positions and +angle forward / forearm bend / mirror.
+            rest_l = hand_pos(page, "left")
+            rest_r = hand_pos(page, "right")
+            rest_arm = page.evaluate("() => window.vrmArmAngles()")
+
+            hold_pose(page, {"leftArm.forward": 45.0, "rightArm.forward": 45.0}, "fwd")
+            fwd_l, fwd_r = hand_pos(page, "left"), hand_pos(page, "right")
+            assert fwd_l[2] - rest_l[2] > 0.2, f"leftArm.forward did not move +Z: {fwd_l[2]-rest_l[2]}"
+            assert fwd_r[2] - rest_r[2] > 0.2, f"rightArm.forward did not move +Z: {fwd_r[2]-rest_r[2]}"
+            assert fwd_l[0] == pytest.approx(-fwd_r[0], abs=0.005)
+            assert fwd_l[2] == pytest.approx(fwd_r[2], abs=0.005)
+
+            hold_pose(page, {"leftForearm.bend": 60.0, "rightForearm.bend": 60.0}, "bend")
+            bnd_l, bnd_r = hand_pos(page, "left"), hand_pos(page, "right")
+            assert bnd_l[2] - rest_l[2] > 0.15, f"leftForearm.bend did not move +Z: {bnd_l[2]-rest_l[2]}"
+            assert bnd_r[2] - rest_r[2] > 0.15, f"rightForearm.bend did not move +Z: {bnd_r[2]-rest_r[2]}"
+            assert bnd_l[0] == pytest.approx(-bnd_r[0], abs=0.005)
+
+            # 3. Twist mirror symmetry (+45 L & R).
+            hold_pose(
+                page,
+                {
+                    "leftForearm.bend": 90.0,
+                    "rightForearm.bend": 90.0,
+                    "leftArm.twist": 45.0,
+                    "rightArm.twist": 45.0,
+                },
+                "twist",
+            )
+            tw_l, tw_r = hand_pos(page, "left"), hand_pos(page, "right")
+            assert tw_l[0] == pytest.approx(-tw_r[0], abs=0.005)
+            assert tw_l[1] == pytest.approx(tw_r[1], abs=0.005)
+            assert tw_l[2] == pytest.approx(tw_r[2], abs=0.005)
+
+            _send(page, {"type": "stop_pose", "immediate": True})
+            _frames(page, 4)
+
+            # 4. Sequential clip leak test + per-clip caps across Step 16f clips.
+            seq = ("talking_1", "wave", "shrug", "think", "cheer", "hug")
+            for name in seq:
+                keys = _expand_timeline(by_name[name], spec, hand_library)
+                max_e, max_m = 0.0, 0.0
+                for k in keys:
+                    _send(
+                        page,
+                        {
+                            "type": "play_pose_timeline",
+                            "keys": [
+                                {**k, "t": 0.0},
+                                {**k, "t": 1.0},
+                            ],
+                            "loops": 1,
+                            "speed": 1.0,
+                            "fade_in_ms": 0.0,
+                            "fade_out_ms": 0.0,
+                            "max_speed": 1080.0,
+                            "name": name,
+                        },
+                    )
+                    page.wait_for_timeout(100)
+                    _frames(page, 3)
+                    e, m = eff(read_exprs(page))
+                    max_e = max(max_e, e)
+                    max_m = max(max_m, m)
+
+                assert max_e <= 0.15 + 1e-3, f"{name} exceeded eye close cap: {max_e}"
+                if name == "cheer":
+                    assert max_m <= 0.35 + 1e-3, f"cheer exceeded mouth cap: {max_m}"
+                if name == "think":
+                    assert max_m <= 0.05, f"think mouth should be neutral: {max_m}"
+
+                _send(page, {"type": "stop_pose", "immediate": True})
+                _frames(page, 4)
+                post_e, post_m = eff(read_exprs(page))
+                assert post_m < 0.05, f"{name} leaked mouth after stop: {post_m}"
+                assert post_e < 0.05, f"{name} leaked eye after stop: {post_e}"
+                post_arm = page.evaluate("() => window.vrmArmAngles()")
+                for bone in ARM_BONES:
+                    for i in range(3):
+                        assert abs(post_arm[bone][i] - rest_arm[bone][i]) < 1.0
+
+            # 5. Mood persistence across gesture play -> stop.
+            _send(page, {"type": "set_expression", "name": "happy", "weight": 0.15})
+            _frames(page, 3)
+            hold_pose(page, {"rightArm.raise": 60.0}, "mood_check")
+            _send(page, {"type": "stop_pose", "immediate": True})
+            _frames(page, 4)
+            after_mood = read_exprs(page)
+            assert after_mood.get("happy", 0.0) == pytest.approx(0.15, abs=0.01)
+
+            # 6. Unknown-model fallback: face caps API exposes defaults cleanly.
+            caps = page.evaluate("() => window.vrmFaceCaps ? window.vrmFaceCaps() : null")
+            assert caps is not None and caps["mouthOpenMax"] <= 0.35
+            assert caps["eyeCloseMax"] <= 0.15
+
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+

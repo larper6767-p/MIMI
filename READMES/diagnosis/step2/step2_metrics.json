@@ -1,0 +1,210 @@
+{
+  "twist_test": {
+    "Rest + elbow bend 90": {
+      "L_hand_xyz": [
+        0.1814,
+        1.2025,
+        0.2028
+      ],
+      "R_hand_xyz": [
+        -0.1814,
+        1.2025,
+        0.2028
+      ],
+      "L_idx_minus_lit": [
+        -0.0225,
+        0.0467,
+        0.0045
+      ],
+      "R_idx_minus_lit": [
+        0.0225,
+        0.0467,
+        0.0045
+      ]
+    },
+    "arm.twist L/R +45": {
+      "L_hand_xyz": [
+        -0.0024,
+        1.2025,
+        0.1881
+      ],
+      "R_hand_xyz": [
+        0.0024,
+        1.2025,
+        0.1881
+      ],
+      "L_idx_minus_lit": [
+        -0.019,
+        0.0467,
+        -0.0127
+      ],
+      "R_idx_minus_lit": [
+        0.019,
+        0.0467,
+        -0.0127
+      ]
+    },
+    "wrist.twist L/R +45": {
+      "L_hand_xyz": [
+        0.1814,
+        1.2025,
+        0.2028
+      ],
+      "R_hand_xyz": [
+        -0.1814,
+        1.2025,
+        0.2028
+      ],
+      "L_idx_minus_lit": [
+        -0.0126,
+        0.0381,
+        -0.0331
+      ],
+      "R_idx_minus_lit": [
+        0.0126,
+        0.0381,
+        -0.0331
+      ]
+    }
+  },
+  "calibration": {
+    "calib_a_forward90": {
+      "L_handZ_studio": 0.3954,
+      "L_handZ_runtime": 0.3954,
+      "L_diff_m": 0.0,
+      "R_handZ_studio": 0.3954,
+      "R_handZ_runtime": 0.3954,
+      "R_diff_m": 0.0
+    },
+    "calib_b_chin": {
+      "L_handZ_studio": 0.2808,
+      "L_handZ_runtime": 0.2808,
+      "L_diff_m": 0.0,
+      "R_handZ_studio": 0.2808,
+      "R_handZ_runtime": 0.2808,
+      "R_diff_m": 0.0
+    },
+    "calib_c_side90": {
+      "L_handZ_studio": -0.0475,
+      "L_handZ_runtime": -0.0475,
+      "L_diff_m": 0.0,
+      "R_handZ_studio": -0.0475,
+      "R_handZ_runtime": -0.0475,
+      "R_diff_m": 0.0
+    },
+    "calib_d_mirror": {
+      "L_handZ_studio": 0.1691,
+      "L_handZ_runtime": 0.1691,
+      "L_diff_m": 0.0,
+      "R_handZ_studio": 0.1691,
+      "R_handZ_runtime": 0.1691,
+      "R_diff_m": 0.0
+    }
+  },
+  "clips": {
+    "talking_1": {
+      "max_eff_mouth_open": 0.245,
+      "max_eff_eye_close": 0.093,
+      "max_happy": 0.148,
+      "max_relaxed": 0,
+      "handZ_chestZ_L_range": [
+        -0.057,
+        -0.048
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        0.335
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    },
+    "wave": {
+      "max_eff_mouth_open": 0.248,
+      "max_eff_eye_close": 0.094,
+      "max_happy": 0.15,
+      "max_relaxed": 0,
+      "handZ_chestZ_L_range": [
+        -0.048,
+        -0.048
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        0.077
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    },
+    "shrug": {
+      "max_eff_mouth_open": 0.008,
+      "max_eff_eye_close": 0.022,
+      "max_happy": 0,
+      "max_relaxed": 0.2,
+      "handZ_chestZ_L_range": [
+        -0.048,
+        0.257
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        0.257
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    },
+    "think": {
+      "max_eff_mouth_open": 0,
+      "max_eff_eye_close": 0,
+      "max_happy": 0,
+      "max_relaxed": 0,
+      "handZ_chestZ_L_range": [
+        -0.048,
+        -0.028
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        0.197
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    },
+    "cheer": {
+      "max_eff_mouth_open": 0.297,
+      "max_eff_eye_close": 0.112,
+      "max_happy": 0.179,
+      "max_relaxed": 0,
+      "handZ_chestZ_L_range": [
+        -0.048,
+        -0.026
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        -0.026
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    },
+    "hug": {
+      "max_eff_mouth_open": 0.141,
+      "max_eff_eye_close": 0.073,
+      "max_happy": 0.08,
+      "max_relaxed": 0.213,
+      "handZ_chestZ_L_range": [
+        -0.048,
+        0.319
+      ],
+      "handZ_chestZ_R_range": [
+        -0.048,
+        0.293
+      ],
+      "post_idle_exprs": {},
+      "post_idle_arm_err_deg": 0
+    }
+  },
+  "collisions": {
+    "talking_1": 0,
+    "wave": 0,
+    "shrug": 0,
+    "think": 0,
+    "cheer": 0,
+    "hug": 0
+  }
+}
