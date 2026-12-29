@@ -1,7 +1,7 @@
 {
   "version": 1,
   "units": "degrees",
-  "_comment": "Step 17 body spec. Semantic, body-relative controls for the VRM humanoid. Every control maps to normalized bones through {bone, axis, sign, weight}; the composed offset is added on top of the rest pose (Step 16). Sign conventions are the measured ones from Steps 12/16e: yaw + is toward her left, pitch + is chin up, roll + is toward her left shoulder; arm raise + lifts the arm away from the A-pose, arm forward + swings it toward the camera side (-Z world), forearm bend + folds the elbow. Ranges are degrees relative to rest. The head/neck total is clamped to the Step 16c limits and arms to the Step 16e joint limits before it reaches the model.",
+  "_comment": "Step 17 body spec. Semantic, body-relative controls for the VRM humanoid. Every control maps to normalized bones through {bone, axis, sign, weight}; the composed offset is added on top of the rest pose (Step 16). Sign conventions measured on MIMI2.vrm (facing +Z, camera at +Z): yaw + is toward her left (+X), pitch + is chin up, roll + is toward her left shoulder; lean + and arm/shoulder forward + swing toward the viewer (+Z world); forearm bend + folds the elbow forward about local Y. Ranges are degrees relative to rest. The head/neck total is clamped to the Step 16c limits and arms to the Step 16e joint limits before it reaches the model.",
   "max_speed_deg_s": 540.0,
   "head_clamp": { "yaw": 50.0, "pitch": 35.0 },
   "arm_limits": {
@@ -55,7 +55,7 @@
       "label": "Chest",
       "description": "Upper torso: lean, twist and side-bend, split over chest and upperChest.",
       "controls": {
-        "lean": { "label": "Chest lean", "min": -20.0, "max": 25.0, "default": 0.0, "description": "+ leans the chest forward toward the viewer.", "bones": [{ "bone": "chest", "axis": "x", "sign": -1.0, "weight": 0.6 }, { "bone": "upperChest", "axis": "x", "sign": -1.0, "weight": 0.4 }] },
+        "lean": { "label": "Chest lean", "min": -20.0, "max": 25.0, "default": 0.0, "description": "+ leans the chest forward toward the viewer.", "bones": [{ "bone": "chest", "axis": "x", "sign": 1.0, "weight": 0.6 }, { "bone": "upperChest", "axis": "x", "sign": 1.0, "weight": 0.4 }] },
         "twist": { "label": "Chest twist", "min": -35.0, "max": 35.0, "default": 0.0, "description": "+ twists the chest to her left.", "bones": [{ "bone": "chest", "axis": "y", "sign": 1.0, "weight": 0.6 }, { "bone": "upperChest", "axis": "y", "sign": 1.0, "weight": 0.4 }] },
         "bend": { "label": "Chest side-bend", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ bends the chest toward her left.", "bones": [{ "bone": "chest", "axis": "z", "sign": -1.0, "weight": 0.6 }, { "bone": "upperChest", "axis": "z", "sign": -1.0, "weight": 0.4 }] }
       }
@@ -64,7 +64,7 @@
       "label": "Spine",
       "description": "Lower torso: the same lean/twist/bend vocabulary with a smaller range.",
       "controls": {
-        "lean": { "label": "Spine lean", "min": -15.0, "max": 20.0, "default": 0.0, "description": "+ leans the lower back forward.", "bones": [{ "bone": "spine", "axis": "x", "sign": -1.0, "weight": 1.0 }] },
+        "lean": { "label": "Spine lean", "min": -15.0, "max": 20.0, "default": 0.0, "description": "+ leans the lower back forward.", "bones": [{ "bone": "spine", "axis": "x", "sign": 1.0, "weight": 1.0 }] },
         "twist": { "label": "Spine twist", "min": -25.0, "max": 25.0, "default": 0.0, "description": "+ twists the waist to her left.", "bones": [{ "bone": "spine", "axis": "y", "sign": 1.0, "weight": 1.0 }] },
         "bend": { "label": "Spine side-bend", "min": -15.0, "max": 15.0, "default": 0.0, "description": "+ bends the waist toward her left.", "bones": [{ "bone": "spine", "axis": "z", "sign": -1.0, "weight": 1.0 }] }
       }
@@ -75,7 +75,7 @@
       "controls": {
         "shift": { "label": "Weight shift", "min": -15.0, "max": 15.0, "default": 0.0, "description": "+ shifts her weight onto her left leg.", "bones": [{ "bone": "hips", "axis": "z", "sign": -1.0, "weight": 1.0 }] },
         "turn": { "label": "Hip turn", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ turns the hips to her left.", "bones": [{ "bone": "hips", "axis": "y", "sign": 1.0, "weight": 1.0 }] },
-        "lean": { "label": "Hip lean", "min": -10.0, "max": 10.0, "default": 0.0, "description": "+ leans the pelvis forward.", "bones": [{ "bone": "hips", "axis": "x", "sign": -1.0, "weight": 1.0 }] }
+        "lean": { "label": "Hip lean", "min": -10.0, "max": 10.0, "default": 0.0, "description": "+ leans the pelvis forward.", "bones": [{ "bone": "hips", "axis": "x", "sign": 1.0, "weight": 1.0 }] }
       }
     },
     "leftShoulder": {
@@ -83,7 +83,7 @@
       "description": "Her left shoulder (screen right).",
       "controls": {
         "raise": { "label": "Shoulder raise", "min": -10.0, "max": 25.0, "default": 0.0, "description": "+ shrugs her left shoulder up.", "bones": [{ "bone": "leftShoulder", "axis": "z", "sign": 1.0, "weight": 1.0 }] },
-        "forward": { "label": "Shoulder forward", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ rolls her left shoulder forward.", "bones": [{ "bone": "leftShoulder", "axis": "x", "sign": 1.0, "weight": 1.0 }] }
+        "forward": { "label": "Shoulder forward", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ rolls her left shoulder forward.", "bones": [{ "bone": "leftShoulder", "axis": "x", "sign": -1.0, "weight": 1.0 }] }
       }
     },
     "rightShoulder": {
@@ -91,7 +91,7 @@
       "description": "Her right shoulder (screen left).",
       "controls": {
         "raise": { "label": "Shoulder raise", "min": -10.0, "max": 25.0, "default": 0.0, "description": "+ shrugs her right shoulder up.", "bones": [{ "bone": "rightShoulder", "axis": "z", "sign": -1.0, "weight": 1.0 }] },
-        "forward": { "label": "Shoulder forward", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ rolls her right shoulder forward.", "bones": [{ "bone": "rightShoulder", "axis": "x", "sign": 1.0, "weight": 1.0 }] }
+        "forward": { "label": "Shoulder forward", "min": -20.0, "max": 20.0, "default": 0.0, "description": "+ rolls her right shoulder forward.", "bones": [{ "bone": "rightShoulder", "axis": "x", "sign": -1.0, "weight": 1.0 }] }
       }
     },
     "leftArm": {
@@ -99,8 +99,8 @@
       "description": "Her left arm from the shoulder, relative to the relaxed A-pose.",
       "controls": {
         "raise": { "label": "Arm raise", "min": -20.0, "max": 150.0, "default": 0.0, "description": "+ lifts her left arm sideways/up.", "bones": [{ "bone": "leftUpperArm", "axis": "z", "sign": 1.0, "weight": 1.0 }] },
-        "forward": { "label": "Arm forward", "min": -60.0, "max": 110.0, "default": 0.0, "description": "+ swings her left arm forward toward the viewer.", "bones": [{ "bone": "leftUpperArm", "axis": "x", "sign": 1.0, "weight": 1.0 }] },
-        "twist": { "label": "Arm twist", "min": -80.0, "max": 80.0, "default": 0.0, "description": "+ rotates the upper arm toward the body.", "bones": [{ "bone": "leftUpperArm", "axis": "y", "sign": 1.0, "weight": 1.0 }] }
+        "forward": { "label": "Arm forward", "min": -60.0, "max": 110.0, "default": 0.0, "description": "+ swings her left arm forward toward the viewer.", "bones": [{ "bone": "leftUpperArm", "axis": "x", "sign": -1.0, "weight": 1.0 }] },
+        "twist": { "label": "Arm twist", "min": -80.0, "max": 80.0, "default": 0.0, "description": "+ rotates the upper arm toward the body.", "bones": [{ "bone": "leftUpperArm", "axis": "y", "sign": -1.0, "weight": 1.0 }] }
       }
     },
     "rightArm": {
@@ -108,7 +108,7 @@
       "description": "Her right arm from the shoulder, relative to the relaxed A-pose.",
       "controls": {
         "raise": { "label": "Arm raise", "min": -20.0, "max": 150.0, "default": 0.0, "description": "+ lifts her right arm sideways/up.", "bones": [{ "bone": "rightUpperArm", "axis": "z", "sign": -1.0, "weight": 1.0 }] },
-        "forward": { "label": "Arm forward", "min": -60.0, "max": 110.0, "default": 0.0, "description": "+ swings her right arm forward toward the viewer.", "bones": [{ "bone": "rightUpperArm", "axis": "x", "sign": 1.0, "weight": 1.0 }] },
+        "forward": { "label": "Arm forward", "min": -60.0, "max": 110.0, "default": 0.0, "description": "+ swings her right arm forward toward the viewer.", "bones": [{ "bone": "rightUpperArm", "axis": "x", "sign": -1.0, "weight": 1.0 }] },
         "twist": { "label": "Arm twist", "min": -80.0, "max": 80.0, "default": 0.0, "description": "+ rotates the upper arm toward the body.", "bones": [{ "bone": "rightUpperArm", "axis": "y", "sign": 1.0, "weight": 1.0 }] }
       }
     },
@@ -116,14 +116,14 @@
       "label": "Left forearm",
       "description": "Elbow bend.",
       "controls": {
-        "bend": { "label": "Elbow bend", "min": 0.0, "max": 150.0, "default": 0.0, "description": "+ folds her left elbow, bringing the hand toward the shoulder.", "bones": [{ "bone": "leftLowerArm", "axis": "z", "sign": -1.0, "weight": 1.0 }] }
+        "bend": { "label": "Elbow bend", "min": 0.0, "max": 150.0, "default": 0.0, "description": "+ folds her left elbow, bringing the hand forward toward the shoulder.", "bones": [{ "bone": "leftLowerArm", "axis": "y", "sign": -1.0, "weight": 1.0 }] }
       }
     },
     "rightForearm": {
       "label": "Right forearm",
       "description": "Elbow bend.",
       "controls": {
-        "bend": { "label": "Elbow bend", "min": 0.0, "max": 150.0, "default": 0.0, "description": "+ folds her right elbow, bringing the hand toward the shoulder.", "bones": [{ "bone": "rightLowerArm", "axis": "z", "sign": 1.0, "weight": 1.0 }] }
+        "bend": { "label": "Elbow bend", "min": 0.0, "max": 150.0, "default": 0.0, "description": "+ folds her right elbow, bringing the hand forward toward the shoulder.", "bones": [{ "bone": "rightLowerArm", "axis": "y", "sign": 1.0, "weight": 1.0 }] }
       }
     },
     "leftWrist": {
@@ -131,7 +131,7 @@
       "description": "Wrist flex and twist.",
       "controls": {
         "bend": { "label": "Wrist bend", "min": -70.0, "max": 70.0, "default": 0.0, "description": "+ bends the left wrist so the fingers lift.", "bones": [{ "bone": "leftHand", "axis": "x", "sign": 1.0, "weight": 1.0 }] },
-        "twist": { "label": "Wrist twist", "min": -80.0, "max": 80.0, "default": 0.0, "description": "+ rotates the left palm.", "bones": [{ "bone": "leftHand", "axis": "y", "sign": 1.0, "weight": 1.0 }] }
+        "twist": { "label": "Wrist twist", "min": -80.0, "max": 80.0, "default": 0.0, "description": "+ rotates the left palm.", "bones": [{ "bone": "leftHand", "axis": "y", "sign": -1.0, "weight": 1.0 }] }
       }
     },
     "rightWrist": {
