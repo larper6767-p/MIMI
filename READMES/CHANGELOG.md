@@ -3,7 +3,42 @@
 > This file preserves the original feature-by-feature development log. It is
 > historical, not the current setup guide. For current installation, features,
 > and commands, see [README.md](README.md). For the module map, see
-> [ARCHITECTURE.md](ARCHITECTURE.md).
+> [ARCHITECTURE.md](ARCHITECTURE.md). Feature 12 (real pre-recorded SFX clips)
+> was removed in Step 23; its entries below are retained as history.
+
+## 2026-12-29 - Step 23: remove legacy SFX clip system
+
+The pre-recorded sound-effect clip system (Feature 12) is removed. Fish Audio
+voice-direction cues (`{{fish:<cue>}}`) already cover non-verbal sounds inside
+the voice itself, so the old clip/splice layer was dead weight.
+
+- **Deleted:** `src/core/sfx.py`, `src/core/sound_splice.py`,
+  `config/sfx.yaml`, the 34 files in `assets/sfx/` (33 WAVs plus its README),
+  `tools/gen_sfx.py`, `tools/gen_sfx_foley.py`, and the four SFX-only test
+  modules (`test_sfx.py`, `test_sfx_gen.py`, `test_sfx_foley.py`,
+  `test_sound_splice.py`). Total: 43 files, 3,188,690 bytes / about 3.19 MB
+  (1,614 text lines).
+- **Audio pipeline:** removed the SFX imports, `SfxPlayer`, `detect_sfx`,
+  `split_text`, `_clean_parts`, `_sfx`, `_cue_busy`, `_cue_beat`, the
+  splice/cue part path, `sfx_hits` in the audio queue, and the SFX stop call.
+  Sentence queue items are plain `(gen, reveal, speech, mood, tags, t0)` again
+  and audio items are `(gen, reveal, mood, tags, data, t0)`. Normal TTS
+  synthesis/playback and Fish `{{fish:...}}` cue conversion are unchanged.
+  `clean_for_speech` keeps its sound-script symbol stripping.
+- **Settings/panel:** no SFX setting existed in `config/settings_schema.json`
+  or the control panel. A stale `"sfx"` key in a saved `personality.json` is
+  ignored silently (regression test added).
+- **Kept:** `pygame-ce` remains for TTS playback, lip-sync envelope decoding,
+  and doctor checks. Feature 7 (`src/emotion/sound_script.py`,
+  `config/sound_scripts.json`, and the sound-script prompt section) is
+  unchanged in this step; the A/B/C decision is documented in
+  [step23/AUDIT.md](step23/AUDIT.md).
+- **Tests:** 43 SFX-only tests deleted (42 in the four dedicated SFX modules
+  plus `test_marker_text_triggers_sfx_payload` in `test_body_stats.py`); shared
+  audio tests updated for the simplified queues; added schema and legacy-config
+  regression tests. Full suite: 1,515 passed / 6 skipped before; 1,474 passed /
+  6 skipped after. See the verification report in
+  [step23/AUDIT.md](step23/AUDIT.md).
 
 ## 2026-12-24 - Step 20: remove Live2D completely
 
@@ -388,8 +423,9 @@ she says.
 The VRM mouth now follows the voice with a narrower, steadier shape instead of
 flapping wide.
 
-- Measured a real recorded WAV (`assets/sfx/giggle_1.wav`) and a
-  syllable-modulated stand-in voice through `build_envelope`: the old path
+- Measured a real recorded WAV (the former `assets/sfx/giggle_1.wav`, removed
+  in Step 23) and a syllable-modulated stand-in voice through `build_envelope`:
+  the old path
   peaked at 0.76/0.90 (30/60 fps) with 2.0/2.9 jitter per second; the new VRM
   shaper peaks at 0.36/0.33 with 0.96/0.97 jitter.  For the longer speech-like
   signal: max 0.92/0.97 -> 0.43/0.39, jitter 3.2/4.8 -> 1.6/1.7.
@@ -1430,7 +1466,7 @@ interjections apply to streamed replies only - greetings, proactive lines and
 fallbacks carry no mood tag and are untouched.
 
 
-## Real SFX Audio (Feature 12)
+## Real SFX Audio (Feature 12, removed in Step 23)
 
 Turns the Feature 7 sound-script symbols (`~ ♥ ♡ ♪`) and onomatopoeia
 (`mwah`, `slurp`, `gasp`...) from silent bubble-only decoration into real

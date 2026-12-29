@@ -37,10 +37,6 @@ chromadb                  # Local vector store (embeddings + nearest-neighbour s
 mss                       # Screen capture (active window's monitor work area)
 pillow                    # In-memory PNG encoding + downscale
 
-# ── Real SFX audio (Feature 12) ───────────────────────────────────────────────
-# Sound-effect clips for the Feature 7 marker symbols (~ ♥ ♡ ♪ / "mwah" etc.).
-# Playback reuses pygame (already listed above) — NO new dependency. Drop clips
-# into assets/sfx/ (naming + mapping: config/sfx.yaml and assets/sfx/README.txt).
 # 
 # ╋ Wake word (optional) ══════════════════════════════
 # openwakeword            # Neural always-on wake word detection

@@ -214,11 +214,9 @@ class TestSpeakerSayLatency:
     def test_tagged_sentence_carries_t0(self):
         spk = _bare_speaker()
         spk.say("Hello there!", mood="joyful", tags=[[1, "fx", "blush", "[fx:blush]"]])
-        # Feature 12c: the sentence tuple carries its part list; plain text
-        # is a single say-part with no cues.
-        gen, reveal, parts, mood, tags, t0 = spk.sentences.get_nowait()
+        gen, reveal, speech, mood, tags, t0 = spk.sentences.get_nowait()
         assert tags                      # tags preserved
-        assert parts == [("say", "Hello there!")]
+        assert speech == "Hello there!"
         assert isinstance(t0, float)
         # t0 is a recent monotonic stamp
         assert 0 <= time.monotonic() - t0 < 0.1
@@ -226,22 +224,10 @@ class TestSpeakerSayLatency:
     def test_untagged_sentence_has_none_t0(self):
         spk = _bare_speaker()
         spk.say("No tags here.")
-        gen, reveal, parts, mood, tags, t0 = spk.sentences.get_nowait()
+        gen, reveal, speech, mood, tags, t0 = spk.sentences.get_nowait()
         assert tags == []
-        assert parts == [("say", "No tags here.")]
+        assert speech == "No tags here."
         assert t0 is None
-
-    def test_marker_text_triggers_sfx_payload(self):
-        """Feature 12c (legacy path here): a marked sentence queues its SFX
-        cue as a part and the symbol is stripped from the speech text."""
-        spk = _bare_speaker()
-        spk.say("Don't stop — nnh~")
-        gen, reveal, parts, mood, tags, t0 = spk.sentences.get_nowait()
-        assert parts[0][0] == "cue"
-        hits = parts[0][1]
-        assert hits and hits[0][0] == "~"           # breath category queued
-        assert parts[1][0] == "say"
-        assert "~" not in reveal                    # cleaned for TTS as before
 
     def test_empty_text_not_queued(self):
         spk = _bare_speaker()

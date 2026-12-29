@@ -46,16 +46,14 @@ def _bare_speaker():
     sp.sentences = queue.Queue()
     sp.audio = queue.Queue()
     sp.shutdown_event = threading.Event()
-    sp._cue_busy = threading.Event()
     sp.ducking_enabled = False
     sp._lip_sync_enabled = False
     sp.on_sentence_start = None
-    sp._sfx = SimpleNamespace(stop_all=lambda: None, play=lambda hits: None)
     return sp
 
 
 def _queue_sentence(sp, text, gen=0):
-    sp.sentences.put((gen, text, [("say", text)], None, [], None))
+    sp.sentences.put((gen, text, text, None, [], None))
 
 
 def _join(thread, timeout=3.0):

@@ -101,3 +101,19 @@ def test_pin_reappearing_on_reload_re_resolves(monkeypatch, tmp_path):
         tmp_path, whisper_model="large-v3")
     obj._load_personality()             # a reload resets the resolved flag
     assert obj.resolve_whisper_settings()[0] == "large-v3"
+
+
+def test_saved_legacy_sfx_key_is_ignored_silently(monkeypatch, tmp_path, caplog):
+    import logging
+
+    obj = _fresh_cfg(monkeypatch, cuda=True)
+    obj.personality_file = _tmp_personality(
+        tmp_path, sfx={"enabled": True, "folder": "assets/sfx", "splice": True})
+    with caplog.at_level(logging.WARNING):
+        obj._load_personality()
+        obj._load_personality()
+    assert obj.persona["sfx"]["enabled"] is True
+    assert not [
+        r for r in caplog.records
+        if r.levelno >= logging.WARNING and "sfx" in r.getMessage().lower()
+    ]
