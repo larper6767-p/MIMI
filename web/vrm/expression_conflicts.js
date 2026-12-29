@@ -104,3 +104,133 @@ export function normalizeExpressionOverrides(vrm) {
   }
   return { normalized: changed.length, expressions: changed };
 }
+
+export const PROTECTED_EYE_EXPRESSIONS = new Set([
+  'blink', 'blinkLeft', 'blinkRight',
+]);
+export const MOUTH_VISEME_EXPRESSIONS = new Set([
+  'aa', 'ih', 'ou', 'ee', 'oh',
+]);
+export const DEFAULT_FACE_CAPS = Object.freeze({
+  eyeCloseMax: 0.15,
+  mouthOpenMax: 0.35,
+  speakingMouthBudget: 0.08,
+  visemeSumMax: 1.0,
+});
+
+// Model-agnostic effective-output cap derived from measured morph conflict
+// ratios (never hardcoded model expression weights).  Blink reflexes are never
+// scaled; combined morphs (happy/surprised/relaxed/...) are scaled down if
+// their summed eye-closure or mouth-opening exceeds the configured budgets; and
+// viseme sums are clamped and attenuated so combined morphs + visemes cannot
+// stack past the effective mouth ceiling.
+export function applyEffectiveFaceCaps(rawWeights, conflicts = {}, options = {}) {
+  const eyeCloseMax = Math.max(
+    0,
+    Math.min(1, Number.isFinite(Number(options.eyeCloseMax)) ? Number(options.eyeCloseMax) : DEFAULT_FACE_CAPS.eyeCloseMax),
+  );
+  const mouthOpenMax = Math.max(
+    0,
+    Number.isFinite(Number(options.mouthOpenMax)) ? Number(options.mouthOpenMax) : DEFAULT_FACE_CAPS.mouthOpenMax,
+  );
+  const speakingMouthBudget = Math.max(
+    0,
+    Number.isFinite(Number(options.speakingMouthBudget)) ? Number(options.speakingMouthBudget) : DEFAULT_FACE_CAPS.speakingMouthBudget,
+  );
+  const visemeSumMax = Math.max(
+    0,
+    Math.min(1, Number.isFinite(Number(options.visemeSumMax)) ? Number(options.visemeSumMax) : DEFAULT_FACE_CAPS.visemeSumMax),
+  );
+  const enforceCombined = options.enforceCombined !== false;
+
+  const blinks = {};
+  const visemes = {};
+  const combined = {};
+  let visemeRawSum = 0;
+
+  for (const [name, raw] of Object.entries(rawWeights || {})) {
+    const w = Number(raw);
+    if (!Number.isFinite(w) || w <= 0) continue;
+    const clamped = Math.max(0, Math.min(1, w));
+    if (PROTECTED_EYE_EXPRESSIONS.has(name)) {
+      blinks[name] = clamped;
+    } else if (MOUTH_VISEME_EXPRESSIONS.has(name)) {
+      visemes[name] = clamped;
+      visemeRawSum += clamped;
+    } else {
+      combined[name] = clamped;
+    }
+  }
+
+  // Clamp raw viseme sum (e.g. aa+ih+ou+ee+oh <= visemeSumMax).
+  if (visemeRawSum > visemeSumMax && visemeRawSum > 1e-9) {
+    const vs = visemeSumMax / visemeRawSum;
+    for (const name of Object.keys(visemes)) visemes[name] *= vs;
+    visemeRawSum = visemeSumMax;
+  }
+
+  // Compute effective mouth load from active visemes.
+  let visemeMouth = 0;
+  for (const [name, w] of Object.entries(visemes)) {
+    const c = (conflicts && conflicts[name]) || {};
+    const m = Math.max(0, Number(c.mouth) || 0) || 1.0;
+    visemeMouth += w * m;
+  }
+
+  // Scale combined morphs if their summed eye-closure or mouth-opening exceeds
+  // the effective budget.  When visemes are active (speaking), combined morphs
+  // share the tighter speakingMouthBudget so lip-sync owns the mouth.
+  if (enforceCombined) {
+    let eyeLoad = 0;
+    let mouthLoad = 0;
+    for (const [name, w] of Object.entries(combined)) {
+      const c = (conflicts && conflicts[name]) || {};
+      eyeLoad += w * Math.max(0, Number(c.eye) || 0);
+      mouthLoad += w * Math.max(0, Number(c.mouth) || 0);
+    }
+    const mouthBudget = visemeRawSum > 1e-4 ? speakingMouthBudget : mouthOpenMax;
+    if (eyeLoad > eyeCloseMax && eyeLoad > 1e-9) {
+      const scale = eyeCloseMax / eyeLoad;
+      for (const [name, w] of Object.entries(combined)) {
+        const c = (conflicts && conflicts[name]) || {};
+        if ((Number(c.eye) || 0) > 0) combined[name] = w * scale;
+      }
+      // Recompute mouthLoad after eye scaling before checking mouth cap.
+      mouthLoad = 0;
+      for (const [name, w] of Object.entries(combined)) {
+        const c = (conflicts && conflicts[name]) || {};
+        mouthLoad += w * Math.max(0, Number(c.mouth) || 0);
+      }
+    }
+    if (mouthLoad > mouthBudget && mouthLoad > 1e-9) {
+      const scale = mouthBudget / mouthLoad;
+      for (const [name, w] of Object.entries(combined)) {
+        const c = (conflicts && conflicts[name]) || {};
+        if ((Number(c.mouth) || 0) > 0) combined[name] = w * scale;
+      }
+    }
+
+    // Recompute combined mouth load and attenuate visemes if combined + viseme
+    // would exceed the effective ceiling (while preserving lip-sync headroom).
+    let finalCombinedMouth = 0;
+    for (const [name, w] of Object.entries(combined)) {
+      const c = (conflicts && conflicts[name]) || {};
+      finalCombinedMouth += w * Math.max(0, Number(c.mouth) || 0);
+    }
+    const totalCeiling = Math.max(mouthOpenMax, visemeSumMax);
+    if (visemeMouth > 1e-9 && finalCombinedMouth + visemeMouth > totalCeiling) {
+      const allowedViseme = Math.max(0, totalCeiling - finalCombinedMouth);
+      const scale = allowedViseme / visemeMouth;
+      for (const name of Object.keys(visemes)) visemes[name] *= scale;
+    }
+  }
+
+  const out = {};
+  for (const src of [combined, visemes, blinks]) {
+    for (const [name, w] of Object.entries(src)) {
+      if (w > 1e-6) out[name] = w;
+    }
+  }
+  return out;
+}
+

@@ -538,8 +538,10 @@ class VrmRenderer:
         self._view_changed_callback = view_changed_callback
         self._lighting = VrmLighting.from_config(lighting)
 
-        # Timed body actions (look / gesture / wink) in semantic intents.
+        # Timed body actions (look / gesture / wink) in semantic intents, plus
+        # active fx expression deadlines (name -> monotonic expiry).
         self._actions: list[dict[str, Any]] = []
+        self._active_fx: dict[str, float] = {}
         self._model_bounds: tuple[float, float, float, float] | None = None
 
         # QTimer drives composition at the configured fps after a model loads.
@@ -1281,6 +1283,7 @@ class VrmRenderer:
         self._has_lookat = False
         self._expression_conflicts = {}
         self._actions.clear()
+        self._clear_all_fx()
         self._last_hit = None
         self._model_bounds = None
         self._last_intent_payload = None
@@ -1478,6 +1481,7 @@ class VrmRenderer:
         self._advance_mood(dt)
         self._service_idle_clips(now)
         self._service_talking_gestures(now)
+        self._expire_fx(now)
         additive, override = self._compose_intents(dt, now)
         self.set_intents(additive, override)
 
@@ -2073,6 +2077,11 @@ class VrmRenderer:
         # be decoded; that is the only case that may keep the capped flap.
         self._mouth_audio_without_envelope = bool(has_audio)
         self._lip.clear()
+        if not has_audio:
+            self._mouth_target = 0.0
+            self._mouth_current = 0.0
+            self._mouth_visemes = {}
+            self._mouth_shaper.reset()
 
     def apply_body_actions(
         self, actions: Sequence[Mapping[str, Any]]
@@ -2093,6 +2102,7 @@ class VrmRenderer:
             kind = str(action.get("kind", ""))
             if kind == "clear":
                 self._actions.clear()
+                self._clear_all_fx()
                 self._director.touch_gesture("")
                 if self._body_gesture_name:
                     self.stop_pose()
@@ -2156,8 +2166,30 @@ class VrmRenderer:
                 }
             )
 
+    def _clear_fx(self, name: str) -> None:
+        self._active_fx.pop(name, None)
+        setter = getattr(self._widget, "set_expression", None)
+        if callable(setter):
+            try:
+                setter(name, 0.0)
+            except (AttributeError, TypeError):
+                pass
+
+    def _clear_all_fx(self) -> None:
+        for name in list(self._active_fx):
+            self._clear_fx(name)
+
+    def _expire_fx(self, now: float) -> None:
+        expired = [name for name, ends_at in self._active_fx.items() if now >= ends_at]
+        for name in expired:
+            self._clear_fx(name)
+
     def _apply_fx_action(self, action: Mapping[str, Any]) -> None:
-        """Apply the first registered model expression named by the action."""
+        """Apply the first registered model expression named by the action.
+
+        Honors ``duration`` (default 3.0 s) and clears any previously active fx
+        expression when replaced so an fx action can never latch permanently.
+        """
         candidates: list[str] = []
         expression = action.get("expression")
         if isinstance(expression, str) and expression:
@@ -2167,8 +2199,19 @@ class VrmRenderer:
             candidates.append(expression_any)
         elif isinstance(expression_any, (list, tuple, set)):
             candidates.extend(str(name) for name in expression_any if name)
+        try:
+            raw_dur = float(action.get("duration", 3.0) or 3.0)
+        except (TypeError, ValueError):
+            raw_dur = 3.0
+        duration = max(0.2, raw_dur) if math.isfinite(raw_dur) else 3.0
+        now = float(self._clock())
         for name in candidates:
             if name in self._expressions:
+                # Cancel any different active fx expression so effects don't pile up.
+                for prev in list(self._active_fx):
+                    if prev != name:
+                        self._clear_fx(prev)
+                self._active_fx[name] = now + duration
                 self._widget.set_expression(name, weight=1.0)
                 return
 
@@ -2196,7 +2239,7 @@ class VrmRenderer:
         )
         pose_dict = pose.to_dict()
         # Step 16d: add the deterministic viseme blend on top of the mapped aa
-        # weight.  The shaper already bounded aa + viseme by mouth_max.
+        # weight and enforce a hard sum ceiling across all mouth viseme channels.
         if self._mouth_visemes:
             expressions = pose_dict.setdefault("expressions", {})
             for name, weight in self._mouth_visemes.items():
@@ -2206,6 +2249,13 @@ class VrmRenderer:
                         0.0,
                         1.0,
                     )
+            mouth_keys = ("aa", "ih", "ou", "ee", "oh")
+            mouth_sum = sum(float(expressions.get(k, 0.0)) for k in mouth_keys)
+            if mouth_sum > 1.0:
+                scale = 1.0 / mouth_sum
+                for k in mouth_keys:
+                    if k in expressions:
+                        expressions[k] = float(expressions[k]) * scale
         payload = (add, over, pose_dict)
         if self._last_intent_payload == payload:
             return
