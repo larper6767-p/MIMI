@@ -4,6 +4,11 @@
 **Date:** 2026-12-21  
 **Scope:** read-only audit of swallowed errors, background work/shutdown, turn latency, interruption/VAD, memory quality, `src/app.py` coupling, and top risks. No application behaviour was changed. The only repository output is this report. A pre-existing modification to `config/personality.json` was left untouched and unstaged.
 
+> **Historical note (Step 23, 2026-12-29):** the pre-recorded SFX clip system
+> (`src/core/sfx.py`, `src/core/sound_splice.py`, and its `core/audio.py`
+> hooks) was removed in Step 23. Findings about those files below are kept as a
+> dated historical snapshot; their line numbers no longer exist.
+
 ## Method and limits at a glance
 
 - Static inspection used Python AST scans over all 76 `.py` files under `src/` plus targeted source reads. Runtime tests used the project venv and real CUDA Whisper, Chroma/MiniLM, the cloud LLM, and Fish Audio where available.

@@ -162,9 +162,8 @@ def test_ctor_clamps_bad_values():
 def test_tts_loop_uses_the_guard():
     src = Path(__file__).parent.parent / "src" / "core" / "audio.py"
     text = "".join(src.read_text(encoding="utf-8").split())
-    # Feature 12c: the loop synthesises each spoken fragment (payload) of a
-    # sentence — still through the wall-clock guard.
-    assert "self._synth_guarded(payload,mood)" in text
+    # The loop synthesises each cleaned sentence through the wall-clock guard.
+    assert "self._synth_guarded(speech,mood)" in text
     assert "ifdata:" in text
     assert "stalled>" in text
 

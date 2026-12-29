@@ -173,7 +173,6 @@ Feature behavior lives in separate, feature-owned files:
 | `config/emotion_styles.json` | Emotion style rules |
 | `config/mood_delivery.json` | Mood-to-delivery mapping |
 | `config/sound_scripts.json` | Sound-script vocabulary |
-| `config/sfx.yaml` | Real sound-effect clips |
 | `config/vision.yaml` | Optional screen capture |
 | `config/text_input.yaml` | Inline/window text input |
 | `config/listening.yaml` | Endpointing and listening noises |
@@ -247,8 +246,6 @@ than deleting them.
 | `tools/provider_smoke.py` | Live `.env` check: one streamed Gemini reply and one `s3-pro-free` Fish synthesis, with time-to-first-token/audio-byte |
 | `tools/stt_bench.py` | Benchmark Whisper models (`large-v3-turbo`, `distil-large-v3.5`, `small.en`) x beam sizes `1/2/5/10`, with latency and optional WER |
 | `tools/vrm_preview.py` | Render one `.vrm` on a transparent standalone window through `VrmRenderer` (includes the configured rest pose) |
-| `tools/gen_sfx.py` | Generate SFX clips in her voice |
-| `tools/gen_sfx_foley.py` | Generate foley clips |
 | `tools/behavior_state_table.py` | Print behavior-state response tables |
 | `tools/demo_body_tags.py` | Exercise body-tag parsing/actions |
 | `tools/build_release.py` | Build a private release bundle |

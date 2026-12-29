@@ -11,13 +11,6 @@ from typing import Callable, Optional, Dict, List
 import pygame
 from fishaudio import FishAudio
 
-# Feature 12: real SFX for the sound-script markers (~ ♥ ♡ ♪, config/sfx.yaml).
-# core.sfx imports pygame lazily inside its methods, so headless runs/tests
-# never pay for it.
-from core.sfx import SfxPlayer, detect_sfx  # noqa: E402
-# Feature 12c: positional splicing — the mapped word is removed from the TTS
-# text and its cue plays at that exact spot (core/sound_splice.py).
-from core.sound_splice import split_text  # noqa: E402
 from core.voice_id import VOICE_SETUP_HINT, normalize_voice_id  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -124,25 +117,6 @@ def clean_for_speech(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _clean_parts(parts):
-    """Feature 12c: clean spoken fragments, keep cue parts, drop empties.
-
-    Cue parts survive even when the surrounding words clean away entirely
-    (a lone marker still sounds); say-parts that clean to '' are dropped so
-    TTS never receives whitespace.
-    """
-    out = []
-    for kind, payload in parts:
-        if kind == "cue":
-            if payload:
-                out.append(("cue", tuple(payload)))
-        else:
-            frag = clean_for_speech(payload)
-            if frag:
-                out.append(("say", frag))
-    return out
-
-
 # ── LRU cache ─────────────────────────────────────────────────────────────────
 
 class TTSCache:
@@ -236,14 +210,6 @@ class Speaker:
         # Phase 4a: decode each clip's loudness envelope for real lip sync.  When
         # off, the mouth keeps its random flap.  Tunable at runtime.
         self._lip_sync_enabled = bool(lip_sync_enabled)
-
-        # Feature 12: real SFX for the sound-script markers/symbols.
-        # Purely additive: disabled config / missing clips / no mixer =>
-        # today's behaviour exactly.
-        self._sfx = SfxPlayer()
-        # Feature 12c: True while a spliced cue is playing/settling in the
-        # playback thread (keeps is_playing() accurate between words).
-        self._cue_busy = threading.Event()
 
         self.cache = TTSCache(cache_max_size) if cache_enabled else None
         self.gen = 0                        # increments on stop() to cancel queued items
@@ -340,13 +306,6 @@ class Speaker:
             # No API call per sentence: the setup hint is shown once instead.
             self.announce_voice_setup()
             return
-        # Feature 12c: shape the sentence before cleaning.  With splice on,
-        # symbols/onomatopoeia become positional cue parts and the spoken
-        # fragments around them stay as written — the word is never
-        # double-spoken, the cue replaces it.  A token whose clip is missing
-        # stays in the speech text, so nothing is silently dropped.  With
-        # splice off (or SFX off) the legacy path is unchanged: symbols
-        # stripped, one clip at sentence start.
         raw = text or ""
         # Voice direction: sentinels are invisible in the bubble/history but
         # become Fish Audio [tag] markup in the TTS request.
@@ -359,33 +318,18 @@ class Speaker:
         except Exception as e:
             logger.debug("voice direction post-processing unavailable: %s", e)
         reveal = clean_for_speech(display_raw)
-        parts: List[tuple] = []
-        player = getattr(self, "_sfx", None)
-        if player is not None:
-            try:
-                from core import sfx as _sfxmod
-                cfg = _sfxmod.get_config()
-            except Exception:
-                cfg = None
-            if cfg is not None and cfg.enabled and getattr(cfg, "splice", True):
-                parts = split_text(raw, cfg, has_clip=player.has_clip)
-        if not parts:
-            hits = detect_sfx(raw)
-            parts = ([("cue", tuple(hits))] if hits else [])
-            parts.append(("say", clean_for_speech(raw)))
-        parts = _clean_parts(parts)
-        if self.enabled and parts:
+        speech = clean_for_speech(raw)
+        if self.enabled and speech:
             tag_list = list(tags or [])
             # Phase 4b: stamp when a TAGGED sentence is queued so the GUI can
             # later measure tag-to-audio-start latency at playback start.
             t0 = time.monotonic() if tag_list else None
-            self.sentences.put((self.gen, reveal, parts, mood, tag_list, t0))
+            self.sentences.put((self.gen, reveal, speech, mood, tag_list, t0))
 
     def stop(self) -> None:
         self.gen += 1
         pygame.mixer.music.stop()
         _unduck()
-        self._sfx.stop_all()
         self._drain(self.sentences)
         self._drain(self.audio)
 
@@ -401,7 +345,6 @@ class Speaker:
             music_busy = False
         return (
             music_busy
-            or self._cue_busy.is_set()
             or not self.sentences.empty()
             or not self.audio.empty()
         )
@@ -649,94 +592,42 @@ class Speaker:
         self._notify_tts_failure(text)
         return None
 
-    def _cue_beat(self) -> None:
-        """Feature 12c: a short pause after a spliced cue so the sound lands
-        before the next words resume (config cue_beat_s)."""
-        try:
-            from core import sfx as _sfxmod
-            beat = float(_sfxmod.get_config().cue_beat_s)
-        except Exception:
-            beat = 0.25
-        end = time.monotonic() + max(0.0, min(1.0, beat))
-        while time.monotonic() < end and not self.shutdown_event.is_set():
-            time.sleep(0.02)
-
     def _tts_loop(self) -> None:
         while not self.shutdown_event.is_set():
             try:
-                gen, reveal, parts, mood, tags, t0 = self.sentences.get(timeout=0.5)
+                gen, reveal, speech, mood, tags, t0 = self.sentences.get(timeout=0.5)
             except queue.Empty:
                 continue
             try:
-                first = True                       # reveal/tags fire once
+                if gen != self.gen:
+                    continue
                 timer = self._timer_for(gen)
-                tts_started = False
-                first_audio_marked = False
-                for kind, payload in parts:
-                    if gen != self.gen:
-                        break
-                    if kind == "cue":
-                        # Feature 12c: positional cue — no synthesis, straight
-                        # to playback between the spoken fragments.
-                        self.audio.put((gen, reveal if first else "", mood,
-                                        tags if first else [], payload, None, t0))
-                        first = False
-                        continue
-                    if not tts_started:
-                        tts_started = True
-                        if timer is not None:
-                            try:
-                                timer.start_tts()
-                            except Exception:
-                                pass
-                    data = self._synth_guarded(payload, mood)
-                    if gen != self.gen:
-                        break
-                    if data:
-                        if timer is not None and not first_audio_marked:
-                            first_audio_marked = True
-                            try:
-                                timer.mark_tts_first_audio()
-                            except Exception:
-                                pass
-                        self.audio.put((gen, reveal if first else "", mood,
-                                        tags if first else [], (), data, t0))
-                        first = False
+                if timer is not None:
+                    try:
+                        timer.start_tts()
+                    except Exception:
+                        pass
+                data = self._synth_guarded(speech, mood)
+                if gen != self.gen:
+                    continue
+                if data:
+                    if timer is not None:
+                        try:
+                            timer.mark_tts_first_audio()
+                        except Exception:
+                            pass
+                    self.audio.put((gen, reveal, mood, tags, data, t0))
             except Exception as e:
                 logger.error(f"TTS synth error: {e}")
 
     def _play_loop(self) -> None:
         while not self.shutdown_event.is_set():
             try:
-                gen, text, mood, tags, sfx_hits, data, t0 = self.audio.get(timeout=0.5)
+                gen, text, mood, tags, data, t0 = self.audio.get(timeout=0.5)
             except queue.Empty:
                 continue
             try:
                 if gen != self.gen:
-                    continue
-                # Feature 12c: a cue part (data=None) plays between spoken
-                # fragments exactly where the word was; then a short beat
-                # before the next words resume.
-                if data is None:
-                    self._cue_busy.set()
-                    try:
-                        if sfx_hits:
-                            try:
-                                self._sfx.play(sfx_hits)
-                            except Exception:
-                                logger.error("[sfx] play failed", exc_info=True)
-                            self._cue_beat()
-                        if text and self.on_sentence_start is not None:
-                            try:
-                                self.on_sentence_start(
-                                    gen, text, mood, tags, None, None, t0,
-                                    None, False)
-                            except Exception:
-                                logger.error(
-                                    "on_sentence_start callback error",
-                                    exc_info=True)
-                    finally:
-                        self._cue_busy.clear()
                     continue
                 if self.ducking_enabled:
                     _duck(self.ducking_volume)

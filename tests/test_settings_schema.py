@@ -175,3 +175,14 @@ def test_secret_status_never_returns_the_secret():
         if status["is_set"]:
             assert "set (" in status["masked"]
             assert len(status["masked"]) < 64
+
+
+def test_legacy_sfx_has_no_settings_entry():
+    schema = load_schema()
+    for setting in iter_settings(schema):
+        assert "sfx" not in setting["id"].lower()
+        assert "sfx" not in setting["group"].lower()
+        assert "sfx" not in setting["label"].lower()
+    for group in schema["groups"]:
+        assert "sfx" not in group["id"].lower()
+        assert "sfx" not in group["label"].lower()

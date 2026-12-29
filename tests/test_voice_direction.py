@@ -134,13 +134,12 @@ def test_speaker_converts_sentinels_for_tts_and_hides_them_from_bubble():
     sp.voice_usable = True
     sp.enabled = True
     sp.gen = 0
-    sp._sfx = None
     sp.sentences = queue.Queue()
     sp.say("{{fish:chuckling}} Hello there.", mood="joyful")
-    _gen, reveal, parts, mood, _tags, _t0 = sp.sentences.get_nowait()
+    _gen, reveal, speech, mood, _tags, _t0 = sp.sentences.get_nowait()
     assert reveal == "Hello there."
     assert mood == "joyful"
-    assert parts == [("say", "[chuckling] Hello there.")]
+    assert speech == "[chuckling] Hello there."
 
 
 def test_system_message_injects_voice_direction_block():
