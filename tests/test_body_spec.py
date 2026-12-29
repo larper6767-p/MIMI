@@ -165,8 +165,8 @@ def test_pose_to_bones_uses_measured_signs(spec, hands):
     assert bones["head"]["x"] == pytest.approx(-10.0)
     assert bones["head"]["z"] == pytest.approx(-10.0)
     assert bones["rightUpperArm"]["z"] == pytest.approx(-30.0)
-    assert bones["leftUpperArm"]["x"] == pytest.approx(20.0)
-    assert bones["rightLowerArm"]["z"] == pytest.approx(40.0)
+    assert bones["leftUpperArm"]["x"] == pytest.approx(-20.0)
+    assert bones["rightLowerArm"]["y"] == pytest.approx(40.0)
     assert bones["leftHand"]["x"] == pytest.approx(5.0)
 
 
@@ -203,12 +203,12 @@ def test_missing_bones_are_skipped_without_errors(spec, hands):
 def test_compose_applies_rest_and_step16e_arm_clamp(spec, hands):
     composed = compose_bone_degrees(
         {"joints": {"leftArm.raise": 300, "rightForearm.bend": 300}},
-        {"leftUpperArm": {"z": -65}, "rightLowerArm": {"z": 0}},
+        {"leftUpperArm": {"z": -65}, "rightLowerArm": {"y": 0}},
         spec,
         hand_library=hands,
     )
     assert composed["leftUpperArm"]["z"] == pytest.approx(170.0)
-    assert composed["rightLowerArm"]["z"] == pytest.approx(160.0)
+    assert composed["rightLowerArm"]["y"] == pytest.approx(160.0)
 
 
 def test_timeline_sampling_linear_and_smooth(spec, hands):

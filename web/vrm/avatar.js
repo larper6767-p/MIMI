@@ -32,6 +32,8 @@ import {
   placeCameraForView,
 } from './view_engine.js';
 import {
+  applyEffectiveFaceCaps,
+  DEFAULT_FACE_CAPS,
   measureExpressionConflicts,
   normalizeExpressionOverrides,
 } from './expression_conflicts.js';
@@ -67,7 +69,13 @@ let preparingModel = false;
 let poseNotices = [];
 let lastHandMissingKey = '';
 let lastIntentMissingKey = '';
+// Explicit expression layer ownership (recomputed fresh each frame; never
+// accumulated from manager.getValue()).
 let activeIntentExpressions = new Set();
+const poseManagedExpressions = new Set();
+const writtenExpressions = new Set();
+const directExpressions = new Map();
+let faceCaps = { ...DEFAULT_FACE_CAPS };
 let autoBlinkEnabled = true;
 let calibrationState = null;
 let lastHit = null;
@@ -1563,8 +1571,21 @@ function clearModelState() {
   handPoseTarget = {};
   handPoseManaged.clear();
 
+  if (vrm && vrm.expressionManager) {
+    for (const name of new Set([
+      ...activeIntentExpressions,
+      ...poseManagedExpressions,
+      ...writtenExpressions,
+      ...directExpressions.keys(),
+    ])) {
+      vrm.expressionManager.setValue(name, 0);
+    }
+  }
   intentPose = emptyIntentPose();
   activeIntentExpressions = new Set();
+  poseManagedExpressions.clear();
+  writtenExpressions.clear();
+  directExpressions.clear();
   expressionConflictCache = {};
   expressionOverridePolicy = { normalized: 0, expressions: [] };
   autoBlinkEnabled = true;
@@ -1986,7 +2007,18 @@ function faceState() {
   };
 }
 
-function applyLookAtAndExpressions(clearMissing = true) {
+function clearPoseManagedExpressions() {
+  const manager = vrm && vrm.expressionManager;
+  if (manager) {
+    for (const name of poseManagedExpressions) {
+      manager.setValue(name, 0);
+    }
+  }
+  poseManagedExpressions.clear();
+}
+
+function composeAndApplyExpressions() {
+  if (!vrm) return;
   if (vrm.lookAt) {
     vrm.lookAt.yaw = intentPose.look_at.yaw || 0;
     vrm.lookAt.pitch = intentPose.look_at.pitch || 0;
@@ -1994,14 +2026,59 @@ function applyLookAtAndExpressions(clearMissing = true) {
 
   const manager = vrm.expressionManager;
   if (!manager) return;
-  if (clearMissing) {
-    for (const name of activeIntentExpressions) {
-      manager.setValue(name, 0);
+
+  // Clear every expression channel owned by any layer on the previous frame so
+  // ending/switching a pose, clip, or fx action can never leave stale weights.
+  for (const name of new Set([
+    ...writtenExpressions,
+    ...activeIntentExpressions,
+    ...poseManagedExpressions,
+  ])) {
+    manager.setValue(name, 0);
+  }
+  writtenExpressions.clear();
+
+  // Layer 1: base/mood emotion + procedural blink & lip-sync (from Python).
+  const raw = {};
+  for (const [name, weight] of Object.entries(intentPose.expressions)) {
+    const w = Number(weight);
+    if (Number.isFinite(w) && w > 0) raw[name] = (raw[name] || 0) + w;
+  }
+
+  // Layer 2: active pose timeline expressions (freshly scaled, never accumulated).
+  if (poseLayer && poseWeight > 0) {
+    for (const [name, weight] of Object.entries(poseCurrent.expressions || {})) {
+      const w = Number(weight) * poseWeight;
+      if (Number.isFinite(w) && w > 0) {
+        raw[name] = Math.min(1, (raw[name] || 0) + w);
+      }
     }
   }
-  for (const [name, weight] of Object.entries(intentPose.expressions)) {
-    manager.setValue(name, weight);
+
+  // Layer 3: direct/fx expression overrides (set_expression command).
+  for (const [name, weight] of directExpressions.entries()) {
+    const w = Number(weight);
+    if (Number.isFinite(w) && w > 0) {
+      raw[name] = Math.max(raw[name] || 0, Math.min(1, w));
+    }
   }
+
+  // Apply effective-output caps derived from the loaded model's morph conflict
+  // matrix (no hardcoded per-model expression weights).
+  const hasOverrideLayer = (poseLayer && poseWeight > 0) || directExpressions.size > 0;
+  const finalWeights = applyEffectiveFaceCaps(raw, expressionConflictCache, {
+    ...faceCaps,
+    enforceCombined: hasOverrideLayer,
+  });
+
+  for (const [name, weight] of Object.entries(finalWeights)) {
+    manager.setValue(name, weight);
+    writtenExpressions.add(name);
+  }
+}
+
+function applyLookAtAndExpressions() {
+  composeAndApplyExpressions();
 }
 
 function restAxesFor(boneName) {
@@ -2055,7 +2132,7 @@ function applyIntentAdditive() {
       console.warn('[vrm] intent pose bone error:', boneName, err);
     }
   }
-  applyLookAtAndExpressions(false);
+  applyLookAtAndExpressions();
 }
 
 // Step 16e: finger poses are data (config/vrm_hand_poses.json), already
@@ -2292,9 +2369,15 @@ function playPoseTimeline(command) {
     fadeOutMs,
     target: 1,
   };
+  // Clear any expression channels owned by a previously active pose before
+  // starting the replacement timeline.
+  clearPoseManagedExpressions();
   poseManaged = new Set(poseManaged);
   for (const key of keys) {
     for (const bone of Object.keys(key.bones)) poseManaged.add(bone);
+    for (const expr of Object.keys(key.expressions || {})) {
+      poseManagedExpressions.add(expr);
+    }
   }
   poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
   poseLastDegrees = null;
@@ -2305,6 +2388,7 @@ function playPoseTimeline(command) {
 function stopPose(immediate = false) {
   if (!poseLayer) {
     poseWeight = 0;
+    clearPoseManagedExpressions();
     return;
   }
   if (immediate) {
@@ -2312,6 +2396,7 @@ function stopPose(immediate = false) {
     poseWeight = 0;
     poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
     poseLastDegrees = null;
+    clearPoseManagedExpressions();
     sendEvent('pose_stopped', {});
     return;
   }
@@ -2321,6 +2406,7 @@ function stopPose(immediate = false) {
     poseWeight = 0;
     poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
     poseLastDegrees = null;
+    clearPoseManagedExpressions();
     sendEvent('pose_stopped', {});
   }
 }
@@ -2384,6 +2470,7 @@ function updatePoseLayer(dt) {
     poseWeight = 0;
     poseCurrent = { bones: {}, expressions: {}, gaze: { yaw: 0, pitch: 0 } };
     poseLastDegrees = null;
+    clearPoseManagedExpressions();
     sendEvent('pose_stopped', {});
   }
 }
@@ -2411,15 +2498,8 @@ function applyPoseLayer(dt) {
   }
 }
 
-function applyPoseOverrides() {
+function applyPoseGazeOverrides() {
   if (!poseLayer || poseWeight <= 0 || !vrm) return;
-  const manager = vrm.expressionManager;
-  if (manager) {
-    for (const [name, weight] of Object.entries(poseCurrent.expressions)) {
-      const current = Number(manager.getValue(name) || 0);
-      manager.setValue(name, Math.max(0, Math.min(1, current + weight * poseWeight)));
-    }
-  }
   if (vrm.lookAt) {
     const toRad = POSE_GAZE_SCALE_RAD * poseWeight;
     const yaw = Number(vrm.lookAt.yaw || 0) * (1 - poseWeight)
@@ -2465,8 +2545,8 @@ function applyPoseFrame(dt) {
   }
   applyHandPose();
   applyPoseLayer(dt);
-  applyLookAtAndExpressions(true);
-  applyPoseOverrides();
+  composeAndApplyExpressions();
+  applyPoseGazeOverrides();
 }
 
 function applyAnimatedFrame(dt) {
@@ -2478,7 +2558,8 @@ function applyAnimatedFrame(dt) {
   applyIntentAdditive();
   applyHandPose();
   applyPoseLayer(dt);
-  applyPoseOverrides();
+  composeAndApplyExpressions();
+  applyPoseGazeOverrides();
 }
 
 function headAnglesRelativeToChest() {
@@ -2768,11 +2849,22 @@ function handleCommand(raw) {
     case 'set_mood':
       console.debug('[vrm] mood', command.mood);
       break;
-    case 'set_expression':
-      if (vrm && vrm.expressionManager) {
-        vrm.expressionManager.setValue(command.name, command.weight ?? 1.0);
+    case 'set_expression': {
+      const exprName = String(command.name || '');
+      const rawWeight = command.weight ?? 1.0;
+      const weight = Number.isFinite(Number(rawWeight))
+        ? Math.max(0, Math.min(1, Number(rawWeight)))
+        : 0;
+      if (exprName) {
+        if (weight > 0) directExpressions.set(exprName, weight);
+        else directExpressions.delete(exprName);
+        if (vrm && vrm.expressionManager) {
+          vrm.expressionManager.setValue(exprName, weight);
+          if (weight > 0) writtenExpressions.add(exprName);
+        }
       }
       break;
+    }
     case 'play_gesture':
       handleGesture(command.name, command.args || {});
       break;
@@ -2932,12 +3024,34 @@ window.vrmCalibration = () => calibrationState;
 window.vrmExpressionConflicts = () => ({ ...expressionConflictCache });
 window.vrmExpressionOverridePolicy = () => ({ ...expressionOverridePolicy });
 window.vrmFaceState = faceState;
+window.vrmFaceCaps = () => ({ ...faceCaps });
+window.vrmSetFaceCaps = (next = {}) => {
+  if (!next || typeof next !== 'object') return { ...faceCaps };
+  const merged = { ...faceCaps };
+  for (const key of ['eyeCloseMax', 'mouthOpenMax', 'speakingMouthBudget', 'visemeSumMax']) {
+    if (key in next && Number.isFinite(Number(next[key]))) {
+      merged[key] = Math.max(0, Math.min(1, Number(next[key])));
+    }
+  }
+  faceCaps = merged;
+  return { ...faceCaps };
+};
+window.vrmExpressionOwnership = () => ({
+  intent: [...activeIntentExpressions],
+  pose: [...poseManagedExpressions],
+  direct: Object.fromEntries(directExpressions.entries()),
+  written: [...writtenExpressions],
+});
 window.vrmApplyFace = (weights) => {
   const manager = vrm && vrm.expressionManager;
   if (!manager) return null;
   manager.resetValues();
+  writtenExpressions.clear();
+  directExpressions.clear();
   for (const [name, weight] of Object.entries(weights || {})) {
-    manager.setValue(name, weight);
+    const w = Number(weight) || 0;
+    manager.setValue(name, w);
+    if (w > 0) writtenExpressions.add(name);
   }
   manager.update();
   return faceState();

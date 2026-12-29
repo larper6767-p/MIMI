@@ -137,7 +137,7 @@
           "right": "three"
         },
         "expressions": {
-          "happy": 0.3
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,
@@ -168,7 +168,7 @@
           "right": "three"
         },
         "expressions": {
-          "happy": 0.3
+          "happy": 0.15
         },
         "gaze": {
           "yaw": 0.0,

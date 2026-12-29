@@ -52,3 +52,16 @@ so the blink still owns the eyes.
 
 MIMI3 and MIMI4 produce identical numbers - all three are VRoid faces by BORI
 with the same preset morph set.
+
+## Rig facing and bone-axis verification (`+Z` forward)
+
+On `characters/MIMI2.vrm`, the character faces **`+Z`** toward the viewer camera (`z = +2.6`):
+
+- Measured rest landmark offset: `head.z = -0.0253 m`, `leftEye.z = -0.0021 m`, `leftEye.z - head.z = +0.0232 m`.
+- Prior `config/body_spec.json` assumed `-Z` forward, inverting lean/forward controls and using local `Z` instead of local `Y` for forearm bending.
+- Updated `config/body_spec.json` (Option A + functional twist test):
+  - `chest.lean`, `spine.lean`, `hips.lean`: `axis: "x"`, `sign: 1.0` (`+` leans forward toward `+Z`).
+  - `leftShoulder.forward`, `rightShoulder.forward`, `leftArm.forward`, `rightArm.forward`: `axis: "x"`, `sign: -1.0` (`+` moves forward toward `+Z`).
+  - `leftForearm.bend`: `axis: "y"`, `sign: -1.0`; `rightForearm.bend`: `axis: "y"`, `sign: 1.0` (`+` bends elbow forward toward `+Z`, `dZ = +0.229 m`).
+  - `leftArm.twist`, `leftWrist.twist`: `axis: "y"`, `sign: -1.0` (mirrored against `rightArm.twist` / `rightWrist.twist` `sign: 1.0`; functional `+45°` test verified exact mirror symmetry).
+

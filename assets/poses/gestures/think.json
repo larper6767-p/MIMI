@@ -66,10 +66,10 @@
           "head.yaw": -6.0,
           "neck.pitch": 3.0,
           "chest.twist": -4.0,
-          "rightArm.raise": 55.0,
-          "rightArm.forward": 60.0,
-          "rightArm.twist": -8.0,
-          "rightForearm.bend": 130.0,
+          "rightArm.raise": 35.0,
+          "rightArm.forward": 55.0,
+          "rightArm.twist": 22.0,
+          "rightForearm.bend": 115.0,
           "rightWrist.bend": 12.0,
           "rightWrist.twist": -8.0,
           "hips.shift": 4.0
@@ -78,9 +78,7 @@
           "left": "relaxed",
           "right": "relaxed"
         },
-        "expressions": {
-          "relaxed": 0.25
-        },
+        "expressions": {},
         "gaze": {
           "yaw": -0.15,
           "pitch": 0.25
@@ -102,10 +100,10 @@
           "head.yaw": -6.0,
           "neck.pitch": 3.0,
           "chest.twist": -4.0,
-          "rightArm.raise": 55.0,
-          "rightArm.forward": 60.0,
-          "rightArm.twist": -8.0,
-          "rightForearm.bend": 130.0,
+          "rightArm.raise": 35.0,
+          "rightArm.forward": 55.0,
+          "rightArm.twist": 22.0,
+          "rightForearm.bend": 115.0,
           "rightWrist.bend": 16.0,
           "rightWrist.twist": -8.0,
           "hips.shift": 4.0
@@ -114,9 +112,7 @@
           "left": "relaxed",
           "right": "relaxed"
         },
-        "expressions": {
-          "relaxed": 0.3
-        },
+        "expressions": {},
         "gaze": {
           "yaw": -0.18,
           "pitch": 0.28
@@ -138,10 +134,10 @@
           "head.yaw": -6.0,
           "neck.pitch": 3.0,
           "chest.twist": -4.0,
-          "rightArm.raise": 55.0,
-          "rightArm.forward": 60.0,
-          "rightArm.twist": -8.0,
-          "rightForearm.bend": 130.0,
+          "rightArm.raise": 35.0,
+          "rightArm.forward": 55.0,
+          "rightArm.twist": 22.0,
+          "rightForearm.bend": 115.0,
           "rightWrist.bend": 12.0,
           "rightWrist.twist": -8.0,
           "hips.shift": 4.0
@@ -150,9 +146,7 @@
           "left": "relaxed",
           "right": "relaxed"
         },
-        "expressions": {
-          "relaxed": 0.25
-        },
+        "expressions": {},
         "gaze": {
           "yaw": -0.15,
           "pitch": 0.25
