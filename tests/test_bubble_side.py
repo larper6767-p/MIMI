@@ -33,6 +33,9 @@ _TEXT = ("Hello there, this is a fairly long speech bubble line so the "
          "manga side panel is definitely open for the probe.")
 
 
+use_offscreen_sprite = TH.use_offscreen_sprite
+
+
 def _spans(pet):
     """Return (face_x, face_r, bubble_x, bubble_r) from REAL widget geometry."""
     qa = TH._app

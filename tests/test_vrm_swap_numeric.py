@@ -275,6 +275,8 @@ def test_swap_mid_gesture_clears_all_state_and_captures_new_rest(tmp_path):
                 () => ({
                   pose: window.vrmPoseState(),
                   model: window.vrmModelState(),
+                  caps: window.vrmFaceCaps(),
+                  conflict: window.vrmExpressionConflicts().happy || {},
                   left_arm_z: window.vrm.humanoid
                     .getNormalizedBoneNode('leftUpperArm').rotation.z,
                   head_y: window.vrm.humanoid
@@ -290,7 +292,14 @@ def test_swap_mid_gesture_clears_all_state_and_captures_new_rest(tmp_path):
             assert abs(before["left_arm_z"] - math.radians(-25.0)) < 0.10
             assert abs(before["head_y"] - math.radians(20.0)) < 0.10
             if before["happy"] is not None:
-                assert before["happy"] > 0.6
+                # This probe uses a single combined morph. The renderer limits
+                # its visible weight using the loaded model's eye and mouth binds.
+                expected = 0.9 * before["pose"]["weight"]
+                for channel, cap in (("eye", "eyeCloseMax"), ("mouth", "mouthOpenMax")):
+                    ratio = before["conflict"].get(channel, 0)
+                    if ratio > 0:
+                        expected = min(expected, before["caps"][cap] / ratio)
+                assert before["happy"] == pytest.approx(expected, abs=1e-3)
 
             # Swap to the sparse VRM0 fixture in the middle of the gesture.
             _load_command(

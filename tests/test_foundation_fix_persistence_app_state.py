@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import test_headless as TH                    # performs stubbing + app import
 APP = TH.APP
+use_offscreen_sprite = TH.use_offscreen_sprite
 
 
 def test_corrupt_pet_state_is_backed_up_and_notified_once(

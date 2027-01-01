@@ -130,6 +130,13 @@ _app = QApplication.instance() or QApplication(sys.argv[:1])
 
 import app as APP
 
+
+@pytest.fixture(autouse=True)
+def use_offscreen_sprite(monkeypatch):
+    """Keep offscreen Pet tests independent of the installed VRM and WebEngine."""
+    monkeypatch.setitem(APP._avatar_cfg, "renderer", "sprite")
+    monkeypatch.setattr(APP, "_FACE_RENDERER", "sprite")
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 SIZE   = APP.SIZE
@@ -330,6 +337,43 @@ def _vrm_pet(monkeypatch, tmp_path):
     pet.face.set_view = fake_set_view
     pet._vrm_view = APP.VrmView(0.0, 0.0, 1.0)
     return pet, views, Qt
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_transparent_gap_keeps_input_until_real_exit(monkeypatch, tmp_path, enabled):
+    from PySide6.QtCore import QEvent, QPoint
+
+    monkeypatch.setattr(APP, "click_through_supported", lambda: True)
+    monkeypatch.setattr(APP, "apply_click_through", lambda widget, on: True)
+    monkeypatch.setattr(APP, "any_mouse_button_down", lambda: False)
+    pet, _, _ = _vrm_pet(monkeypatch, tmp_path)
+    try:
+        pet.set_vrm_click_through(enabled)
+        pet._click_through_timer.start()
+        pet.show()
+        pet._hovering = True
+        pet._sync_slot_visibility()
+        point = pet._face_widget().mapToGlobal(QPoint(10, 10))
+        monkeypatch.setattr(APP, "QCursor", types.SimpleNamespace(pos=lambda: point))
+        pet.leaveEvent(QEvent(QEvent.Leave))
+        assert pet._hovering
+        assert pet.input_bubble.isVisible()
+
+        # The desktop now owns mouse delivery. There is no second Qt Leave.
+        point = pet.mapToGlobal(QPoint(-5, -5))
+        pet._tick_click_through()
+        assert not pet._hovering
+        assert not pet.input_bubble.isVisible()
+
+        if enabled:
+            # A transparent window gets no Enter when returning via the bar.
+            pet._click_through_active = True
+            point = pet.input_bubble.mapToGlobal(pet.input_bubble.rect().center())
+            pet._tick_click_through()
+            assert pet.input_bubble.isVisible()
+            assert not pet._click_through_active
+    finally:
+        pet.close()
 
 
 def test_click_through_adopts_and_clears_the_silhouette(monkeypatch, tmp_path):

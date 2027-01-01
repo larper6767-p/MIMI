@@ -182,9 +182,9 @@ class _PanelHandler(BaseHTTPRequestHandler):
                 _CONTENT_TYPES[".html"],
                 extra_headers={
                     "Content-Security-Policy": (
-                        "default-src 'self'; script-src 'self'; "
-                        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                        "font-src 'self'; connect-src 'self'; "
+                        f"default-src 'self'; script-src 'self' 'nonce-{self.server.token}'; "
+                        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                        "font-src 'self'; connect-src 'self' blob: data:; "
                         "frame-ancestors 'none'; base-uri 'none'"
                     )
                 },
@@ -207,6 +207,18 @@ class _PanelHandler(BaseHTTPRequestHandler):
             if not self._authorized():
                 return
             try:
+                if path.startswith("/api/library/preview/"):
+                    key = path.rsplit("/", 1)[1]
+                    try:
+                        body = self.server.bridge.library.preview(key)
+                    except (ValueError, OSError) as exc:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(exc)})
+                        return
+                    self._send_bytes(HTTPStatus.OK, body, "model/gltf-binary")
+                    return
+                if path == "/api/library":
+                    self._send_json(HTTPStatus.OK, self.server.bridge.library.state())
+                    return
                 if path == "/api/health":
                     self._send_json(HTTPStatus.OK, {"ok": True, "version": 1})
                     return
@@ -225,6 +237,13 @@ class _PanelHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "unknown endpoint"})
             return
+        if path.startswith("/vendor/") or path in ("/studio/viewport.js", "/studio/inspect.js"):
+            web = self.server.panel_dir.parent
+            target = (web / path.lstrip("/")).resolve()
+            allowed = (web / "vendor" if path.startswith("/vendor/") else web / "studio").resolve()
+            if target.is_relative_to(allowed) and target.suffix == ".js" and target.is_file():
+                self._send_bytes(HTTPStatus.OK, target.read_bytes(), _CONTENT_TYPES[".js"])
+                return
         if path.startswith("/fonts/") or path.startswith("/icons/") or path in (
             "/panel.css",
             "/panel.js",
@@ -243,8 +262,20 @@ class _PanelHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         try:
+            if path == "/api/library/upload":
+                from urllib.parse import unquote
+                name = unquote(self.headers.get("X-Model-Name", "")).replace(chr(92), "/").split("/")[-1]
+                self.connection.settimeout(60)
+                message = self.server.bridge.library.add(
+                    self.rfile, int(self.headers.get("Content-Length", "0")), name
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, "message": message})
+                return
             body = self._read_json()
-            if path == "/api/apply":
+            if path == "/api/library":
+                message = self.server.bridge.library.action(body.get("action"), body.get("id"))
+                result = {"ok": True, "message": message}
+            elif path == "/api/apply":
                 result = self.server.bridge.apply(
                     str(body.get("id") or ""), body.get("value")
                 )
@@ -262,7 +293,7 @@ class _PanelHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "unknown endpoint"})
                 return
-        except SettingsError as exc:
+        except (SettingsError, ValueError, OSError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
             return
         except Exception as exc:  # noqa: BLE001 - page-facing error

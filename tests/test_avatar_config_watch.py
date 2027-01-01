@@ -31,6 +31,32 @@ def test_frame_editor_watcher_is_removed():
     assert not hasattr(app.PetCompanion, "_avatar_config_mtime")
 
 
+def test_failed_click_through_restore_retries_on_next_tick(monkeypatch):
+    from types import SimpleNamespace
+    import app
+
+    attempts = []
+
+    def restore(widget, transparent):
+        attempts.append(transparent)
+        return len(attempts) == 2
+
+    monkeypatch.setattr(app, "apply_click_through", restore)
+    pet = SimpleNamespace(
+        _click_through_enabled=False,
+        _is_vrm=lambda: False,
+        _click_through_active=True,
+        _click_through_controller=app.ClickThroughController(),
+        _click_through_timer=SimpleNamespace(setInterval=lambda ms: None),
+    )
+    pet._set_click_through_state = app.Pet._set_click_through_state.__get__(pet)
+    app.Pet._tick_click_through(pet)
+    assert pet._click_through_active
+    app.Pet._tick_click_through(pet)
+    assert not pet._click_through_active
+    assert attempts == [False, False]
+
+
 def test_config_loader_ignores_stale_live2d_file(tmp_path):
     from avatar.config import default_avatar_config, load_avatar_config
 

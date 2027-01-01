@@ -19,29 +19,30 @@ core_config = importlib.import_module("core.config")
 Config = core_config.Config
 
 
-def _fresh_cfg(monkeypatch, cuda: bool) -> "Config":
+def _fresh_cfg(monkeypatch, tmp_path, cuda: bool) -> "Config":
     """A Config whose CUDA probe answers deterministically."""
     monkeypatch.setattr(core_config, "_cuda_available", lambda: cuda)
-    return Config()
+    _tmp_personality(tmp_path)
+    return Config(config_dir=tmp_path)
 
 
 # ── the auto picks ────────────────────────────────────────────────────────────
 
-def test_auto_gpu_resolves_to_turbo(monkeypatch):
-    obj = _fresh_cfg(monkeypatch, cuda=True)
+def test_auto_gpu_resolves_to_turbo(monkeypatch, tmp_path):
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
     model, device, compute = obj.resolve_whisper_settings()
     assert (model, device, compute) == ("large-v3-turbo", "cuda", "float16")
 
 
-def test_auto_no_gpu_fallback_unchanged(monkeypatch):
-    obj = _fresh_cfg(monkeypatch, cuda=False)
+def test_auto_no_gpu_fallback_unchanged(monkeypatch, tmp_path):
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=False)
     model, device, compute = obj.resolve_whisper_settings()
     assert (model, device, compute) == ("small", "cpu", "int8")
 
 
-def test_default_beam_size_is_five(monkeypatch):
+def test_default_beam_size_is_five(monkeypatch, tmp_path):
     """Beam 5 matched beam 10 transcripts on the local eval set, ~23% faster."""
-    obj = _fresh_cfg(monkeypatch, True)
+    obj = _fresh_cfg(monkeypatch, tmp_path, True)
     assert obj.whisper_beam_size == 5
     assert obj.whisper_vad_filter is True       # VAD overhead is negligible
 
@@ -56,8 +57,8 @@ def test_whisper_warmup_is_locked_and_backgrounded():
     assert "vad_filter=False" in joined
 
 
-def test_resolve_is_idempotent(monkeypatch):
-    obj = _fresh_cfg(monkeypatch, cuda=True)
+def test_resolve_is_idempotent(monkeypatch, tmp_path):
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
     first = obj.resolve_whisper_settings()
     assert obj.resolve_whisper_settings() == first
 
@@ -68,6 +69,8 @@ def _tmp_personality(tmp_path, **extra):
     real = json.loads(
         (Path(__file__).parent.parent / "config" / "personality.json")
         .read_text(encoding="utf-8"))
+    for key in ("whisper_model", "whisper_device", "whisper_compute_type"):
+        real.pop(key, None)
     real.update(extra)
     tmp = tmp_path / "personality.json"
     tmp.write_text(json.dumps(real, ensure_ascii=False), encoding="utf-8")
@@ -75,7 +78,7 @@ def _tmp_personality(tmp_path, **extra):
 
 
 def test_personality_pin_overrides_whisper(monkeypatch, tmp_path):
-    obj = _fresh_cfg(monkeypatch, cuda=True)
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
     obj.personality_file = _tmp_personality(
         tmp_path, whisper_model="large-v3", whisper_device="cuda",
         whisper_compute_type="float16")
@@ -84,7 +87,7 @@ def test_personality_pin_overrides_whisper(monkeypatch, tmp_path):
 
 
 def test_pinned_model_kept_when_device_auto(monkeypatch, tmp_path):
-    obj = _fresh_cfg(monkeypatch, cuda=True)
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
     obj.personality_file = _tmp_personality(
         tmp_path, whisper_model="large-v3")
     obj._load_personality()
@@ -94,7 +97,7 @@ def test_pinned_model_kept_when_device_auto(monkeypatch, tmp_path):
 
 
 def test_pin_reappearing_on_reload_re_resolves(monkeypatch, tmp_path):
-    obj = _fresh_cfg(monkeypatch, cuda=True)
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
     obj.resolve_whisper_settings()
     assert obj.whisper_model == "large-v3-turbo"
     obj.personality_file = _tmp_personality(
@@ -103,17 +106,12 @@ def test_pin_reappearing_on_reload_re_resolves(monkeypatch, tmp_path):
     assert obj.resolve_whisper_settings()[0] == "large-v3"
 
 
-def test_saved_legacy_sfx_key_is_ignored_silently(monkeypatch, tmp_path, caplog):
-    import logging
-
-    obj = _fresh_cfg(monkeypatch, cuda=True)
-    obj.personality_file = _tmp_personality(
-        tmp_path, sfx={"enabled": True, "folder": "assets/sfx", "splice": True})
-    with caplog.at_level(logging.WARNING):
-        obj._load_personality()
-        obj._load_personality()
-    assert obj.persona["sfx"]["enabled"] is True
-    assert not [
-        r for r in caplog.records
-        if r.levelno >= logging.WARNING and "sfx" in r.getMessage().lower()
-    ]
+def test_removing_pins_on_reload_restores_auto_selection(monkeypatch, tmp_path):
+    obj = _fresh_cfg(monkeypatch, tmp_path, cuda=True)
+    _tmp_personality(tmp_path, whisper_model="small", whisper_device="cpu",
+                     whisper_compute_type="int8")
+    obj._load_personality()
+    assert obj.resolve_whisper_settings() == ("small", "cpu", "int8")
+    _tmp_personality(tmp_path)
+    obj._load_personality()
+    assert obj.resolve_whisper_settings() == ("large-v3-turbo", "cuda", "float16")

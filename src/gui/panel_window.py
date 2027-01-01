@@ -48,6 +48,7 @@ class PanelWindow(QMainWindow):
         self.view = QWebEngineView(self)
         settings = self.view.settings()
         for attr, value in (
+            ("NavigateOnDropEnabled", False),
             ("JavascriptCanOpenWindows", False),
             ("LocalContentCanAccessRemoteUrls", False),
             ("LocalContentCanAccessFileUrls", False),

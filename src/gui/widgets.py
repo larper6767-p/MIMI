@@ -148,7 +148,7 @@ class TypingIndicator(QLabel):
         super().__init__(parent)
         self.setAlignment(Qt.AlignCenter)
         self.setStyleSheet(
-            "background: rgba(245,245,240,235); color: #444444; border-radius: 10px;"
+            "background: rgba(250,248,255,238); color: #353048; border-radius: 10px;"
             "font-size: 22px; font-weight: bold; padding: 6px 14px;"
         )
         self._frame = 0

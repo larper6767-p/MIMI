@@ -25,6 +25,7 @@ state/
 # Step 15: user-imported VRM files and their local calibration/licence profiles.
 # The bundled characters/MIMI2.vrm stays tracked; this folder is user state.
 characters/vrm/
+characters/library/
 diagnose_out.txt
 probe_out.txt
 debug_out.txt

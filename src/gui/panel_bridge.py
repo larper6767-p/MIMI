@@ -69,10 +69,13 @@ class PanelBridge:
         }
         self._callbacks = dict(callbacks or {})
         self._actions = dict(actions or {})
+        from avatar.model_library import ModelLibrary
+        self.library = ModelLibrary(self.root, self._actions.get("library.load"),
+                                    self._actions.get("library.current"))
         self._status_provider = status_provider
         self._options_provider = dict(options_provider or {})
         self._undo: list[dict[str, Any]] = []
-        self._changed_since_launch: set[str] = set()
+        self._restart_originals: dict[str, Any] = {}
 
     # ── registry / values ────────────────────────────────────────────────────
 
@@ -158,7 +161,7 @@ class PanelBridge:
         value = read_setting_value(self.root, setting)
         public["value"] = value
         public["is_default"] = value == default
-        if str(setting.get("apply") or "live") == "restart" and sid in self._changed_since_launch:
+        if sid in self._restart_originals and value != self._restart_originals[sid]:
             public["needs_restart"] = True
         return public
 
@@ -264,12 +267,13 @@ class PanelBridge:
         stored = coerce_value(setting, value)
         previous = self._previous_raw(setting)
         if stored == previous:
+            needs_restart = stored != self._restart_originals.get(setting_id, stored)
             return {
                 "ok": True,
                 "id": setting_id,
                 "value": "" if stype == "secret" else stored,
-                "applied": True,
-                "needs_restart": False,
+                "applied": not needs_restart,
+                "needs_restart": needs_restart,
                 "message": "Already up to date.",
                 "can_undo": bool(self._undo),
             }
@@ -289,7 +293,9 @@ class PanelBridge:
                     logger.exception("[panel] rollback %s failed", setting_id)
                 raise SettingsError(f"Could not apply: {exc}") from exc
         else:
-            self._changed_since_launch.add(setting_id)
+            original = self._restart_originals.setdefault(setting_id, previous)
+            needs_restart = stored != original
+            applied = not needs_restart
 
         if record_undo:
             self._push_undo(setting, previous)
@@ -358,28 +364,32 @@ class PanelBridge:
     def undo(self) -> dict[str, Any]:
         if not self._undo:
             raise SettingsError("Nothing to undo")
-        entry = self._undo.pop()
-        if entry.get("kind") == "group":
-            for item in entry.get("items") or ():
-                setting = self.setting(str(item["id"]))
-                stored = write_setting_value(self.root, setting, item["previous"])
-                if str(setting.get("apply") or "live") != "restart":
-                    self._call_callback(setting, stored["value"])
+        entry = self._undo[-1]
+        is_group = entry.get("kind") == "group"
+        needs_restart = False
+        items = entry["items"] if is_group else (entry,)
+        for item in items:
+            setting = self.setting(str(item["id"]))
+            stored = write_setting_value(self.root, setting, item["previous"])
+            if setting.get("apply") == "restart":
+                sid = str(setting["id"])
+                if stored["value"] != self._restart_originals[sid]:
+                    needs_restart = True
+            else:
+                self._call_callback(setting, stored["value"])
+        # A failed write or live callback must leave the undo available.
+        self._undo.pop()
+        if is_group:
             return {
                 "ok": True,
                 "id": "",
                 "group": str(entry.get("group") or ""),
                 "value": "",
-                "applied": True,
-                "needs_restart": False,
+                "applied": not needs_restart,
+                "needs_restart": needs_restart,
                 "message": f"Undid reset of {entry.get('label', 'this tab')}.",
                 "can_undo": bool(self._undo),
             }
-        setting = self.setting(str(entry["id"]))
-        stored = write_setting_value(self.root, setting, entry["previous"])
-        needs_restart = str(setting.get("apply") or "live") == "restart"
-        if not needs_restart:
-            self._call_callback(setting, stored["value"])
         return {
             "ok": True,
             "id": setting["id"],

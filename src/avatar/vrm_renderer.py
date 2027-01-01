@@ -108,6 +108,23 @@ def _clamp(value: float, lo: float, hi: float) -> float:
     return lo if value < lo else hi if value > hi else value
 
 
+def _rounded_payload_key(value: Any, digits: int = 3) -> Any:
+    """Recursively round floats for the intent-payload dedupe key.
+
+    Mood crossfades and director noise change floats by sub-thousandths every
+    tick; comparing exact floats re-sends a static pose ~24x/s. Rounding the
+    *key* (the sent payload is unchanged) makes a static pose dedupe while
+    accumulated change past the rounding step still goes through.
+    """
+    if isinstance(value, float):
+        return round(value, digits)
+    if isinstance(value, Mapping):
+        return {k: _rounded_payload_key(v, digits) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return tuple(_rounded_payload_key(v, digits) for v in value)
+    return value
+
+
 def _coerce_motion_budget(value: Any) -> MotionBudget:
     """Accept a MotionBudget, the config dict, or nothing."""
     if isinstance(value, MotionBudget):
@@ -2256,7 +2273,7 @@ class VrmRenderer:
                 for k in mouth_keys:
                     if k in expressions:
                         expressions[k] = float(expressions[k]) * scale
-        payload = (add, over, pose_dict)
+        payload = _rounded_payload_key((add, over, pose_dict))
         if self._last_intent_payload == payload:
             return
         self._last_intent_payload = payload

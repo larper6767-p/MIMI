@@ -6,7 +6,7 @@ click should reach the desktop.  Two Windows mechanisms can do that:
 * ``WS_EX_TRANSPARENT`` toggled from a cursor poll (chosen), and
 * ``QWidget.setMask(QRegion)`` (measured, not shipped).
 
-The poll never changes the window shape, so it cannot clip or flicker the
+The poll changes only the input style, preserving the shape of the
 painted model, and toggling the extended style does not activate the window.
 A short debounce before going transparent and an immediate switch back keep
 the first click on her safe.  While a button is held the state is latched.
@@ -43,11 +43,6 @@ TRANSPARENT_DELAY_S = 0.12
 
 WS_EX_TRANSPARENT = 0x00000020
 _GWL_EXSTYLE = -20
-_SWP_NOSIZE = 0x0001
-_SWP_NOMOVE = 0x0002
-_SWP_NOZORDER = 0x0004
-_SWP_NOACTIVATE = 0x0010
-_SWP_FRAMECHANGED = 0x0020
 _MOUSE_BUTTON_VKS = (0x01, 0x02, 0x04, 0x05, 0x06)  # L, R, M, X1, X2
 
 _user32: object | None = None
@@ -100,16 +95,6 @@ def _configure_user32():
     get_long.restype = long_ptr
     set_long.argtypes = [wintypes.HWND, ctypes.c_int, long_ptr]
     set_long.restype = long_ptr
-    user32.SetWindowPos.argtypes = [
-        wintypes.HWND,
-        wintypes.HWND,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_int,
-        wintypes.UINT,
-    ]
-    user32.SetWindowPos.restype = wintypes.BOOL
     user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
     user32.GetAsyncKeyState.restype = ctypes.c_short
     _signatures_ready = True
@@ -160,24 +145,43 @@ def apply_click_through(widget: object, enabled: bool) -> bool:
         style = int(get_long(hwnd, _GWL_EXSTYLE))
         wanted = next_ex_style(style, enabled)
         if wanted != style:
+            # This input bit needs no frame recalculation. SWP_FRAMECHANGED
+            # forces WM_NCCALCSIZE on the shared translucent overlay.
             set_long(hwnd, _GWL_EXSTYLE, wanted)
-            user32.SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                0,
-                0,
-                _SWP_NOMOVE
-                | _SWP_NOSIZE
-                | _SWP_NOZORDER
-                | _SWP_NOACTIVATE
-                | _SWP_FRAMECHANGED,
-            )
+            return int(get_long(hwnd, _GWL_EXSTYLE)) == wanted
         return True
     except Exception as exc:  # noqa: BLE001 - never break the pet on win32 APIs
         logger.warning("[vrm] click-through style update failed: %s", exc)
         return False
+
+
+def windows_ole_drag_active() -> bool:
+    """Windows OLE captures the mouse on its hidden clipboard window during DoDragDrop."""
+    if not click_through_supported():
+        return False
+    from ctypes import wintypes
+
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hwndActive", wintypes.HWND),
+            ("hwndFocus", wintypes.HWND),
+            ("hwndCapture", wintypes.HWND),
+            ("hwndMenuOwner", wintypes.HWND),
+            ("hwndMoveSize", wintypes.HWND),
+            ("hwndCaret", wintypes.HWND),
+            ("rcCaret", wintypes.RECT),
+        ]
+
+    info = GuiThreadInfo()
+    info.cbSize = ctypes.sizeof(info)
+    user32 = ctypes.windll.user32
+    if not user32.GetGUIThreadInfo(0, ctypes.byref(info)) or not info.hwndCapture:
+        return False
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(wintypes.HWND(info.hwndCapture), name, len(name))
+    return name.value == "CLIPBRDWNDCLASS"
 
 
 class ClickThroughController:

@@ -3,11 +3,9 @@
 // Everything is local: the page is served by src/avatar/studio_server.py and
 // imports three/three-vrm from web/vendor.  No CDN, no remote requests.
 
+import { createViewport, createLoader, frameAvatar, prepareModel, releaseModel } from './viewport.js';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin } from '@pixiv/three-vrm-animation';
 import {
   validatePose,
@@ -33,42 +31,7 @@ const requestedMode = new URLSearchParams(window.location.search).get('mode') ==
   : 'studio';
 
 const canvas = $('studio-canvas');
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  // Photo Booth composites a transparent WebGL layer over an uploaded image.
-  // Studio mode keeps an opaque scene background and clear alpha.
-  alpha: true,
-});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x000000, 1);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1b2030');
-const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
-camera.position.set(0, 1.05, 3.2);
-
-const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x2b3148, 2.4);
-scene.add(hemi);
-const key = new THREE.DirectionalLight(0xffffff, 2.2);
-key.position.set(1.5, 3, 2.5);
-scene.add(key);
-const rim = new THREE.DirectionalLight(0x9fc0ff, 1.0);
-rim.position.set(-2, 2, -2);
-scene.add(rim);
-const grid = new THREE.GridHelper(6, 24, 0x3a4564, 0x252d43);
-grid.position.y = 0;
-scene.add(grid);
-
-const orbit = new OrbitControls(camera, renderer.domElement);
-orbit.target.set(0, 1.0, 0);
-orbit.enableDamping = true;
-orbit.dampingFactor = 0.08;
-orbit.screenSpacePanning = true;
-orbit.minDistance = 0.3;
-orbit.maxDistance = 12;
-orbit.update();
+const { renderer, scene, camera, grid, orbit } = createViewport(canvas);
 
 const transform = new TransformControls(camera, renderer.domElement);
 transform.setMode('rotate');
@@ -85,8 +48,7 @@ transform.addEventListener('objectChange', () => {
 });
 transform.addEventListener('mouseUp', onGizmoUp);
 
-const loader = new GLTFLoader();
-loader.register((parser) => new VRMLoaderPlugin(parser));
+const loader = createLoader();
 loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
 const state = {
@@ -609,16 +571,7 @@ function checkCollisions(now) {
 
 function frameModel() {
   if (!state.vrm) return;
-  const box = new THREE.Box3().setFromObject(state.vrm.scene);
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const distance = Math.max(size.y / (2 * Math.tan(deg2rad(camera.fov / 2))), 0.8) * 1.12;
-  orbit.target.set(center.x, center.y * 0.98, center.z);
-  camera.position.set(center.x, center.y, center.z + distance);
-  camera.near = 0.01;
-  camera.far = Math.max(20, distance * 10);
-  camera.updateProjectionMatrix();
-  orbit.update();
+  frameAvatar(state.vrm, camera, orbit);
 }
 
 function disposeCurrentModel() {
@@ -627,7 +580,7 @@ function disposeCurrentModel() {
   if (!state.vrm) return;
   scene.remove(state.vrm.scene);
   try {
-    VRMUtils.deepDispose(state.vrm.scene);
+    releaseModel(state.vrm);
   } catch (err) {
     console.warn('[studio] dispose', err);
   }
@@ -656,15 +609,7 @@ function loadModelUrl(url, label, attempt = 0) {
           return;
         }
         state.vrm = vrm;
-        if (vrm.meta?.metaVersion === '0') VRMUtils.rotateVRM0(vrm);
-        try {
-          VRMUtils.removeUnnecessaryVertices(vrm.scene);
-        } catch (err) {
-          console.debug('[studio] vertex cleanup', err);
-        }
-        vrm.scene.traverse((object) => {
-          object.frustumCulled = false;
-        });
+        prepareModel(vrm);
         scene.add(vrm.scene);
         const humanBones = vrm.humanoid?.humanBones;
         state.humanoidNames = humanBones
