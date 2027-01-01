@@ -152,3 +152,28 @@ def test_mouse_button_query_uses_async_key_state_not_qt_events(monkeypatch):
 
     monkeypatch.setattr(ct, "_configure_user32", lambda: BrokenUser32())
     assert ct.any_mouse_button_down() is False
+
+
+def test_boundary_changes_only_input_style(monkeypatch):
+    from types import SimpleNamespace
+    from gui import click_through
+
+    class Native:
+        style = 0x80088
+
+        def GetWindowLongW(self, hwnd, index):
+            return self.style
+
+        def SetWindowLongW(self, hwnd, index, value):
+            self.style = value
+
+        def SetWindowPos(self, *args):
+            raise AssertionError("Cursor transitions must avoid frame changes")
+
+    native = Native()
+    monkeypatch.setattr(click_through, "click_through_supported", lambda: True)
+    monkeypatch.setattr(click_through, "_configure_user32", lambda: native)
+    widget = SimpleNamespace(winId=lambda: 42)
+    for enabled in (True, False):
+        assert click_through.apply_click_through(widget, enabled)
+        assert native.style == next_ex_style(0x80088, enabled)

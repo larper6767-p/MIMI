@@ -167,6 +167,16 @@ def test_restart_settings_are_saved_without_calling_live_setters(tmp_path):
     config = json.loads((root / "config" / "avatar.json").read_text(encoding="utf-8"))
     assert config["renderer"] == "sprite"
 
+    assert bridge.apply("avatar.renderer", "sprite")["needs_restart"]
+    assert not bridge.undo()["needs_restart"]
+    assert _public(bridge, "avatar.renderer")["needs_restart"] is False
+    bridge.apply("avatar.renderer", "sprite")
+    assert not bridge.apply("avatar.renderer", "vrm")["needs_restart"]
+    assert _public(bridge, "avatar.renderer")["needs_restart"] is False
+    bridge.undo()
+    assert _public(bridge, "avatar.renderer")["needs_restart"] is True
+    assert calls == []
+
 
 def test_secret_is_written_to_env_and_never_echoed(tmp_path):
     bridge, seen, _calls, root = _bridge(tmp_path)
@@ -203,6 +213,23 @@ def test_reset_and_undo_restore_values_and_secrets(tmp_path):
     bridge.undo()
     assert seen["voice_id"] == "secret-one"
     assert _public(bridge, "voice.voice_id")["is_set"] is True
+
+
+def test_failed_undo_can_be_retried(tmp_path, monkeypatch):
+    bridge, seen, _, _root = _bridge(tmp_path)
+    bridge.apply("behaviour.liveliness", 0.2)
+    with monkeypatch.context() as patch:
+        def fail_write(*args):
+            raise OSError("File is locked")
+
+        patch.setattr("gui.panel_bridge.write_setting_value", fail_write)
+        with pytest.raises(OSError, match="locked"):
+            bridge.undo()
+
+    assert bridge.state()["can_undo"]
+    bridge.undo()
+    assert seen["liveliness"] == 0.7
+    assert not bridge.state()["can_undo"]
 
 
 def test_per_tab_reset_is_a_single_undo_step(tmp_path):

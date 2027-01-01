@@ -240,7 +240,10 @@
     if (!content) return;
     const group = state.active;
     if (group === "home") content.innerHTML = renderHome();
-    else if (group === "avatar") content.innerHTML = renderAvatar();
+    else if (group === "avatar") {
+      content.innerHTML = renderAvatar();
+      bindModelLibrary(content.querySelector("#model-library"));
+    }
     else if (group === "lighting") content.innerHTML = renderLighting();
     else if (group === "face") content.innerHTML = renderFace();
     else if (group === "voice") content.innerHTML = renderVoice();
@@ -258,6 +261,7 @@
     render();
     const main = document.querySelector(".main");
     if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
 
   // ── shared card pieces ─────────────────────────────────────────────────────
@@ -463,14 +467,261 @@
     );
   }
 
+  function inspectModel(model, canLoad, load) {
+    const modal = document.createElement("dialog");
+    modal.className = "avatar-inspector";
+    modal.setAttribute("aria-labelledby", "inspection-title");
+    modal.innerHTML = `
+      <header><div><h2 id="inspection-title">${esc(model.name)}</h2>
+        <p>${esc(model.filename)} · VRM ${esc(model.version)}.x · ${(model.size / 1048576).toFixed(1)} MB</p></div>
+        <button class="button secondary" data-reset-view disabled>Reset view</button>
+      </header>
+      <div class="inspect-body">
+        <div class="inspect-stage">
+          <canvas aria-label="3D model preview"></canvas>
+          <div class="inspect-status" role="status">Reading model…</div>
+        </div>
+        <aside>
+          <h3>Geometry</h3><p data-geometry>Calculating…</p>
+          <h3>Humanoid bones</h3><p data-bones>Checking skeleton…</p>
+          <details><summary>Bone list</summary><p data-bone-list></p></details>
+          <h3>Expressions</h3><p data-expressions>Reading expressions…</p>
+        </aside>
+      </div>
+      <footer>
+        <span>Drag to orbit · Wheel to zoom · Right-drag to pan</span>
+        <button class="button secondary" data-cancel>Cancel</button>
+        <button class="button" data-load disabled>Load this model</button>
+      </footer>`;
+    const find = selector => modal.querySelector(selector);
+    const abort = new AbortController();
+    const { signal } = abort;
+    const status = find(".inspect-status");
+    const accept = find("[data-load]");
+    const reset = find("[data-reset-view]");
+    function close() {
+      abort.abort();
+      modal.close();
+      modal.remove();
+    }
+    modal.oncancel = event => { event.preventDefault(); close(); };
+    modal.onclose = () => { abort.abort(); modal.remove(); };
+    find("[data-cancel]").onclick = close;
+    find("canvas").addEventListener("webglcontextlost", () => {
+      if (signal.aborted) return;
+      accept.disabled = true;
+      reset.disabled = true;
+      status.hidden = false;
+      status.textContent = "3D context lost. Cancel and reopen this model.";
+      abort.abort();
+    }, { signal });
+    window.addEventListener("pagehide", close, { once: true, signal });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) close();
+    }, { signal });
+    document.body.append(modal);
+    modal.showModal();
+    accept.onclick = () => {
+      close();
+      load();
+    };
+
+    async function show() {
+      try {
+        const response = await fetch("/api/library/preview/" + encodeURIComponent(model.id), {
+          signal, headers: { "X-Panel-Token": TOKEN },
+        });
+        if (!response.ok) throw new Error((await response.json()).error || "Could not read this model.");
+        const bytes = await response.arrayBuffer();
+        signal.throwIfAborted();
+        status.textContent = "Preparing 3D view…";
+        const { inspect } = await import("/studio/inspect.js");
+        const stats = await inspect(find("canvas"), bytes, signal, reset);
+        signal.throwIfAborted();
+        find("[data-geometry]").textContent = stats.triangles.toLocaleString() + " triangles · " +
+          stats.vertices.toLocaleString() + " vertices" +
+          (stats.failedResources ? " · Failed resources: " + stats.failedResources : "");
+        find("[data-bones]").textContent = stats.bones.length + " mapped" +
+          (stats.missing.length ? " · Missing " + stats.missing.join(", ") : "");
+        find("[data-bone-list]").textContent = stats.bones.join(", ");
+        find("[data-expressions]").textContent = stats.expressions.join(", ") || "None";
+        status.hidden = true;
+        reset.disabled = false;
+        accept.disabled = !canLoad || model.active || model.pending;
+        if (model.active) accept.textContent = "Already active";
+        if (!canLoad) accept.textContent = "VRM renderer required";
+      } catch (error) {
+        if (signal.aborted) return;
+        status.textContent = "Preview unavailable. " + error.message;
+        find("aside").hidden = true;
+      }
+    }
+    show();
+  }
+
+  function modelLibraryCard() {
+    return card("Model library", "Load a model for this session or choose one for startup.", `
+      <div id="model-library">
+        <input type="file" accept=".vrm" id="model-file" hidden>
+        <div class="model-drop">
+          <button type="button" class="button" id="model-add">Add model</button>
+          <span>or drop a .vrm here · 200 MB max</span>
+        </div>
+        <p class="model-status" role="status">Reading library…</p>
+        <div class="model-list"></div>
+        <dialog class="model-dialog">
+          <form method="dialog">
+            <h3></h3>
+            <div class="model-details"></div>
+            <div class="model-actions">
+              <button class="button secondary" value="cancel">Cancel</button>
+              <button class="button" value="accept"></button>
+            </div>
+          </form>
+        </dialog>
+      </div>`);
+  }
+
+  function modelRow(model, canLoad) {
+    const button = (action, label, disabled = false) =>
+      `<button type="button" class="button secondary" data-model-action="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
+    const flags = [model.default && "Default", model.active && "Active", model.missing && "File missing",
+      model.pending && "Loading"].filter(Boolean);
+    return `<article class="model-row" data-model-id="${esc(model.id)}">
+      ${model.portrait ? `<img class="model-portrait" alt="" src="data:image/jpeg;base64,${esc(model.portrait)}">`
+        : `<div class="model-format">VRM<br>${esc(model.version)}.x</div>` }
+      <div class="model-name">
+        <strong>${esc(model.name)}</strong>
+        ${flags.map(flag => `<span>${flag}</span>`).join("")}
+        <div>${esc(model.filename)} · ${model.size < 1048576 ? Math.ceil(model.size / 1024) + " KB" : (model.size / 1048576).toFixed(1) + " MB"}</div>
+      </div>
+      <div class="model-actions">
+        ${button("inspect", "Inspect", model.missing)}
+        ${button("load", "Load", !canLoad || model.missing || model.pending || model.active)}
+        ${!model.default ? button("default", "Set default", model.missing) : ""}
+        ${model.id !== "builtin" ? button("remove", "Remove", model.active || model.default || model.pending) : ""}
+      </div>
+    </article>`;
+  }
+
+  async function bindModelLibrary(box) {
+    const list = box.querySelector(".model-list");
+    const status = box.querySelector(".model-status");
+    const drop = box.querySelector(".model-drop");
+    const input = box.querySelector("#model-file");
+    const dialog = box.querySelector("dialog");
+    let models = [];
+    let canLoad = false;
+    let busy = false;
+
+    async function refresh(message = "") {
+      const data = await api("/api/library");
+      if (!box.isConnected) return;
+      models = data.models;
+      canLoad = data.canLoad;
+      list.innerHTML = models.map(model => modelRow(model, data.canLoad)).join("");
+      status.textContent = message || (models.length ? "" : "Choose your first VRM to get started.");
+      if (!data.canLoad) status.textContent += " Live loading needs the VRM renderer.";
+      if (models.some(model => model.pending)) {
+        setTimeout(() => {
+          if (box.isConnected && !busy) refresh().catch(error => toast(error.message, true));
+        }, 1500);
+      }
+    }
+
+    async function update(path, options, action = "") {
+      if (busy) return;
+      busy = true;
+      box.setAttribute("aria-busy", "true");
+      box.querySelectorAll("button").forEach(button => { button.disabled = true; });
+      status.textContent = path.endsWith("upload") ? "Checking and saving model…" : "Updating library…";
+      try {
+        const result = await api(path, { method: "POST", ...options });
+        await refresh(result.message);
+        if (action === "default") {
+          await refreshState();
+          for (const id of ["avatar.model", "avatar.renderer"]) {
+            const row = document.querySelector(`[data-setting="${id}"]`);
+            if (row && box.isConnected) row.outerHTML = renderSetting(settingById(id));
+          }
+        }
+      } catch (error) {
+        status.textContent = error.message;
+        toast(error.message, true);
+        list.innerHTML = models.map(model => modelRow(model, canLoad)).join("");
+      } finally {
+        busy = false;
+        box.removeAttribute("aria-busy");
+        box.querySelector("#model-add").disabled = false;
+        dialog.querySelectorAll("button").forEach(button => { button.disabled = false; });
+      }
+    }
+
+    function add(files) {
+      if (files.length !== 1 || !/\.vrm$/i.test(files[0].name)) {
+        status.textContent = "Choose one .vrm file at a time.";
+        return;
+      }
+      const file = files[0];
+      if (!file.size || file.size > 200 * 1048576) {
+        status.textContent = "Choose a nonempty model up to 200 MB.";
+        return;
+      }
+      update("/api/library/upload", {
+        body: file,
+        headers: { "Content-Type": "application/octet-stream", "X-Model-Name": encodeURIComponent(file.name) },
+      });
+    }
+
+    input.onchange = () => {
+      if (input.files.length) add(input.files);
+      input.value = "";
+    };
+    box.querySelector("#model-add").onclick = () => input.click();
+    drop.ondragover = event => {
+      event.preventDefault();
+      drop.classList.add("dragging");
+    };
+    drop.ondragleave = () => drop.classList.remove("dragging");
+    drop.ondrop = event => {
+      event.preventDefault();
+      drop.classList.remove("dragging");
+      add(event.dataTransfer.files);
+    };
+    list.onclick = event => {
+      const button = event.target.closest("[data-model-action]");
+      if (!button || busy) return;
+      const id = button.closest("[data-model-id]").dataset.modelId;
+      const model = models.find(item => item.id === id);
+      const action = button.dataset.modelAction;
+      const send = () => update("/api/library", { body: JSON.stringify({ action, id }) }, action);
+      if (action === "inspect" || action === "load") {
+        return inspectModel(model, canLoad, () =>
+          update("/api/library", { body: JSON.stringify({ action: "load", id }) }, "load"));
+      }
+      if (action === "default") return send();
+      dialog.querySelector("h3").textContent = "Remove model?";
+      dialog.querySelector(".model-details").textContent =
+        `Delete the library copy of ${model.filename}? Your original file stays on disk.`;
+      dialog.querySelector('[value="accept"]').textContent = "Remove";
+      dialog.returnValue = "";
+      dialog.onclose = () => {
+        if (dialog.returnValue === "accept") send();
+      };
+      dialog.showModal();
+    };
+    try {
+      await refresh();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
   function renderAvatar() {
     return [
-      settingsCard(
-        "Model",
-        ["avatar.load_model", "avatar.recent_model", "avatar.load_recent", "avatar.model", "avatar.renderer"],
-        "mint",
-        "Hot-swap a VRM, choose a recent one, or change the renderer for the next start."
-      ),
+      modelLibraryCard(),
+      settingsCard("Renderer and recent models",
+        ["avatar.recent_model", "avatar.load_recent", "avatar.model", "avatar.renderer"], "mint"),
       renderViewCard(),
       settingsCard(
         "Size",
@@ -498,7 +749,7 @@
         "How she moves when idle and speaking."
       ),
       advancedCard("avatar", [
-        "avatar.load_model", "avatar.recent_model", "avatar.load_recent", "avatar.model",
+        "avatar.recent_model", "avatar.load_recent", "avatar.model",
         "avatar.renderer", "avatar.view_preset", "avatar.view_front", "avatar.view_left",
         "avatar.view_back", "avatar.view_right", "avatar.reset_view", "avatar.turntable",
         "avatar.show_performance", "avatar.size",

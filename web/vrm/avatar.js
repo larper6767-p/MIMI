@@ -2132,7 +2132,8 @@ function applyIntentAdditive() {
       console.warn('[vrm] intent pose bone error:', boneName, err);
     }
   }
-  applyLookAtAndExpressions();
+  // Expressions are composed once per rendered frame by the caller
+  // (applyAnimatedFrame, after the pose layer) — not here.
 }
 
 // Step 16e: finger poses are data (config/vrm_hand_poses.json), already

@@ -77,6 +77,7 @@ from gui.click_through import (
     POLL_MS,
     ClickThroughController,
     any_mouse_button_down,
+    windows_ole_drag_active,
     apply_click_through,
     click_through_supported,
     rect_union_contains,
@@ -1720,8 +1721,15 @@ class PetCompanion(_PersistenceNoticeMixin, VoiceCompanion):
 
 
 class Pet(_PersistenceNoticeMixin, QWidget):
+    # The panel HTTP handler runs on a worker. Geometry and WebEngine belong
+    # to the GUI thread, including when a slider is changed repeatedly.
+    panel_size_requested = Signal(int)
+    library_model_requested = Signal(object)
+
     def __init__(self, on_click):
         super().__init__()
+        self.library_model_requested.connect(self._activate_library_model, Qt.QueuedConnection)
+        self.panel_size_requested.connect(self._set_face_size, Qt.QueuedConnection)
         self.on_click = on_click
         self._notify_user = None  # For routing degraded-feature notices
         # Step 18a: main() installs the opener so the context menu can reach
@@ -1910,7 +1918,7 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                                         #  +1 remains supported but never set.
         self._bubble_gap        = 2     # px between the panel and her face
                                         # (user: closer to the model)
-        self._bubble_tail       = BubbleTail(self, color="#f5f5f0")
+        self._bubble_tail       = BubbleTail(self, color="#faf8ff")
         self._bubble_tail.hide()
 
         # ── Drag state ────────────────────────────────────────────────────────
@@ -2043,8 +2051,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             # Capture the CURRENT screen position of the face BEFORE any of the
             # geometry below is recalculated, so the face can stay anchored no
             # matter which side the panel opens on.
-            old_face_cx  = self.x() + self._face_x_px + s // 2
-            old_face_bot = self.y() + self._face_top + self._face_height_px
+            old_face = self._face_widget().geometry()
+            old_face_cx = self.x() + old_face.x() + old_face.width() // 2
+            old_face_bot = self.y() + old_face.y() + old_face.height()
         else:
             old_face_cx = None
             old_face_bot = None
@@ -2343,6 +2352,12 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             return False
         return self._activate_imported_vrm(imported)
 
+    def _activate_library_model(self, imported) -> None:
+        # A library Load is session-only. Only Set default changes startup.
+        self._library_session_model = imported.model_path
+        if not self._activate_imported_vrm(imported):
+            self._library_session_model = None
+
     def _activate_imported_vrm(self, imported) -> bool:
         title = imported.file.title or imported.model_path.name
         self._vrm_loading_title = title
@@ -2376,6 +2391,8 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             except ValueError:
                 stored = str(model)
             config = load_avatar_config(CONFIG_DIR)
+            if config.get("library_default"):
+                return
             config["renderer"] = "vrm"
             config["model"] = stored
             write_avatar_config(CONFIG_DIR, config)
@@ -2409,7 +2426,10 @@ class Pet(_PersistenceNoticeMixin, QWidget):
             pass
 
         if model_path is not None:
-            self._remember_last_vrm_model(model_path)
+            self._library_loaded_path = Path(model_path).resolve()
+            if self._library_loaded_path != getattr(self, "_library_session_model", None):
+                self._remember_last_vrm_model(model_path)
+            self._library_session_model = None
             try:
                 remember_recent_model(self._vrm_recent_path(), model_path)
             except Exception as exc:
@@ -2638,20 +2658,33 @@ class Pet(_PersistenceNoticeMixin, QWidget):
                           band, height))
         return rects
 
+    def _overlay_contains(self, local: QPoint) -> bool:
+        """Exclude the reserved speech column while the window mask clips it."""
+        region = self.mask()
+        return self.rect().contains(local) and (region.isEmpty() or region.contains(local))
+
     def _tick_click_through(self) -> None:
         """One cursor-poll sample for the click-through policy."""
-        if (
-            not self._click_through_enabled
-            or not self._is_vrm()
-            or not click_through_supported()
-            or not self.isVisible()
-        ):
+        if not self._is_vrm() or not click_through_supported() or not self.isVisible():
             self._click_through_controller.reset()
             self._set_click_through_state(False)
             return
 
         global_pos = QCursor.pos()
         local = self.mapFromGlobal(global_pos)
+        # Transparent pixels can cause a native Leave inside the frame, even
+        # with click-through off. While passing clicks through, Qt can also
+        # miss the return. Reveal the input before testing its hit rectangle.
+        if self._hovering or self._click_through_active:
+            hovering = self._overlay_contains(local)
+            if hovering != self._hovering:
+                self._hovering = hovering
+                self._sync_slot_visibility()
+        if not self._click_through_enabled:
+            self._click_through_controller.reset()
+            self._set_click_through_state(False)
+            return
+
         inside = self.rect().contains(local)
         mask = self._silhouette
         face = self._face_widget()
@@ -2667,12 +2700,17 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         over_ui = inside and rect_union_contains(
             self._click_through_ui_rects(), local.x(), local.y()
         )
+        # OLE needs a hit-testable target before Qt can inspect the file URLs.
+        # Keep normal desktop presses latched and empty pixels transparent.
+        buttons_down = any_mouse_button_down()
+        if buttons_down and over_body and self._click_through_active and windows_ole_drag_active():
+            buttons_down = False
         transparent = self._click_through_controller.update(
             now=time.monotonic(),
             inside=inside,
             over_ui=bool(over_ui),
             over_body=bool(over_body),
-            buttons_down=any_mouse_button_down(),
+            buttons_down=buttons_down,
             enabled=True,
             mask_available=mask is not None and not mask.empty,
         )
@@ -2682,16 +2720,13 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         transparent = bool(transparent)
         if transparent == self._click_through_active:
             return
-        if not transparent:
-            apply_click_through(self, False)
-            self._click_through_active = False
-        elif apply_click_through(self, True):
-            self._click_through_active = True
-        else:
-            # The native handle is not ready (or the platform does not support
-            # it): stay interactive and retry on the next sample.
-            self._click_through_controller.reset()
+        if not apply_click_through(self, transparent):
+            # Keep the last confirmed native state so the timer retries a
+            # failed restore even when click-through has just been disabled.
+            if transparent:
+                self._click_through_controller.reset()
             return
+        self._click_through_active = transparent
         self._click_through_timer.setInterval(
             self._click_through_controller.poll_interval_ms()
         )
@@ -2940,12 +2975,12 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         through while the text stays fully opaque.
         """
         border = "rgba(51,51,51,175)"
-        base = ("background: rgba(245,245,240,200); color: #222222;"
+        base = ("background: rgba(250,248,255,238); color: #252338;"
                 f"border: 2px solid {border}; border-radius: 10px;"
                 "padding: 10px; font-size: 15px;")
         if highlight:
             # Slightly darker paper for the brief 'vision/attention' flash.
-            return ("background: rgba(224,224,216,212); color: #111111;"
+            return ("background: rgba(226,220,255,245); color: #111111;"
                     f"border: 2px solid {border}; border-radius: 10px;"
                     "padding: 10px; font-size: 15px;")
         return base
@@ -3512,8 +3547,12 @@ class Pet(_PersistenceNoticeMixin, QWidget):
     def leaveEvent(self, e):
         """Hide the bubble/input again once the pointer leaves — unless she is
         still speaking or generating (then it stays until that finishes)."""
-        self._hovering = False
-        self._sync_slot_visibility()
+        # A native hit-test change can send Leave between the model and the
+        # input. Keep the input visible and hittable while crossing that gap.
+        if not (self._click_through_timer.isActive()
+                and self._overlay_contains(self.mapFromGlobal(QCursor.pos()))):
+            self._hovering = False
+            self._sync_slot_visibility()
         super().leaveEvent(e)
 
     def mouseMoveEvent(self, e):
@@ -3931,9 +3970,9 @@ class Pet(_PersistenceNoticeMixin, QWidget):
         menu.addAction("Control panel…", self.open_control_panel)
         menu.addSeparator()
         menu.setStyleSheet(
-            "QMenu { background: #1e1740; color: #f2eaff; border: 1px solid #4a3f8a; "
+            "QMenu { background: #20202e; color: #f2eaff; border: 1px solid #49465e; "
             "border-radius: 8px; padding: 4px; font-size: 14px; }"
-            "QMenu::item:selected { background: #3a2f7a; }"
+            "QMenu::item:selected { background: #5848a6; }"
         )
         menu.addAction("🎤 Talk", self.on_click)
         if _TEXT_INPUT_CFG and _TEXT_INPUT_CFG.enabled:
@@ -4374,7 +4413,7 @@ def main():
         return {
             "avatar.click_through": lambda v: pet.set_vrm_click_through(bool(v)),
             "avatar.click_through_margin_px": lambda v: pet.set_vrm_click_through_margin(float(v)),
-            "avatar.size": lambda v: pet._set_face_size(int(v)),
+            "avatar.size": lambda v: pet.panel_size_requested.emit(int(v)),
             "avatar.fps": lambda v: (
                 _CFG_COMMON.__setitem__("fps", int(v)),
                 _face_call("set_fps", int(v)),
@@ -4670,6 +4709,8 @@ def main():
             "calibration.preview_expression": _preview_expression,
             "calibration.save_tag": _save_tag,
             "calibration.reset_framing": reset_framing,
+            "library.load": pet.library_model_requested.emit if pet._is_vrm() else None,
+            "library.current": lambda: getattr(pet, "_library_loaded_path", None),
             "studio.open_studio": open_studio_workspace("studio", "Studio"),
             "studio.open_photo_booth": open_studio_workspace(
                 "photo-booth", "Photo Booth"

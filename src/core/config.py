@@ -754,13 +754,11 @@ class Config:
             self.wake_word_enabled = bool(raw["wake_word_enabled"])
         if raw.get("wake_word"):
             self.wake_word = raw["wake_word"]
-        # Feature 23: optional Whisper overrides (restart applies them).
-        if raw.get("whisper_model"):
-            self.whisper_model = raw["whisper_model"]
-        if raw.get("whisper_device"):
-            self.whisper_device = raw["whisper_device"]
-        if raw.get("whisper_compute_type"):
-            self.whisper_compute_type = raw["whisper_compute_type"]
+        # Resolution overwrites these fields. Reload each preference from the
+        # file so removing a pin also clears the previously resolved value.
+        self.whisper_model = raw.get("whisper_model") or "auto"
+        self.whisper_device = raw.get("whisper_device") or "auto"
+        self.whisper_compute_type = raw.get("whisper_compute_type") or "auto"
         # Personality reload may have changed a pin — let resolve re-run.
         self._whisper_resolved = False
         if raw.get("closeness_enabled") is not None:

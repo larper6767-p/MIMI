@@ -258,3 +258,10 @@ def test_unknown_api_routes_and_oversized_bodies_fail_safely(panel):
         body=b"{" + b"x" * (70 * 1024) + b"}",
     )
     assert response.status == 400
+
+
+def test_model_preview_requires_authentication_and_known_entry(panel):
+    server, _, _ = panel
+    url = server.url.split("?")[0].rstrip("/") + "/api/library/preview/" + "0" * 40
+    assert _request(url).status in {401, 403}
+    assert _request(url, headers=_headers(server)).status == 404

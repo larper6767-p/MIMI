@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -19,8 +20,10 @@ from avatar.lighting import (  # noqa: E402
 )
 
 
-def test_defaults_match_avatar_config_and_example():
-    config = load_avatar_config(ROOT / "config")
+def test_defaults_match_avatar_config_and_example(tmp_path):
+    config = load_avatar_config(tmp_path)
+    example = json.loads((ROOT / "config" / "avatar.example.json").read_text(encoding="utf-8"))
+    assert example["vrm"]["lighting"] == DEFAULT_LIGHTING
     lighting = config["vrm"]["lighting"]
 
     assert lighting == DEFAULT_LIGHTING
@@ -79,9 +82,9 @@ def test_from_config_accepts_dataclass_mapping_and_none():
     assert base.to_dict()["color"] == "#112233"
 
 
-def test_lighting_is_immune_to_shared_dict_mutation():
-    config = load_avatar_config(ROOT / "config")
+def test_lighting_is_immune_to_shared_dict_mutation(tmp_path):
+    config = load_avatar_config(tmp_path)
     config["vrm"]["lighting"]["intensity"] = 0.0
-    fresh = load_avatar_config(ROOT / "config")
+    fresh = load_avatar_config(tmp_path)
     assert fresh["vrm"]["lighting"]["intensity"] == pytest.approx(1.15)
     assert DEFAULT_LIGHTING["intensity"] == pytest.approx(1.15)
